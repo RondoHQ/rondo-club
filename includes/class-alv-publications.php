@@ -475,7 +475,7 @@ class Publications {
 	}
 
 	public function download(): void {
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only download, authorized against the live snapshot.
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only PDF response, authorized against the live snapshot.
 		$id  = isset( $_GET['meeting'] ) ? absint( $_GET['meeting'] ) : 0;
 		$pdf = isset( $_GET['pdf'] ) ? absint( $_GET['pdf'] ) : 0;
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
@@ -495,7 +495,7 @@ class Publications {
 		}
 		header( 'Content-Type: application/pdf' );
 		header( 'X-Content-Type-Options: nosniff' );
-		header( 'Content-Disposition: attachment; filename="ALV-bijlage.pdf"; filename*=UTF-8\'\'' . rawurlencode( get_the_title( $pdf ) ) );
+		header( 'Content-Disposition: inline; filename="ALV-bijlage.pdf"; filename*=UTF-8\'\'' . rawurlencode( get_the_title( $pdf ) ) );
 		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Validated binary PDF response.
 		echo $data;
 		exit;
