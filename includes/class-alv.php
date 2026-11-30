@@ -399,7 +399,7 @@ class Alv {
 				$turnout              = $this->turnout( (int) $row->id, $key );
 				$question['turnout']  = $turnout;
 				$question['can_edit'] = $turnout === 0 && ( $question['state'] === 'draft' || ( $question['state'] === 'open' && $before_start ) );
-				if ( $question['state'] === 'closed' || ( $question['state'] === 'open' && ! $question['secret'] ) ) {
+				if ( in_array( $question['state'], [ 'open', 'closed' ], true ) ) {
 					$totals = $this->totals( (int) $row->id, $key, $question );
 					if ( ! is_wp_error( $totals ) ) {
 						$question['totals'] = $totals;

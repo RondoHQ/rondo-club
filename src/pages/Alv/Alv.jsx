@@ -57,9 +57,6 @@ function Question({ question, manage, act, pending, embedded = false, preview = 
       </p>
       {manage && <p>Uitgebrachte stemmen {question.turnout}</p>}
       {manage && question.totals && <Result result={question} title={question.state === 'open' ? 'Tussenstand' : 'Uitslag'} />}
-      {manage && question.secret && question.state === 'open' && (
-        <p className="text-sm text-gray-500">De uitslag is zichtbaar na sluiting van de geheime stemming.</p>
-      )}
       {!preview && question.voted && <p role="status">Je stem is ontvangen.</p>}
       {preview && question.state === 'open' && <ul className="list-inside list-disc">{question.options.map((option) => <li key={option}>{option}</li>)}</ul>}
       {!preview && question.state === 'open' && question.can_vote && !question.voted && (
