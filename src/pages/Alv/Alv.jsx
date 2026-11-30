@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { cloneElement, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -202,17 +202,20 @@ function Page({ page, rights, closedQuestions, act, pending }) {
   );
 }
 
-const votingShortcodes = /<p(?:\s[^>]*)?>\s*\[(alv_stemmingen|alv_stemknop)\]\s*<\/p>|<[^>]*>|\[(alv_stemmingen|alv_stemknop)\]/gi;
+const votingShortcodes = /<p(?:\s[^>]*)?>\s*\[(alv_stemmingen|alv_stemknop)([^\]]*)\]\s*<\/p>|<[^>]*>|\[(alv_stemmingen|alv_stemknop)([^\]]*)\]/gi;
 
 function PublicationContent({ html, voting, votingButton, previewPath }) {
   const content = useRef(null);
   const [targets, setTargets] = useState([]);
   const markup = useMemo(() => ({
-    __html: html.replace(votingShortcodes, (match, paragraph, inline) => {
-      const name = paragraph ?? inline;
-      return name
-        ? `<span class="not-prose block" data-alv-shortcode="${name.toLowerCase()}"></span>`
-        : match;
+    __html: html.replace(votingShortcodes, (match, paragraph, paragraphAttrs, inline, inlineAttrs) => {
+      const name = (paragraph ?? inline)?.toLowerCase();
+      if (!name) return match;
+
+      const attributes = paragraphAttrs ?? inlineAttrs;
+      const label = attributes.match(/^\s+tekst\s*=\s*(?:"([^"]*)"|'([^']*)'|“([^”]*)”)\s*$/i);
+      const text = (label?.[1] ?? label?.[2] ?? label?.[3] ?? '').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+      return '<span class="not-prose block" data-alv-shortcode="' + name + '" data-alv-label="' + text + '"></span>';
     }),
   }), [html]);
   useEffect(() => {
@@ -231,7 +234,9 @@ function PublicationContent({ html, voting, votingButton, previewPath }) {
     <>
       <div ref={content} className="prose max-w-none overflow-x-auto" dangerouslySetInnerHTML={markup} />
       {targets.map((target, index) => createPortal(
-        target.dataset.alvShortcode === 'alv_stemknop' ? votingButton : voting,
+        target.dataset.alvShortcode === 'alv_stemknop'
+          ? votingButton && cloneElement(votingButton, null, target.dataset.alvLabel.trim() || votingButton.props.children)
+          : voting,
         target,
         index,
       ))}
@@ -261,7 +266,7 @@ function Publication({ pages, meetingId, selectedId, frontId, voting, votingButt
   return (
     <article className="space-y-5 rounded-md border border-slate-200 bg-white p-6 text-slate-900 shadow-sm sm:p-10">
       <h2 className="text-2xl font-semibold tracking-tight">{current.title}</h2>
-      {!/\[alv_stemknop\]/i.test(current.html) && votingButton}
+      {!/\[alv_stemknop(?:\s[^\]]*)?\]/i.test(current.html) && votingButton}
       <PublicationContent key={current.id} html={current.html} voting={voting} votingButton={votingButton} previewPath={publishedPreview ? `/alv/${meetingId}` : null} />
       {current.files.length > 0 && (
         <ul className="space-y-1">
@@ -412,7 +417,7 @@ export default function Alv({ secretary = false }) {
   }
 
   const votingButton = votingQuestions.length > 0 && (
-    <button type="button" className="btn-primary" aria-haspopup="dialog" onClick={() => {
+    <button type="button" className="btn bg-linear-to-br from-cyan-800 to-blue-700 text-white hover:from-cyan-900 hover:to-blue-800 focus:ring-cyan-700" aria-haspopup="dialog" onClick={() => {
       mutation.reset();
       setVotingOpen(true);
     }}>Stemmen</button>
