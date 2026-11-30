@@ -4,6 +4,8 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-r
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/api/client';
 
+const votingButtonClass = 'btn bg-linear-to-br from-cyan-800 to-blue-700 text-white hover:from-cyan-900 hover:to-blue-800 focus:ring-cyan-700';
+
 const endpoint = '/rondo/v1/alv';
 
 function localTime(timestamp, timezone) {
@@ -75,7 +77,7 @@ function Question({ question, manage, act, pending, embedded = false, preview = 
               </label>
             ))}
           </fieldset>
-          <button className="btn-primary" disabled={pending || choice === ''}>Stem uitbrengen</button>
+          <button className={votingButtonClass} disabled={pending || choice === ''}>Stem uitbrengen</button>
         </form>
       )}
       {manage && question.state === 'draft' && (
@@ -417,7 +419,7 @@ export default function Alv({ secretary = false }) {
   }
 
   const votingButton = votingQuestions.length > 0 && (
-    <button type="button" className="btn bg-linear-to-br from-cyan-800 to-blue-700 text-white hover:from-cyan-900 hover:to-blue-800 focus:ring-cyan-700" aria-haspopup="dialog" onClick={() => {
+    <button type="button" className={votingButtonClass} aria-haspopup="dialog" onClick={() => {
       mutation.reset();
       setVotingOpen(true);
     }}>Stemmen</button>

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Submit ALV votes directly from the vote button without an extra confirmation dialog.
+- Use white text on a dark gradient for the ALV vote submission button.
 
 ## [35.178.15] - 2026-11-30
 
