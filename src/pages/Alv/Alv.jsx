@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/api/client';
 
@@ -372,6 +372,10 @@ export default function Alv({ secretary = false }) {
   if (query.isPending) return <p>ALV laden…</p>;
   if (query.isError || !query.data) return <p role="alert">{query.error?.response?.data?.message ?? 'De ALV kon niet worden geladen.'}</p>;
   const { meetings, rights, timezone } = query.data;
+  if (!id && searchParams.get('weergave') !== 'overzicht') {
+    const upcoming = meetings.filter((item) => item.starts * 1000 > Date.now());
+    if (upcoming.length === 1) return <Navigate to={`/alv/${upcoming[0].id}`} replace />;
+  }
   const meeting = id ? meetings[0] : null;
   const hasDraft = Array.isArray(meeting?.draft_tree);
   const publishedPreview = hasDraft && searchParams.get('weergave') === 'leden';
@@ -431,7 +435,7 @@ export default function Alv({ secretary = false }) {
 
   return (
     <div className="space-y-5">
-      {meeting && <Link to="/alv" className="underline">Alle ALV’s</Link>}
+      {meeting && <Link to="/alv?weergave=overzicht" className="underline">Alle ALV’s</Link>}
       <h1 className="text-2xl font-semibold">{meeting ? <Link to={meetingPath} className="hover:underline">{meeting.title}</Link> : 'ALV'}</h1>
       {mutation.isError && <p role="alert" className="text-red-700">{mutation.error?.response?.data?.message ?? 'De wijziging kon niet worden opgeslagen.'}</p>}
       {!meeting ? (
