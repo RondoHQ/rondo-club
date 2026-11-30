@@ -202,20 +202,25 @@ function Page({ page, rights, closedQuestions, act, pending }) {
   );
 }
 
-const votingShortcode = /<p(?:\s[^>]*)?>\s*\[alv_stemmingen\]\s*<\/p>|(^|>|\n)[ \t]*\[alv_stemmingen\][ \t]*(?=<|$|\n)/i;
+const votingShortcodes = /<p(?:\s[^>]*)?>\s*\[(alv_stemmingen|alv_stemknop)\]\s*<\/p>|<[^>]*>|\[(alv_stemmingen|alv_stemknop)\]/gi;
 
-function PublicationContent({ html, voting, previewPath }) {
+function PublicationContent({ html, voting, votingButton, previewPath }) {
   const content = useRef(null);
-  const [target, setTarget] = useState(null);
+  const [targets, setTargets] = useState([]);
   const markup = useMemo(() => ({
-    __html: html.replace(votingShortcode, (_, prefix = '') => `${prefix}<span class="block" data-alv-votes></span>`),
+    __html: html.replace(votingShortcodes, (match, paragraph, inline) => {
+      const name = paragraph ?? inline;
+      return name
+        ? `<span class="not-prose block" data-alv-shortcode="\${name.toLowerCase()}"></span>`
+        : match;
+    }),
   }), [html]);
   useEffect(() => {
-    setTarget(content.current?.querySelector('[data-alv-votes]') ?? null);
+    setTargets(Array.from(content.current.querySelectorAll('[data-alv-shortcode]')));
     if (previewPath) {
       for (const link of content.current.querySelectorAll('a[href]')) {
         const url = new URL(link.href, window.location.href);
-        if (url.origin === window.location.origin && (url.pathname === previewPath || url.pathname.startsWith(`${previewPath}/pagina/`))) {
+        if (url.origin === window.location.origin && (url.pathname === previewPath || url.pathname.startsWith(previewPath + '/pagina/'))) {
           url.searchParams.set('weergave', 'leden');
           link.href = url.href;
         }
@@ -225,7 +230,11 @@ function PublicationContent({ html, voting, previewPath }) {
   return (
     <>
       <div ref={content} className="prose max-w-none overflow-x-auto" dangerouslySetInnerHTML={markup} />
-      {target && voting && createPortal(voting, target)}
+      {targets.map((target, index) => createPortal(
+        target.dataset.alvShortcode === 'alv_stemknop' ? votingButton : voting,
+        target,
+        index,
+      ))}
     </>
   );
 }
@@ -244,7 +253,7 @@ function EmbeddedVoting({ meeting, act, pending, preview }) {
   );
 }
 
-function Publication({ pages, meetingId, selectedId, frontId, voting, publishedPreview = false }) {
+function Publication({ pages, meetingId, selectedId, frontId, voting, votingButton, publishedPreview = false }) {
   const visiblePages = pages.filter((page) => !page.hidden);
   const current = visiblePages.find((page) => String(page.id) === selectedId)
     ?? visiblePages.find((page) => page.id === frontId) ?? visiblePages[0];
@@ -252,7 +261,8 @@ function Publication({ pages, meetingId, selectedId, frontId, voting, publishedP
   return (
     <article className="space-y-5 rounded-md border border-slate-200 bg-white p-6 text-slate-900 shadow-sm sm:p-10">
       <h2 className="text-2xl font-semibold tracking-tight">{current.title}</h2>
-      <PublicationContent key={current.id} html={current.html} voting={voting} previewPath={publishedPreview ? `/alv/${meetingId}` : null} />
+      {!/\[alv_stemknop\]/i.test(current.html) && votingButton}
+      <PublicationContent key={current.id} html={current.html} voting={voting} votingButton={votingButton} previewPath={publishedPreview ? `/alv/${meetingId}` : null} />
       {current.files.length > 0 && (
         <ul className="space-y-1">
           {current.files.map((file) => <li key={file.id}><a className="underline" href={file.url}>{file.title}</a></li>)}
@@ -384,7 +394,7 @@ export default function Alv({ secretary = false }) {
   const pagePath = pageId ? `${meetingPath}/pagina/${pageId}` : meetingPath;
   const documentTree = showingDraft ? meeting.draft_tree : meeting?.tree;
   const frontId = showingDraft ? meeting.draft_front : meeting?.published_front;
-  const votingEmbedded = documentTree?.some((page) => !page.hidden && votingShortcode.test(page.html));
+  const votingEmbedded = documentTree?.some((page) => !page.hidden && /\[alv_stemmingen\]/i.test(page.html));
   const votingQuestions = meeting?.questions.filter((question) => question.state === 'open' && (publishedPreview || question.can_vote)) ?? [];
   const closedQuestions = meeting?.questions.filter((question) => question.state === 'closed') ?? [];
 
@@ -401,33 +411,26 @@ export default function Alv({ secretary = false }) {
     );
   }
 
-  const votingControls = meeting && (
-    <>
-    <div className="flex flex-wrap items-center gap-3">
-      <p>Start {localTime(meeting.starts, timezone)}</p>
-      {votingQuestions.length > 0 && (
-        <button type="button" className="btn-primary" aria-haspopup="dialog" onClick={() => {
-          mutation.reset();
-          setVotingOpen(true);
-        }}>Stemmen</button>
-      )}
-    </div>
-    {votingOpen && (
-      <VotingDialog preview={publishedPreview} questions={votingQuestions} act={act} pending={pending}
-        error={!publishedPreview && mutation.isError ? (mutation.error?.response?.data?.message ?? 'Je stem kon niet worden opgeslagen.') : null}
-        onClose={() => setVotingOpen(false)} />
-    )}
-    </>
+  const votingButton = votingQuestions.length > 0 && (
+    <button type="button" className="btn-primary" aria-haspopup="dialog" onClick={() => {
+      mutation.reset();
+      setVotingOpen(true);
+    }}>Stemmen</button>
+  );
+  const votingDialog = votingOpen && (
+    <VotingDialog preview={publishedPreview} questions={votingQuestions} act={act} pending={pending}
+      error={!publishedPreview && mutation.isError ? (mutation.error?.response?.data?.message ?? 'Je stem kon niet worden opgeslagen.') : null}
+      onClose={() => setVotingOpen(false)} />
   );
 
   if (publishedPreview) {
     return (
       <div className="space-y-5">
         <Link className="underline" to={pagePath}>Terug naar concept</Link>
-        <h1 className="text-2xl font-semibold"><Link to={`${meetingPath}?weergave=leden`} className="hover:underline">{meeting.title}</Link></h1>
-        {votingControls}
+        {pageId && <Link to={`${meetingPath}?weergave=leden`} className="underline">Terug naar de agenda</Link>}
+        {votingDialog}
         {meeting.tree?.length > 0 ? (
-          <Publication pages={meeting.tree} meetingId={id} selectedId={pageId} frontId={frontId} voting={<EmbeddedVoting meeting={meeting} preview />} publishedPreview />
+          <Publication pages={meeting.tree} meetingId={id} selectedId={pageId} frontId={frontId} votingButton={votingButton} voting={<EmbeddedVoting meeting={meeting} preview />} publishedPreview />
         ) : <p>Er zijn geen ALV-pagina’s gepubliceerd.</p>}
       </div>
     );
@@ -436,7 +439,8 @@ export default function Alv({ secretary = false }) {
   return (
     <div className="space-y-5">
       {meeting && <Link to="/alv?weergave=overzicht" className="underline">Alle ALV’s</Link>}
-      <h1 className="text-2xl font-semibold">{meeting ? <Link to={meetingPath} className="hover:underline">{meeting.title}</Link> : 'ALV'}</h1>
+      {!meeting && <h1 className="text-2xl font-semibold">ALV</h1>}
+      {meeting && pageId && <Link className="underline" to={meetingPath}>Terug naar de agenda</Link>}
       {mutation.isError && <p role="alert" className="text-red-700">{mutation.error?.response?.data?.message ?? 'De wijziging kon niet worden opgeslagen.'}</p>}
       {!meeting ? (
         <>
@@ -458,7 +462,8 @@ export default function Alv({ secretary = false }) {
         </>
       ) : (
         <>
-          {votingControls}
+          {votingDialog}
+          {!documentTree?.length && votingButton}
           <section className="space-y-3">
             {(meeting.admin_pages_url || meeting.pages.length > 0) && <h2 className="text-lg font-semibold">ALV-pagina’s</h2>}
             {meeting.admin_pages_url && <a className="underline" href={meeting.admin_pages_url}>ALV-pagina’s beheren in WordPress</a>}
@@ -468,7 +473,7 @@ export default function Alv({ secretary = false }) {
                 <Link className="btn-secondary" to={`${pagePath}?weergave=leden`}>Bekijk gepubliceerde versie</Link>
               </div>
             )}
-            {documentTree?.length > 0 && <Publication pages={documentTree} meetingId={id} selectedId={pageId} frontId={frontId} voting={<EmbeddedVoting meeting={meeting} act={act} pending={pending} preview={showingDraft} />} />}
+            {documentTree?.length > 0 && <Publication pages={documentTree} meetingId={id} selectedId={pageId} frontId={frontId} votingButton={votingButton} voting={<EmbeddedVoting meeting={meeting} act={act} pending={pending} preview={showingDraft} />} />}
             {meeting.pages.length === 0 && !documentTree?.length && <p>Er zijn geen pagina’s beschikbaar.</p>}
             {meeting.pages.map((page) => (
               <Page key={page.id} page={page} rights={meeting.wordpress_pages ? {} : rights} closedQuestions={closedQuestions} act={act} pending={pending} />
