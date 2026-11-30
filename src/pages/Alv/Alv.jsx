@@ -4,6 +4,8 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-r
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/api/client';
 
+const votingButtonClass = 'btn bg-linear-to-br from-cyan-800 to-blue-700 text-white hover:from-cyan-900 hover:to-blue-800 focus:ring-cyan-700';
+
 const endpoint = '/rondo/v1/alv';
 
 function localTime(timestamp, timezone) {
@@ -62,7 +64,7 @@ function Question({ question, manage, act, pending, embedded = false, preview = 
       {!preview && question.state === 'open' && question.can_vote && !question.voted && (
         <form className="space-y-3" onSubmit={(event) => {
           event.preventDefault();
-          if (choice !== '' && window.confirm('Wil je deze stem definitief uitbrengen?')) {
+          if (choice !== '' && !pending) {
             act('vote', { question: question.id, choice: Number(choice), version: question.revision });
           }
         }}>
@@ -75,7 +77,7 @@ function Question({ question, manage, act, pending, embedded = false, preview = 
               </label>
             ))}
           </fieldset>
-          <button className="btn-primary" disabled={pending || choice === ''}>Stem uitbrengen</button>
+          <button className={votingButtonClass} disabled={pending || choice === ''}>Stem uitbrengen</button>
         </form>
       )}
       {manage && question.state === 'draft' && (
@@ -268,11 +270,6 @@ function Publication({ pages, meetingId, selectedId, frontId, voting, votingButt
       <h2 className="text-2xl font-semibold tracking-tight">{current.title}</h2>
       {!/\[alv_stemknop(?:\s[^\]]*)?\]/i.test(current.html) && votingButton}
       <PublicationContent key={current.id} html={current.html} voting={voting} votingButton={votingButton} previewPath={publishedPreview ? `/alv/${meetingId}` : null} />
-      {current.files.length > 0 && (
-        <ul className="space-y-1">
-          {current.files.map((file) => <li key={file.id}><a className="underline" href={file.url}>{file.title}</a></li>)}
-        </ul>
-      )}
     </article>
   );
 }
@@ -417,7 +414,7 @@ export default function Alv({ secretary = false }) {
   }
 
   const votingButton = votingQuestions.length > 0 && (
-    <button type="button" className="btn bg-linear-to-br from-cyan-800 to-blue-700 text-white hover:from-cyan-900 hover:to-blue-800 focus:ring-cyan-700" aria-haspopup="dialog" onClick={() => {
+    <button type="button" className={votingButtonClass} aria-haspopup="dialog" onClick={() => {
       mutation.reset();
       setVotingOpen(true);
     }}>Stemmen</button>
