@@ -380,8 +380,18 @@ class Alv {
 		$votes     = $person ? $wpdb->get_col(
 			$wpdb->prepare( "SELECT question_id FROM $table WHERE meeting_id = %d AND person_id = %d", $row->id, $person )
 		) : [];
-		$questions = [];
+		$questions         = [];
+		$secretary_results = [];
 		foreach ( $meeting['questions'] as $key => $question ) {
+			if ( $rights['secretary'] && in_array( $question['state'], [ 'open', 'closed' ], true ) ) {
+				$totals              = $this->totals( (int) $row->id, $key, $question );
+				$secretary_results[] = [
+					'id'      => $key,
+					'title'   => $question['title'],
+					'options' => $question['options'],
+					'totals'  => is_wp_error( $totals ) ? null : $totals,
+				];
+			}
 			if ( ! $rights['manage'] && ( ! $eligible || $question['state'] === 'draft' ) ) {
 				continue;
 			}
@@ -400,7 +410,7 @@ class Alv {
 				$question['turnout']  = $turnout;
 				$question['can_edit'] = $turnout === 0 && ( $question['state'] === 'draft' || ( $question['state'] === 'open' && $before_start ) );
 				if ( in_array( $question['state'], [ 'open', 'closed' ], true ) ) {
-					$totals = $this->totals( (int) $row->id, $key, $question );
+					$totals = $rights['secretary'] ? $totals : $this->totals( (int) $row->id, $key, $question );
 					if ( ! is_wp_error( $totals ) ) {
 						$question['totals'] = $totals;
 					}
@@ -475,6 +485,7 @@ class Alv {
 			}
 			$people              = array_unique( array_merge( $roster, array_keys( $meeting['attendance'] ?? [] ), array_keys( $by_person ) ) );
 			$detail['secretary'] = [
+				'results'   => $secretary_results,
 				'questions' => array_filter( array_map( static fn( $question ) => $question['state'] === 'draft' ? null : $question['title'], $meeting['questions'] ) ),
 				'people'    => array_map(
 					fn( $id ) => [

@@ -262,6 +262,40 @@ function Publication({ pages, meetingId, selectedId, frontId, voting, publishedP
   );
 }
 
+function SecretaryResults({ results }) {
+  return (
+    <section className="space-y-3" aria-labelledby="alv-secretary-results">
+      <h2 id="alv-secretary-results" className="text-xl font-semibold">Tussenstand</h2>
+      {results.length === 0 ? <p>Er zijn nog geen stemmingen.</p> : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left" aria-labelledby="alv-secretary-results">
+            <thead>
+              <tr>
+                <th scope="col" className="py-2 pr-4">Stemvraag</th>
+                <th scope="col" className="py-2 pr-4">Stemmen per antwoord</th>
+                <th scope="col" className="py-2 text-right">Totaal</th>
+              </tr>
+            </thead>
+            <tbody>
+              {results.map(({ id, title, options, totals }) => (
+                <tr key={id} className="border-b align-top">
+                  <th scope="row" className="py-2 pr-4 font-normal">{title}</th>
+                  {totals ? (
+                    <>
+                      <td className="py-2 pr-4">{options.map((option, index) => `${option} (${totals[index]})`).join(' · ')}</td>
+                      <td className="py-2 text-right tabular-nums">{totals.reduce((sum, count) => sum + count, 0)}</td>
+                    </>
+                  ) : <td className="py-2" colSpan={2}>Tussenstand niet beschikbaar</td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function Secretary({ meeting, act, pending }) {
   const [search, setSearch] = useState('');
   const [presentOnly, setPresentOnly] = useState(false);
@@ -354,7 +388,9 @@ export default function Alv({ secretary = false }) {
     return (
       <div className="space-y-5">
         <Link className="underline" to={`/alv/${id}`}>Terug naar de ALV</Link>
-        <h1 className="text-2xl font-semibold">Presentielijst en stemdeelname</h1>
+        <h1 className="text-2xl font-semibold">{meeting ? `Secretaris · ${meeting.title}` : 'Secretaris'}</h1>
+        {meeting?.secretary && <SecretaryResults results={meeting.secretary.results ?? []} />}
+        <h2 className="text-xl font-semibold">Presentielijst en stemdeelname</h2>
         {mutation.isError && <p role="alert">{mutation.error?.response?.data?.message ?? 'De wijziging kon niet worden opgeslagen.'}</p>}
         {meeting?.secretary ? <Secretary meeting={meeting} act={act} pending={pending} /> : <p>Je hebt geen toegang tot de presentielijst.</p>}
       </div>
