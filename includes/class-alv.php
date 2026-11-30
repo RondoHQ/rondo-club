@@ -399,21 +399,21 @@ class Alv {
 				$turnout              = $this->turnout( (int) $row->id, $key );
 				$question['turnout']  = $turnout;
 				$question['can_edit'] = $turnout === 0 && ( $question['state'] === 'draft' || ( $question['state'] === 'open' && $before_start ) );
-				if ( $question['state'] === 'closed' ) {
+				if ( $question['state'] === 'closed' || ( $question['state'] === 'open' && ! $question['secret'] ) ) {
 					$totals = $this->totals( (int) $row->id, $key, $question );
 					if ( ! is_wp_error( $totals ) ) {
 						$question['totals'] = $totals;
 					}
-					if ( ! $question['secret'] ) {
-						$question['open_votes'] = array_map(
-							fn( $vote ) => [
-								'id'     => (int) $vote->person_id,
-								'name'   => $this->person_name( (int) $vote->person_id ),
-								'choice' => (int) $vote->choice,
-							],
-							$wpdb->get_results( $wpdb->prepare( "SELECT person_id, choice FROM $table WHERE meeting_id = %d AND question_id = %s", $row->id, $key ) ) ?? []
-						);
-					}
+				}
+				if ( $question['state'] === 'closed' && ! $question['secret'] ) {
+					$question['open_votes'] = array_map(
+						fn( $vote ) => [
+							'id'     => (int) $vote->person_id,
+							'name'   => $this->person_name( (int) $vote->person_id ),
+							'choice' => (int) $vote->choice,
+						],
+						$wpdb->get_results( $wpdb->prepare( "SELECT person_id, choice FROM $table WHERE meeting_id = %d AND question_id = %s", $row->id, $key ) ) ?? []
+					);
 				}
 			}
 			$questions[] = $question;

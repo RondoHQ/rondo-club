@@ -23,10 +23,10 @@ function fields(event) {
   return Object.fromEntries(new FormData(event.currentTarget));
 }
 
-function Result({ result }) {
+function Result({ result, title = result.title }) {
   return (
     <div className="space-y-2">
-      <h3 className="font-semibold">{result.title}</h3>
+      <h3 className="font-semibold">{title}</h3>
       <dl>
         {result.options.map((option, index) => (
           <div key={option} className="flex justify-between gap-4 border-b py-1">
@@ -56,7 +56,10 @@ function Question({ question, manage, act, pending, embedded = false, preview = 
         {question.secret ? 'Geheime stemming' : 'Open stemming'} · {status[question.state]}
       </p>
       {manage && <p>Uitgebrachte stemmen {question.turnout}</p>}
-      {manage && question.totals && <Result result={question} />}
+      {manage && question.totals && <Result result={question} title={question.state === 'open' ? 'Tussenstand' : 'Uitslag'} />}
+      {manage && question.secret && question.state === 'open' && (
+        <p className="text-sm text-gray-500">De uitslag is zichtbaar na sluiting van de geheime stemming.</p>
+      )}
       {!preview && question.voted && <p role="status">Je stem is ontvangen.</p>}
       {preview && question.state === 'open' && <ul className="list-inside list-disc">{question.options.map((option) => <li key={option}>{option}</li>)}</ul>}
       {!preview && question.state === 'open' && question.can_vote && !question.voted && (
