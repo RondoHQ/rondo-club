@@ -140,7 +140,7 @@ class Publications {
 			echo '</details>';
 			$visible = array_filter( $snapshot['pages'], static fn( $page ) => empty( $page['hidden'] ) );
 			$this->form( $id, 'front', 'Hoofdpagina opslaan', $snapshot['pages'], '', $snapshot['front'] ?? (int) array_key_first( $visible ) );
-			echo '<p>Gebruik <code>[alv_stemknop]</code> voor de knop Stemmen of <code>[alv_stemmingen]</code> om de stemvragen in de ALV-pagina te tonen.</p>';
+			echo '<p>Gebruik <code>[alv_stemknop]</code> voor de knop Stemmen, <code>[alv_stemknop tekst="Stem nu"]</code> voor een eigen knoptekst of <code>[alv_stemmingen]</code> om de stemvragen in de ALV-pagina te tonen.</p>';
 			$this->form( $id, 'upload', 'Afgeschermde PDF toevoegen', $snapshot['pages'] );
 			$this->form( $id, 'sync_links', 'Oude PDF-links vervangen door afgeschermde links' );
 			$hash            = $this->fingerprint( $snapshot );
