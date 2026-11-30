@@ -204,7 +204,7 @@ function Page({ page, rights, closedQuestions, act, pending }) {
 
 const votingShortcode = /<p(?:\s[^>]*)?>\s*\[alv_stemmingen\]\s*<\/p>|(^|>|\n)[ \t]*\[alv_stemmingen\][ \t]*(?=<|$|\n)/i;
 
-function PublicationContent({ html, voting }) {
+function PublicationContent({ html, voting, previewPath }) {
   const content = useRef(null);
   const [target, setTarget] = useState(null);
   const markup = useMemo(() => ({
@@ -212,7 +212,16 @@ function PublicationContent({ html, voting }) {
   }), [html]);
   useEffect(() => {
     setTarget(content.current?.querySelector('[data-alv-votes]') ?? null);
-  }, [markup]);
+    if (previewPath) {
+      for (const link of content.current.querySelectorAll('a[href]')) {
+        const url = new URL(link.href, window.location.href);
+        if (url.origin === window.location.origin && (url.pathname === previewPath || url.pathname.startsWith(`${previewPath}/pagina/`))) {
+          url.searchParams.set('weergave', 'leden');
+          link.href = url.href;
+        }
+      }
+    }
+  }, [markup, previewPath]);
   return (
     <>
       <div ref={content} className="prose max-w-none overflow-x-auto" dangerouslySetInnerHTML={markup} />
@@ -241,26 +250,15 @@ function Publication({ pages, meetingId, selectedId, frontId, voting, publishedP
     ?? visiblePages.find((page) => page.id === frontId) ?? visiblePages[0];
   if (!current) return null;
   return (
-    <section className="space-y-4">
-      <nav aria-label="ALV-stukken">
+    <article className="space-y-5 rounded-md border border-slate-200 bg-white p-6 text-slate-900 shadow-sm sm:p-10">
+      <h2 className="text-2xl font-semibold tracking-tight">{current.title}</h2>
+      <PublicationContent key={current.id} html={current.html} voting={voting} previewPath={publishedPreview ? `/alv/${meetingId}` : null} />
+      {current.files.length > 0 && (
         <ul className="space-y-1">
-          {visiblePages.map((page) => (
-            <li key={page.id} style={{ marginInlineStart: `${page.depth}rem` }}>
-              <Link aria-current={page.id === current.id ? 'page' : undefined} className="underline" to={`/alv/${meetingId}/pagina/${page.id}${publishedPreview ? '?weergave=leden' : ''}`}>{page.title}</Link>
-            </li>
-          ))}
+          {current.files.map((file) => <li key={file.id}><a className="underline" href={file.url}>{file.title}</a></li>)}
         </ul>
-      </nav>
-      <article className="space-y-5 rounded-md border border-slate-200 bg-white p-6 text-slate-900 shadow-sm sm:p-10">
-        <h2 className="text-2xl font-semibold tracking-tight">{current.title}</h2>
-        <PublicationContent key={current.id} html={current.html} voting={voting} />
-        {current.files.length > 0 && (
-          <ul className="space-y-1">
-            {current.files.map((file) => <li key={file.id}><a className="underline" href={file.url}>{file.title}</a></li>)}
-          </ul>
-        )}
-      </article>
-    </section>
+      )}
+    </article>
   );
 }
 
@@ -344,7 +342,8 @@ export default function Alv({ secretary = false }) {
   const hasDraft = Array.isArray(meeting?.draft_tree);
   const publishedPreview = hasDraft && searchParams.get('weergave') === 'leden';
   const showingDraft = hasDraft && !publishedPreview;
-  const pagePath = pageId ? `/alv/${id}/pagina/${pageId}` : `/alv/${id}`;
+  const meetingPath = `/alv/${id}`;
+  const pagePath = pageId ? `${meetingPath}/pagina/${pageId}` : meetingPath;
   const documentTree = showingDraft ? meeting.draft_tree : meeting?.tree;
   const frontId = showingDraft ? meeting.draft_front : meeting?.published_front;
   const votingEmbedded = documentTree?.some((page) => !page.hidden && votingShortcode.test(page.html));
@@ -366,14 +365,11 @@ export default function Alv({ secretary = false }) {
     return (
       <div className="space-y-5">
         <Link className="underline" to={pagePath}>Terug naar concept</Link>
-        <h1 className="text-2xl font-semibold">{meeting.title}</h1>
+        <h1 className="text-2xl font-semibold"><Link to={`${meetingPath}?weergave=leden`} className="hover:underline">{meeting.title}</Link></h1>
         <p>Start {localTime(meeting.starts, timezone)}</p>
-        <section className="space-y-3">
-          <h2 className="text-lg font-semibold">ALV-pagina’s</h2>
-          {meeting.tree?.length > 0 ? (
-            <Publication pages={meeting.tree} meetingId={id} selectedId={pageId} frontId={frontId} voting={<EmbeddedVoting meeting={meeting} preview />} publishedPreview />
-          ) : <p>Er zijn geen ALV-pagina’s gepubliceerd.</p>}
-        </section>
+        {meeting.tree?.length > 0 ? (
+          <Publication pages={meeting.tree} meetingId={id} selectedId={pageId} frontId={frontId} voting={<EmbeddedVoting meeting={meeting} preview />} publishedPreview />
+        ) : <p>Er zijn geen ALV-pagina’s gepubliceerd.</p>}
       </div>
     );
   }
@@ -381,7 +377,7 @@ export default function Alv({ secretary = false }) {
   return (
     <div className="space-y-5">
       {meeting && <Link to="/alv" className="underline">Alle ALV’s</Link>}
-      <h1 className="text-2xl font-semibold">{meeting?.title ?? 'ALV'}</h1>
+      <h1 className="text-2xl font-semibold">{meeting ? <Link to={meetingPath} className="hover:underline">{meeting.title}</Link> : 'ALV'}</h1>
       {mutation.isError && <p role="alert" className="text-red-700">{mutation.error?.response?.data?.message ?? 'De wijziging kon niet worden opgeslagen.'}</p>}
       {!meeting ? (
         <>
@@ -418,7 +414,7 @@ export default function Alv({ secretary = false }) {
               onClose={() => setVotingOpen(false)} />
           )}
           <section className="space-y-3">
-            <h2 className="text-lg font-semibold">ALV-pagina’s</h2>
+            {(meeting.admin_pages_url || meeting.pages.length > 0) && <h2 className="text-lg font-semibold">ALV-pagina’s</h2>}
             {meeting.admin_pages_url && <a className="underline" href={meeting.admin_pages_url}>ALV-pagina’s beheren in WordPress</a>}
             {showingDraft && (
               <div className="flex flex-wrap items-center gap-3">

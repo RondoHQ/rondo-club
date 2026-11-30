@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.178.7] - 2026-11-30
+
+### Changed
+
+- Navigate ALV documents through inline links, link the meeting title to its front page, and display protected PDFs in the browser.
+
 ## [35.178.6] - 2026-11-28
 
 ### Fixed
