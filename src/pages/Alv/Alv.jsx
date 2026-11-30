@@ -211,7 +211,7 @@ function PublicationContent({ html, voting, votingButton, previewPath }) {
     __html: html.replace(votingShortcodes, (match, paragraph, inline) => {
       const name = paragraph ?? inline;
       return name
-        ? `<span class="not-prose block" data-alv-shortcode="\${name.toLowerCase()}"></span>`
+        ? `<span class="not-prose block" data-alv-shortcode="${name.toLowerCase()}"></span>`
         : match;
     }),
   }), [html]);
