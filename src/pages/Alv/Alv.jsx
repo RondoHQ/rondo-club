@@ -111,10 +111,10 @@ function Question({ question, manage, act, pending, embedded = false, preview = 
   );
 }
 
-function VotingDialog({ questions, act, pending, error, onClose }) {
+function VotingDialog({ questions, act, pending, error, onClose, preview = false }) {
   const dialog = useRef(null);
   const [selectedId, setSelectedId] = useState(null);
-  const remaining = questions.filter((question) => !question.voted);
+  const remaining = questions.filter((question) => preview || !question.voted);
   const selected = remaining.findIndex((question) => question.id === selectedId);
   const index = Math.max(0, selected);
   const question = remaining[index];
@@ -134,8 +134,8 @@ function VotingDialog({ questions, act, pending, error, onClose }) {
       {error && <p role="alert" className="mb-3 text-red-700">{error}</p>}
       {question ? (
         <div className="space-y-4">
-          <p role="status" className="text-sm text-slate-600">{questions.length - remaining.length} van {questions.length} stemmen ontvangen</p>
-          <Question key={`${question.id}:${question.revision ?? ''}`} question={question} embedded act={act} pending={pending} />
+          <p role="status" className="text-sm text-slate-600">{preview ? `Vraag ${index + 1} van ${questions.length} · Voorbeeld` : `${questions.length - remaining.length} van ${questions.length} stemmen ontvangen`}</p>
+          <Question key={`${question.id}:${question.revision ?? ''}`} question={question} embedded preview={preview} act={act} pending={pending} />
           {remaining.length > 1 && (
             <div className="flex justify-between gap-3">
               <button type="button" className="btn-secondary" disabled={pending || index === 0} onClick={() => setSelectedId(remaining[index - 1].id)}>Vorige vraag</button>
@@ -347,7 +347,7 @@ export default function Alv({ secretary = false }) {
   const documentTree = showingDraft ? meeting.draft_tree : meeting?.tree;
   const frontId = showingDraft ? meeting.draft_front : meeting?.published_front;
   const votingEmbedded = documentTree?.some((page) => !page.hidden && votingShortcode.test(page.html));
-  const votingQuestions = meeting?.questions.filter((question) => question.state === 'open' && question.can_vote) ?? [];
+  const votingQuestions = meeting?.questions.filter((question) => question.state === 'open' && (publishedPreview || question.can_vote)) ?? [];
   const closedQuestions = meeting?.questions.filter((question) => question.state === 'closed') ?? [];
 
   if (secretary) {
@@ -361,12 +361,31 @@ export default function Alv({ secretary = false }) {
     );
   }
 
+  const votingControls = meeting && (
+    <>
+    <div className="flex flex-wrap items-center gap-3">
+      <p>Start {localTime(meeting.starts, timezone)}</p>
+      {votingQuestions.length > 0 && (
+        <button type="button" className="btn-primary" aria-haspopup="dialog" onClick={() => {
+          mutation.reset();
+          setVotingOpen(true);
+        }}>Stemmen</button>
+      )}
+    </div>
+    {votingOpen && (
+      <VotingDialog preview={publishedPreview} questions={votingQuestions} act={act} pending={pending}
+        error={!publishedPreview && mutation.isError ? (mutation.error?.response?.data?.message ?? 'Je stem kon niet worden opgeslagen.') : null}
+        onClose={() => setVotingOpen(false)} />
+    )}
+    </>
+  );
+
   if (publishedPreview) {
     return (
       <div className="space-y-5">
         <Link className="underline" to={pagePath}>Terug naar concept</Link>
         <h1 className="text-2xl font-semibold"><Link to={`${meetingPath}?weergave=leden`} className="hover:underline">{meeting.title}</Link></h1>
-        <p>Start {localTime(meeting.starts, timezone)}</p>
+        {votingControls}
         {meeting.tree?.length > 0 ? (
           <Publication pages={meeting.tree} meetingId={id} selectedId={pageId} frontId={frontId} voting={<EmbeddedVoting meeting={meeting} preview />} publishedPreview />
         ) : <p>Er zijn geen ALV-pagina’s gepubliceerd.</p>}
@@ -399,20 +418,7 @@ export default function Alv({ secretary = false }) {
         </>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-3">
-            <p>Start {localTime(meeting.starts, timezone)}</p>
-            {votingQuestions.length > 0 && (
-              <button type="button" className="btn-primary" aria-haspopup="dialog" onClick={() => {
-                mutation.reset();
-                setVotingOpen(true);
-              }}>Stemmen</button>
-            )}
-          </div>
-          {votingOpen && (
-            <VotingDialog questions={votingQuestions} act={act} pending={pending}
-              error={mutation.isError ? (mutation.error?.response?.data?.message ?? 'Je stem kon niet worden opgeslagen.') : null}
-              onClose={() => setVotingOpen(false)} />
-          )}
+          {votingControls}
           <section className="space-y-3">
             {(meeting.admin_pages_url || meeting.pages.length > 0) && <h2 className="text-lg font-semibold">ALV-pagina’s</h2>}
             {meeting.admin_pages_url && <a className="underline" href={meeting.admin_pages_url}>ALV-pagina’s beheren in WordPress</a>}
