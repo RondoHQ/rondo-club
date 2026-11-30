@@ -270,11 +270,6 @@ function Publication({ pages, meetingId, selectedId, frontId, voting, votingButt
       <h2 className="text-2xl font-semibold tracking-tight">{current.title}</h2>
       {!/\[alv_stemknop(?:\s[^\]]*)?\]/i.test(current.html) && votingButton}
       <PublicationContent key={current.id} html={current.html} voting={voting} votingButton={votingButton} previewPath={publishedPreview ? `/alv/${meetingId}` : null} />
-      {current.files.length > 0 && (
-        <ul className="space-y-1">
-          {current.files.map((file) => <li key={file.id}><a className="underline" href={file.url}>{file.title}</a></li>)}
-        </ul>
-      )}
     </article>
   );
 }
