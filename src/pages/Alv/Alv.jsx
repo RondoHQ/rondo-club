@@ -62,7 +62,7 @@ function Question({ question, manage, act, pending, embedded = false, preview = 
       {!preview && question.state === 'open' && question.can_vote && !question.voted && (
         <form className="space-y-3" onSubmit={(event) => {
           event.preventDefault();
-          if (choice !== '' && window.confirm('Wil je deze stem definitief uitbrengen?')) {
+          if (choice !== '' && !pending) {
             act('vote', { question: question.id, choice: Number(choice), version: question.revision });
           }
         }}>
