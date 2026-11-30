@@ -376,10 +376,11 @@ class Alv {
 
 	private function detail( array $meeting, $row, array $rights, int $person, bool $member, bool $staff, bool $eligible ): array {
 		global $wpdb;
-		$table     = $this->table( 'participation' );
-		$votes     = $person ? $wpdb->get_col(
+		$table = $this->table( 'participation' );
+		$votes = $person ? $wpdb->get_col(
 			$wpdb->prepare( "SELECT question_id FROM $table WHERE meeting_id = %d AND person_id = %d", $row->id, $person )
 		) : [];
+
 		$questions         = [];
 		$secretary_results = [];
 		foreach ( $meeting['questions'] as $key => $question ) {
