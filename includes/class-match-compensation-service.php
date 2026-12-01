@@ -65,6 +65,21 @@ final class CompensationService {
 	public static function registrar( int $id ): bool {
 		return self::team_access( $id ) && ( current_user_can( 'manage_options' ) || ( current_user_can( 'wedstrijdregistratie' ) && in_array( $id, array_map( 'intval', (array) get_user_meta( get_current_user_id(), '_rondo_match_teams', true ) ), true ) ) );
 	}
+	/** Open the module for finance users or registrars of an accessible configured team. */
+	public static function can_access(): bool {
+		if ( self::finance() ) {
+			return true;
+		}
+		if ( ! current_user_can( 'wedstrijdregistratie' ) ) {
+			return false;
+		}
+		foreach ( self::config()['teams'] as $team ) {
+			if ( self::registrar( (int) $team['team_id'] ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
 	public static function rule( int $id ): ?array {
 		foreach ( self::config()['teams'] as $team ) {
 			if ( $team['team_id'] === $id ) {

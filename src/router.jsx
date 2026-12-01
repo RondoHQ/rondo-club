@@ -576,7 +576,7 @@ const router = wrapCreateBrowserRouter(createBrowserRouter)([
           { path: 'vrijwillig/profiel', element: <Navigate to="/profile/iva" replace /> },
 
           { path: 'teams/:id/registratie', element: <MatchCompensation /> },
-          { path: 'financien/wedstrijdvergoedingen', element: <FinancieelRoute><MatchCompensation /></FinancieelRoute> },
+          { path: 'financien/wedstrijdvergoedingen', element: <CapabilityRoute checkAccess={(user) => user?.can_access_match_compensation}><MatchCompensation /></CapabilityRoute> },
           { path: 'financien/kassaomzet', element: <CapabilityRoute checkAccess={(user) => user?.can_access_kassaomzet}><Kassaomzet /></CapabilityRoute> },
           // Finance routes - requires financieel capability
           {

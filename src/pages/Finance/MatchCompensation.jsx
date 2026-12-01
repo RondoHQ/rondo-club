@@ -267,11 +267,12 @@ function Monthly({ team, settings }) {
 export default function MatchCompensation() {
   const params = useParams();
   const [teamId, setTeamId] = useState(params.id ? Number(params.id) : 0);
-  const [tab, setTab] = useState(params.id ? 'registration' : 'finance');
+  const [selectedTab, setTab] = useState(params.id ? 'registration' : null);
   const query = useQuery({ queryKey: ['match-compensation', 'settings'], queryFn: () => request('/settings') });
   if (query.isPending) return <p role="status">Wedstrijdvergoedingen laden…</p>;
   if (query.error) return <ErrorMessage error={query.error} />;
   const settings = query.data;
+  const tab = selectedTab ?? (settings.can_finance ? 'finance' : 'registration');
   const team = settings.teams.find((team) => team.team_id === teamId) || settings.teams[0];
   return <div className="max-w-6xl mx-auto space-y-6"><header><h1 className="text-2xl font-bold">Wedstrijdvergoedingen</h1><p className="text-gray-500 mt-1">AWC 1 en JO23-1 · seizoen 2026–2027</p></header>
     <nav className="flex flex-wrap gap-2" aria-label="Wedstrijdvergoedingen">{team?.can_register ? <button className={tab === 'registration' ? 'btn-primary' : 'btn-secondary'} onClick={() => setTab('registration')}>Registratie</button> : null}{settings.can_finance ? <button className={tab === 'finance' ? 'btn-primary' : 'btn-secondary'} onClick={() => setTab('finance')}>Maandverwerking</button> : null}{settings.can_manage && team?.scheme === 'awc1' ? <button className={tab === 'agreements' ? 'btn-primary' : 'btn-secondary'} onClick={() => setTab('agreements')}>Afspraken</button> : null}{settings.can_configure ? <button className={tab === 'settings' ? 'btn-primary' : 'btn-secondary'} onClick={() => setTab('settings')}>Instellingen</button> : null}</nav>

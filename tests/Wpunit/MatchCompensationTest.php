@@ -436,6 +436,47 @@ class MatchCompensationTest extends RondoTestCase {
 		$this->assertNotInstanceOf( \WP_Error::class, Fields::update_for_post( $this->person, 'nmbrs_name', 'Speler zoals in Nmbrs' ) );
 		$this->assertNotEmpty( Service::preview( $this->team, '2026-09' )['errors'], 'A loose Nmbrs name must not create a payroll agreement.' );
 	}
+	public function test_registrar_can_open_module_without_finance_or_general_staff_access(): void {
+		$user    = $this->createRondoUser();
+		$account = new \WP_User( $user );
+		$account->add_cap( 'wedstrijdregistratie' );
+		update_option( 'rondo_team_access', [ 'rondo_user' => [ $this->team ] ] );
+		update_user_meta( $user, '_rondo_match_teams', [ $this->team ] );
+		wp_set_current_user( $user );
+
+		$data = ( new \Rondo\REST\UserSettings() )->get_current_user_data( $user );
+		$this->assertTrue( $data['can_access_match_compensation'] );
+		$this->assertFalse( $data['can_access_financieel'] );
+		$this->assertFalse( $data['can_edit_financieel'] );
+		$this->assertFalse( $data['is_kader'] );
+		$this->assertTrue( Service::settings()['teams'][0]['can_register'] );
+		$this->assertSame( [], Service::registrations( $this->team ) );
+		$this->assertTrue( is_wp_error( Service::preview( $this->team, '2026-09' ) ) );
+
+		delete_option( 'rondo_team_access' );
+		$this->assertFalse( Service::can_access(), 'Assignment alone must not grant team access.' );
+		update_option( 'rondo_team_access', [ 'rondo_user' => [ $this->team ] ] );
+		update_user_meta( $user, '_rondo_match_teams', [] );
+		$this->assertFalse( Service::can_access(), 'Team access alone must not grant registration access.' );
+		update_user_meta( $user, '_rondo_match_teams', [ $this->team ] );
+		wp_get_current_user()->remove_cap( 'wedstrijdregistratie' );
+		$this->assertFalse( Service::can_access() );
+		wp_get_current_user()->add_cap( 'wedstrijdregistratie' );
+		update_option( Service::CONFIG, [ 'teams' => [] ] );
+		$this->assertFalse( Service::can_access(), 'Unconfigured teams must not open the module.' );
+		delete_option( 'rondo_team_access' );
+	}
+	public function test_finance_users_keep_module_access_without_registrar_assignments(): void {
+		$this->assertTrue( Service::can_access() );
+		foreach ( [ 'rondo_financieel', 'rondo_financieel_lezen' ] as $role ) {
+			wp_set_current_user( self::factory()->user->create( [ 'role' => $role ] ) );
+			$this->assertTrue( Service::can_access() );
+		}
+		wp_set_current_user( $this->createRondoUser() );
+		$this->assertFalse( Service::can_access() );
+		wp_set_current_user( 0 );
+		$this->assertFalse( Service::can_access() );
+	}
 	public function test_registrar_is_limited_to_assigned_team(): void {
 		$user    = self::factory()->user->create( [ 'role' => 'rondo_financieel' ] );
 		$account = new \WP_User( $user );
