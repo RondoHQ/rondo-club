@@ -1267,6 +1267,7 @@ class UserSettings extends Base {
 			'can_access_vog'                 => current_user_can( 'vog' ),
 			'can_access_kassaomzet'          => \Rondo\Core\UserRoles::can_access_section( 'kassaomzet' ),
 			'can_access_financieel'          => \Rondo\Core\UserRoles::can_view_finances(),
+			'can_access_match_compensation'  => \Rondo\Matches\CompensationService::can_access(),
 			'can_edit_financieel'            => \Rondo\Core\UserRoles::can_manage_finances(),
 			'can_edit_commissie_info'        => \Rondo\Core\UserRoles::can_manage_commissie_info(),
 			'can_access_toegangscontrole'    => current_user_can( 'toegangscontrole' ),
