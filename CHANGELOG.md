@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.179.0] - 2026-12-04
+
+### Changed
+
+- Limit account switching to linked children under 18 who share the parent's confirmed email address. Parents can return to their own account from the switched session.
+
+### Added
+
+- Let parents create an account for an eligible child directly from the account switcher.
+
 ## [35.178.17] - 2026-12-01
 
 ### Fixed

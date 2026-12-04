@@ -1,6 +1,6 @@
 <?php
 /**
- * Durable mailbox proof and switching between identities on that mailbox.
+ * Verified-mailbox switching between parents and their minor children.
  *
  * @package Rondo\Users
  */
@@ -9,11 +9,13 @@ namespace Rondo\Users;
 
 use Rondo\Fields\Fields;
 use Rondo\Identity\OidcIdentity;
+use Rondo\People\ParentRelationshipService;
 
 /** Reuse exact-email verification only while the account remains linked to it. */
 class AccountSwitcher {
 
 	private const PROOF           = 'rondo_switch_email';
+	private const PARENT_SESSION  = 'rondo_switch_parent';
 	private const HINT            = 'rondo_login_email';
 	private const LINK_PREFIX     = 'rondo_switch_link_';
 	private const VERIFIED_META   = 'rondo_switch_verified_mailbox';
@@ -169,6 +171,10 @@ class AccountSwitcher {
 		if ( ! self::valid_link( $person_id, $user_id ) ) {
 			return [];
 		}
+		return self::person_addresses( $person_id );
+	}
+
+	private static function person_addresses( int $person_id ): array {
 		return array_values(
 			array_unique(
 			array_filter(
@@ -232,41 +238,100 @@ class AccountSwitcher {
 		return (int) ( $proof['person_id'] ?? 0 ) === (int) get_user_meta( $user_id, 'rondo_linked_person_id', true ) && in_array( $email, $addresses, true ) ? $email : '';
 	}
 
-	/** Cheap sidebar availability check; no other account names leave this method. */
-	public static function available(): bool {
-		foreach ( self::addresses( get_current_user_id() ) as $email ) {
-			if ( count( ActivationService::persons_for_email( $email ) ) > 1 ) {
-				return true;
+	/** Published, activatable minor children whose address matches exactly. */
+	private static function children_for_email( int $parent_id, string $email ): array {
+		$children = ( new ParentRelationshipService() )->get_current_child_ids( $parent_id );
+		$today    = current_datetime()->setTime( 0, 0 );
+		$matches  = [];
+		foreach ( $children as $child_id ) {
+			if ( $child_id === $parent_id || ! ActivationService::is_person_activatable( $child_id )
+				|| ! in_array( $email, self::person_addresses( $child_id ), true ) ) {
+				continue;
+			}
+
+			$child_user_id = (int) get_post_meta( $child_id, UserProvisioning::META_USER_ID, true );
+			if ( $child_user_id && ( ! self::valid_link( $child_id, $child_user_id ) || GuardianAccountService::pending_for_user( $child_user_id ) ) ) {
+				continue;
+			}
+
+			$birthdate = (string) Fields::get_for_post( $child_id, 'birthdate' );
+			$birthdate = preg_replace( '/^(\d{4})(\d{2})(\d{2})$/', '$1-$2-$3', $birthdate );
+			$birth     = \DateTimeImmutable::createFromFormat( '!Y-m-d', $birthdate, wp_timezone() );
+			if ( $birth && $birth->format( 'Y-m-d' ) === $birthdate && $birth <= $today && $birth->diff( $today )->y < 18 ) {
+				$matches[] = $child_id;
 			}
 		}
-		return false;
+		return $matches;
 	}
 
-	/** Names are returned only for a previously confirmed, still-linked mailbox. */
+	private static function linked_person( int $user_id ): int {
+		return (int) get_user_meta( $user_id, 'rondo_linked_person_id', true );
+	}
+
+	/** The original parent's identity is available only in the switched browser session. */
+	private static function parent_session(): array {
+		$parent = self::session()[ self::PARENT_SESSION ] ?? [];
+		if ( ! $parent || ! self::valid_link( $parent['person_id'], $parent['user_id'] ) ) {
+			return [];
+		}
+		return $parent;
+	}
+
+	private static function eligible_emails(): array {
+		$user_id   = get_current_user_id();
+		$parent_id = self::linked_person( $user_id );
+		return array_values(
+			array_filter(
+				self::addresses( $user_id ),
+				static fn( string $email ): bool => self::children_for_email( $parent_id, $email ) !== []
+			)
+		);
+	}
+
+	public static function available(): bool {
+		return self::parent_session() !== [] || self::eligible_emails() !== [];
+	}
+
+	private static function account( int $person_id, int $user_id ): array {
+		return [
+			'person_id' => $person_id,
+			'name'      => get_the_title( $person_id ),
+			'current'   => $user_id === get_current_user_id(),
+			'active'    => $user_id > 0,
+		];
+	}
+
 	public static function status(): array {
-		$verified = self::verified_email();
-		$emails   = array_values( array_filter( self::addresses( get_current_user_id() ), static fn( $email ) => count( ActivationService::persons_for_email( $email ) ) > 1 ) );
-		$hint     = self::session()[ self::HINT ] ?? '';
-		$email    = $verified ?: ( in_array( $hint, $emails, true ) ? $hint : ( $emails[0] ?? '' ) );
-		$accounts = [];
-		if ( $verified !== '' ) {
-			foreach ( ActivationService::persons_for_email( $verified ) as $person_id ) {
-				$user_id = (int) get_post_meta( $person_id, UserProvisioning::META_USER_ID, true );
-				if ( $user_id && ! self::valid_link( $person_id, $user_id ) ) {
-					continue;
-				}
-				$accounts[] = [
-					'person_id' => $person_id,
-					'name'      => get_the_title( $person_id ),
-					'current'   => $user_id === get_current_user_id(),
-					'active'    => $user_id > 0,
-				];
+		$parent  = self::parent_session();
+		$user_id = get_current_user_id();
+		$self_id = self::linked_person( $user_id );
+		if ( $parent ) {
+			return [
+				'available' => true,
+				'verified'  => true,
+				'email'     => '',
+				'emails'    => [],
+				'accounts'  => [ self::account( $self_id, $user_id ), self::account( $parent['person_id'], $parent['user_id'] ) ],
+			];
+		}
+
+		$emails    = self::eligible_emails();
+		$verified  = self::verified_email();
+		$confirmed = in_array( $verified, $emails, true );
+		$hint      = self::session()[ self::HINT ] ?? '';
+		$accounts  = [];
+		if ( $confirmed ) {
+			$accounts[] = self::account( $self_id, $user_id );
+			foreach ( self::children_for_email( $self_id, $verified ) as $child_id ) {
+				$child_user_id = (int) get_post_meta( $child_id, UserProvisioning::META_USER_ID, true );
+				$accounts[]    = self::account( $child_id, $child_user_id );
 			}
 		}
+
 		return [
-			'available' => count( $emails ) > 0,
-			'verified'  => $verified !== '',
-			'email'     => $email,
+			'available' => $emails !== [],
+			'verified'  => $confirmed,
+			'email'     => $confirmed ? $verified : ( in_array( $hint, $emails, true ) ? $hint : ( $emails[0] ?? '' ) ),
 			'emails'    => $emails,
 			'accounts'  => $accounts,
 		];
@@ -275,7 +340,7 @@ class AccountSwitcher {
 	/** Send the existing named login buttons; the user explicitly requests this mail. */
 	public static function request_verification( string $email ) {
 		$email = self::normalize( $email );
-		if ( ! self::session() || ! in_array( $email, self::addresses( get_current_user_id() ), true ) ) {
+		if ( ! self::session() || self::parent_session() || ! in_array( $email, self::eligible_emails(), true ) ) {
 			return self::denied();
 		}
 		$ip = ActivationService::client_ip();
@@ -289,11 +354,24 @@ class AccountSwitcher {
 
 	/** Recheck current source and target immediately before changing authentication. */
 	public static function switch_account( int $person_id ) {
-		$email = self::verified_email();
-		if ( $email === '' || ! in_array( $person_id, ActivationService::persons_for_email( $email ), true ) ) {
-			return self::denied();
+		$parent = self::parent_session();
+		$origin = [];
+		if ( $parent ) {
+			if ( $person_id !== $parent['person_id'] ) {
+				return self::denied();
+			}
+			$user_id = $parent['user_id'];
+		} else {
+			$email  = self::verified_email();
+			$origin = [
+				'person_id' => self::linked_person( get_current_user_id() ),
+				'user_id'   => get_current_user_id(),
+			];
+			if ( $email === '' || ! in_array( $person_id, self::children_for_email( $origin['person_id'], $email ), true ) ) {
+				return self::denied();
+			}
+			$user_id = (int) get_post_meta( $person_id, UserProvisioning::META_USER_ID, true );
 		}
-		$user_id = (int) get_post_meta( $person_id, UserProvisioning::META_USER_ID, true );
 		if ( ! self::valid_link( $person_id, $user_id ) ) {
 			return self::denied();
 		}
@@ -301,14 +379,15 @@ class AccountSwitcher {
 		if ( apply_filters( 'magic_login_pre_send_login_link', null, $user ) !== null ) {
 			return self::denied();
 		}
-		$session            = self::session();
-		$expiration         = (int) $session['expiration'];
-		$manager            = \WP_Session_Tokens::get_instance( $user_id );
-		$token              = $manager->create( $expiration );
-		$new                = $manager->get( $token );
-		$new[ self::PROOF ] = $email;
-		$manager->update( $token, $new );
-		self::remember_verified_email( $user_id, $email );
+		$session    = self::session();
+		$expiration = (int) $session['expiration'];
+		$manager    = \WP_Session_Tokens::get_instance( $user_id );
+		$token      = $manager->create( $expiration );
+		$new        = $manager->get( $token );
+		if ( $origin ) {
+			$new[ self::PARENT_SESSION ] = $origin;
+			$manager->update( $token, $new );
+		}
 		wp_destroy_current_session();
 		wp_clear_auth_cookie();
 		wp_set_current_user( $user_id );
@@ -321,13 +400,20 @@ class AccountSwitcher {
 		return [ 'redirect_url' => home_url( '/' ) ];
 	}
 
-	/** Reuse activation's identity picker after the mailbox has been confirmed. */
+	/** Provision only the selected child and open the existing password setup page. */
 	public static function activation_url( int $person_id ) {
-		$email = self::verified_email();
-		if ( $email === '' || ! in_array( $person_id, ActivationService::persons_for_email( $email ), true ) || ActivationService::has_account( $person_id ) ) {
+		$email     = self::verified_email();
+		$parent_id = self::linked_person( get_current_user_id() );
+		if ( self::parent_session() || $email === '' || ! in_array( $person_id, self::children_for_email( $parent_id, $email ), true ) || ActivationService::has_account( $person_id ) ) {
 			return self::denied();
 		}
-		return [ 'redirect_url' => ActivationService::activation_url( ActivationService::create_token( $email ) ) ];
+
+		$url = ActivationService::activate( ActivationService::create_token( $email ), $person_id );
+		if ( is_wp_error( $url ) ) {
+			$url->add_data( [ 'status' => 409 ] );
+			return $url;
+		}
+		return [ 'redirect_url' => $url ];
 	}
 
 	private static function denied(): \WP_Error {

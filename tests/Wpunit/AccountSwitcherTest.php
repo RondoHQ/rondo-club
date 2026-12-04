@@ -2,6 +2,7 @@
 
 namespace Tests\Wpunit;
 
+use Rondo\Data\InverseRelationships;
 use Rondo\Fields\Fields;
 use Rondo\Users\AccountSwitcher;
 use Rondo\Users\ActivationService;
@@ -54,6 +55,16 @@ class AccountSwitcherTest extends RondoTestCase {
 		return [ $person_id, $user_id ];
 	}
 
+	private function link_child( int $parent, int $child, string $age = '-12 years' ): void {
+		$relationships   = Fields::get_for_post( $parent, 'relationships' ) ?: [];
+		$relationships[] = [
+			'related_person'    => $child,
+			'relationship_type' => InverseRelationships::TYPE_CHILD,
+		];
+		Fields::update_for_post( $parent, 'relationships', $relationships );
+		Fields::update_for_post( $child, 'birthdate', current_datetime()->modify( $age )->format( 'Y-m-d' ) );
+	}
+
 	private function login( int $user_id, string $verified_email = '' ): string {
 		$manager = \WP_Session_Tokens::get_instance( $user_id );
 		$token   = $manager->create( time() + HOUR_IN_SECONDS );
@@ -79,9 +90,10 @@ class AccountSwitcherTest extends RondoTestCase {
 	}
 
 	public function test_password_session_cannot_read_names_switch_or_activate(): void {
-		[ , $user ]   = $this->person( 'Adult', 'shared@example.com' );
-		[ $other ]    = $this->person( 'Unrelated', 'shared@example.com' );
-		[ $inactive ] = $this->person( 'New', 'shared@example.com', false );
+		[ $parent, $user ] = $this->person( 'Adult', 'shared@example.com' );
+		[ $other ]         = $this->person( 'Unrelated', 'shared@example.com' );
+		[ $inactive ]      = $this->person( 'New', 'shared@example.com', false );
+		$this->link_child( $parent, $inactive );
 		$this->login( $user );
 		update_user_meta( $user, 'rondo_oidc_verified_email', 'shared@example.com' );
 		$this->assertTrue( AccountSwitcher::status()['available'] );
@@ -93,7 +105,8 @@ class AccountSwitcherTest extends RondoTestCase {
 
 	public function test_activation_confirmation_survives_logout_and_password_login(): void {
 		[ $person ] = $this->person( 'First', 'shared@example.com', false );
-		$this->person( 'Second', 'shared@example.com' );
+		[ $child ]  = $this->person( 'Second', 'shared@example.com' );
+		$this->link_child( $person, $child );
 		$result = ActivationService::activate( ActivationService::create_token( 'shared@example.com' ), $person );
 		$this->assertIsString( $result );
 		$user = (int) get_post_meta( $person, UserProvisioning::META_USER_ID, true );
@@ -106,8 +119,9 @@ class AccountSwitcherTest extends RondoTestCase {
 	}
 
 	public function test_recorded_activation_is_reused_without_another_email(): void {
-		[ , $user ] = $this->person( 'First', 'shared@example.com' );
-		$this->person( 'Second', 'shared@example.com' );
+		[ $person, $user ] = $this->person( 'First', 'shared@example.com' );
+		[ $child ]         = $this->person( 'Second', 'shared@example.com' );
+		$this->link_child( $person, $child );
 		update_user_meta( $user, 'rondo_oidc_verified_email', 'shared@example.com' );
 		update_user_meta( $user, 'rondo_oidc_verified_email_method', 'activation' );
 		update_user_meta( $user, 'rondo_oidc_verified_email_at', gmdate( DATE_ATOM ) );
@@ -117,7 +131,9 @@ class AccountSwitcherTest extends RondoTestCase {
 	}
 
 	public function test_existing_browser_confirmation_is_saved_for_future_logins(): void {
-		[ , $user ]                    = $this->person( 'First', 'shared@example.com' );
+		[ $person, $user ] = $this->person( 'First', 'shared@example.com' );
+		[ $child ]         = $this->person( 'Child', 'shared@example.com', false );
+		$this->link_child( $person, $child );
 		$token                         = $this->login( $user );
 		$manager                       = \WP_Session_Tokens::get_instance( $user );
 		$session                       = $manager->get( $token );
@@ -134,7 +150,9 @@ class AccountSwitcherTest extends RondoTestCase {
 	}
 
 	public function test_inferred_legacy_magic_login_address_is_not_imported(): void {
-		[ , $user ] = $this->person( 'First', 'shared@example.com' );
+		[ $person, $user ] = $this->person( 'First', 'shared@example.com' );
+		[ $child ]         = $this->person( 'Child', 'shared@example.com', false );
+		$this->link_child( $person, $child );
 		update_user_meta( $user, 'rondo_oidc_verified_email', 'shared@example.com' );
 		update_user_meta( $user, 'rondo_oidc_verified_email_method', 'magic_login' );
 		update_user_meta( $user, 'rondo_oidc_verified_email_at', gmdate( DATE_ATOM ) );
@@ -144,6 +162,8 @@ class AccountSwitcherTest extends RondoTestCase {
 
 	public function test_address_change_and_restore_revokes_all_sessions_and_legacy_confirmation(): void {
 		[ $person, $user ] = $this->person( 'First', 'shared@example.com' );
+		[ $child ]         = $this->person( 'Child', 'shared@example.com', false );
+		$this->link_child( $person, $child );
 		update_user_meta( $user, 'rondo_oidc_verified_email', 'shared@example.com' );
 		update_user_meta( $user, 'rondo_oidc_verified_email_method', 'activation' );
 		update_user_meta( $user, 'rondo_oidc_verified_email_at', gmdate( DATE_ATOM ) );
@@ -164,6 +184,8 @@ class AccountSwitcherTest extends RondoTestCase {
 
 	public function test_deleting_address_or_changing_person_link_revokes_confirmation(): void {
 		[ $person, $user ] = $this->person( 'First', 'shared@example.com' );
+		[ $child ]         = $this->person( 'Child', 'shared@example.com', false );
+		$this->link_child( $person, $child );
 		$this->login( $user, 'shared@example.com' );
 		delete_post_meta( $person, 'email_1' );
 		Fields::update_for_post( $person, 'email_1', 'shared@example.com' );
@@ -176,6 +198,8 @@ class AccountSwitcherTest extends RondoTestCase {
 
 	public function test_unchanged_verified_address_survives_other_contact_changes(): void {
 		[ $person, $user ] = $this->person( 'First', 'shared@example.com' );
+		[ $child ]         = $this->person( 'Child', 'shared@example.com', false );
+		$this->link_child( $person, $child );
 		$this->login( $user, 'shared@example.com' );
 		Fields::update_for_post( $person, 'email_2', 'other@example.com' );
 		$this->login( $user );
@@ -185,9 +209,10 @@ class AccountSwitcherTest extends RondoTestCase {
 		$this->assertFalse( AccountSwitcher::status()['verified'] );
 	}
 
-	public function test_verified_mailbox_switches_unrelated_accounts_with_target_permissions_and_same_expiry(): void {
-		[ , $first ]                = $this->person( 'First', 'shared@example.com' );
+	public function test_verified_mailbox_switches_to_a_child_with_target_permissions_and_same_expiry(): void {
+		[ $parent, $first ]         = $this->person( 'First', 'shared@example.com' );
 		[ $second_person, $second ] = $this->person( 'Second', 'shared@example.com' );
+		$this->link_child( $parent, $second_person );
 		get_userdata( $first )->add_cap( 'manage_options' );
 		$token  = $this->login( $first, 'shared@example.com' );
 		$expiry = \WP_Session_Tokens::get_instance( $first )->get( $token )['expiration'];
@@ -205,18 +230,23 @@ class AccountSwitcherTest extends RondoTestCase {
 		$this->assertSame( $expiry, \WP_Session_Tokens::get_instance( $second )->get( wp_get_session_token() )['expiration'] );
 	}
 
-	public function test_proof_survives_another_session_but_does_not_grant_another_mailbox(): void {
+	public function test_return_to_parent_is_only_available_in_the_switched_session(): void {
 		[ $first_person, $first ]   = $this->person( 'First', 'shared@example.com' );
 		[ $second_person, $second ] = $this->person( 'Second', 'shared@example.com' );
 		[ $third_person ]           = $this->person( 'Third', 'other@example.com' );
+		$this->link_child( $first_person, $second_person );
 		Fields::update_for_post( $second_person, 'email_2', 'other@example.com' );
 		$this->login( $first, 'shared@example.com' );
 		$this->assertIsArray( AccountSwitcher::switch_account( $second_person ) );
 		$_COOKIE[ LOGGED_IN_COOKIE ] = $this->issued_cookie;
 		$this->assertWPError( AccountSwitcher::switch_account( $third_person ) );
-		$this->login( $second );
+		$switched_cookie = $_COOKIE[ LOGGED_IN_COOKIE ];
+		$this->login( $second, 'shared@example.com' );
 		$this->assertWPError( AccountSwitcher::switch_account( $third_person ) );
+		$this->assertWPError( AccountSwitcher::switch_account( $first_person ) );
+		$_COOKIE[ LOGGED_IN_COOKIE ] = $switched_cookie;
 		$this->assertIsArray( AccountSwitcher::switch_account( $first_person ) );
+		$this->assertSame( $first, get_current_user_id() );
 	}
 
 	public function test_secondary_mailbox_is_proved_exactly_and_does_not_grant_primary_mailbox(): void {
@@ -224,6 +254,8 @@ class AccountSwitcherTest extends RondoTestCase {
 		Fields::update_for_post( $first_person, 'email_2', 'secondary@example.com' );
 		[ $second ] = $this->person( 'Secondary', 'secondary@example.com' );
 		[ $third ]  = $this->person( 'Primary', 'primary@example.com' );
+		$this->link_child( $first_person, $second );
+		$this->link_child( $first_person, $third );
 		$this->login( $first, 'secondary@example.com' );
 		$this->assertSame( 'secondary@example.com', AccountSwitcher::status()['email'] );
 		$this->assertWPError( AccountSwitcher::switch_account( $third ) );
@@ -233,6 +265,7 @@ class AccountSwitcherTest extends RondoTestCase {
 	public function test_source_or_target_address_removal_revokes_switching(): void {
 		[ $first_person, $first ] = $this->person( 'First', 'shared@example.com' );
 		[ $second ]               = $this->person( 'Second', 'shared@example.com' );
+		$this->link_child( $first_person, $second );
 		$this->login( $first, 'shared@example.com' );
 		Fields::update_for_post( $second, 'email_1', 'changed@example.com' );
 		$this->assertWPError( AccountSwitcher::switch_account( $second ) );
@@ -243,8 +276,9 @@ class AccountSwitcherTest extends RondoTestCase {
 	}
 
 	public function test_invalid_links_and_former_members_cannot_be_opened(): void {
-		[ , $first ]       = $this->person( 'First', 'shared@example.com' );
-		[ $second, $user ] = $this->person( 'Second', 'shared@example.com' );
+		[ $first_person, $first ] = $this->person( 'First', 'shared@example.com' );
+		[ $second, $user ]        = $this->person( 'Second', 'shared@example.com' );
+		$this->link_child( $first_person, $second );
 		$this->login( $first, 'shared@example.com' );
 		update_user_meta( $user, 'rondo_linked_person_id', 999999 );
 		$this->assertWPError( AccountSwitcher::switch_account( $second ) );
@@ -254,30 +288,36 @@ class AccountSwitcherTest extends RondoTestCase {
 	}
 
 	public function test_plugin_login_restrictions_are_preserved(): void {
-		[ , $first ] = $this->person( 'First', 'shared@example.com' );
-		[ $second ]  = $this->person( 'Second', 'shared@example.com' );
+		[ $first_person, $first ] = $this->person( 'First', 'shared@example.com' );
+		[ $second ]               = $this->person( 'Second', 'shared@example.com' );
+		$this->link_child( $first_person, $second );
 		$this->login( $first, 'shared@example.com' );
 		add_filter( 'magic_login_pre_send_login_link', static fn() => new \WP_Error( 'blocked' ) );
 		$this->assertWPError( AccountSwitcher::switch_account( $second ) );
 		$this->assertSame( $first, get_current_user_id() );
 	}
 
-	public function test_activation_uses_existing_picker_and_rechecks_membership(): void {
-		[ , $first ] = $this->person( 'First', 'shared@example.com' );
-		[ $new ]     = $this->person( 'New', 'shared@example.com', false );
-		[ $outside ] = $this->person( 'Outside', 'outside@example.com', false );
+	public function test_activation_creates_only_the_selected_child_and_rechecks_membership(): void {
+		[ $parent, $first ] = $this->person( 'First', 'shared@example.com' );
+		[ $new ]            = $this->person( 'New', 'shared@example.com', false );
+		[ $outside ]        = $this->person( 'Outside', 'shared@example.com', false );
+		$this->link_child( $parent, $new );
 		$this->login( $first, 'shared@example.com' );
 		$result = AccountSwitcher::activation_url( $new );
 		$this->assertIsArray( $result );
-		$token = basename( $result['redirect_url'] );
-		$this->assertSame( 'shared@example.com', ActivationService::email_for_token( $token ) );
+		$this->assertStringContainsString( 'key=', $result['redirect_url'] );
+		$this->assertTrue( ActivationService::has_account( $new ) );
+		$this->assertFalse( ActivationService::has_account( $outside ) );
+		$this->assertSame( $first, get_current_user_id() );
+		$this->assertWPError( AccountSwitcher::activation_url( $new ) );
 		$this->assertWPError( AccountSwitcher::activation_url( $outside ) );
 	}
 
 	public function test_expired_session_and_unknown_magic_token_cannot_authorize_switching(): void {
-		[ , $first ] = $this->person( 'First', 'shared@example.com' );
-		[ $second ]  = $this->person( 'Second', 'shared@example.com' );
-		$token       = $this->login( $first );
+		[ $first_person, $first ] = $this->person( 'First', 'shared@example.com' );
+		[ $second ]               = $this->person( 'Second', 'shared@example.com' );
+		$this->link_child( $first_person, $second );
+		$token = $this->login( $first );
 		do_action( 'magic_login_logged_in', get_userdata( $first ), [ 'token' => str_repeat( 'a', 64 ) ] );
 		$this->assertFalse( AccountSwitcher::status()['verified'] );
 		$manager               = \WP_Session_Tokens::get_instance( $first );
@@ -285,6 +325,30 @@ class AccountSwitcherTest extends RondoTestCase {
 		$session['expiration'] = time() - 1;
 		$manager->update( $token, $session );
 		$this->assertWPError( AccountSwitcher::switch_account( $second ) );
+	}
+
+	public function test_only_linked_children_under_eighteen_on_the_verified_mailbox_are_offered(): void {
+		[ $parent, $user ] = $this->person( 'Parent', 'shared@example.com' );
+		[ $minor ]         = $this->person( 'Minor', 'shared@example.com', false );
+		[ $adult ]         = $this->person( 'Adult', 'shared@example.com' );
+		[ $unknown ]       = $this->person( 'Unknown age', 'shared@example.com', false );
+		[ $different ]     = $this->person( 'Different mailbox', 'different@example.com' );
+		[ $unrelated ]     = $this->person( 'Unrelated', 'shared@example.com' );
+		$this->link_child( $parent, $minor, '-18 years +1 day' );
+		$this->link_child( $parent, $adult, '-18 years' );
+		$this->link_child( $parent, $unknown );
+		$this->link_child( $parent, $different );
+		Fields::delete_for_post( $unknown, 'birthdate' );
+		$this->login( $user, 'shared@example.com' );
+
+		$this->assertSame( [ $parent, $minor ], array_column( AccountSwitcher::status()['accounts'], 'person_id' ) );
+		foreach ( [ $adult, $unknown, $different, $unrelated ] as $outside ) {
+			$this->assertWPError( AccountSwitcher::switch_account( $outside ) );
+			$this->assertWPError( AccountSwitcher::activation_url( $outside ) );
+		}
+		Fields::update_for_post( $minor, 'birthdate', current_datetime()->modify( '-18 years' )->format( 'Y-m-d' ) );
+		$this->assertFalse( AccountSwitcher::available() );
+		$this->assertWPError( AccountSwitcher::activation_url( $minor ) );
 	}
 
 	public function test_routes_reject_logged_out_requests_and_validate_inputs(): void {
@@ -310,7 +374,9 @@ class AccountSwitcherTest extends RondoTestCase {
 	}
 
 	public function test_verification_email_binds_generated_link_and_rate_limits_requests(): void {
-		[ , $user ] = $this->person( 'First', 'shared@example.com' );
+		[ $person, $user ] = $this->person( 'First', 'shared@example.com' );
+		[ $child ]         = $this->person( 'Child', 'shared@example.com', false );
+		$this->link_child( $person, $child );
 		$this->login( $user );
 		add_filter(
 			'rondo_activation_magic_login_url',
@@ -336,7 +402,9 @@ class AccountSwitcherTest extends RondoTestCase {
 	}
 
 	public function test_a_consumed_login_proof_cannot_be_replayed_in_a_new_session(): void {
-		[ , $user ] = $this->person( 'First', 'shared@example.com' );
+		[ $person, $user ] = $this->person( 'First', 'shared@example.com' );
+		[ $child ]         = $this->person( 'Child', 'shared@example.com', false );
+		$this->link_child( $person, $child );
 		$this->login( $user );
 		$raw = 'one-use-mailbox-proof';
 		AccountSwitcher::bind_login_link(
@@ -367,6 +435,8 @@ class AccountSwitcherTest extends RondoTestCase {
 
 	public function test_a_link_sent_before_an_address_change_does_not_prove_the_new_address(): void {
 		[ $person, $user ] = $this->person( 'First', 'old@example.com' );
+		[ $child ]         = $this->person( 'Child', 'shared@example.com', false );
+		$this->link_child( $person, $child );
 		$this->login( $user );
 		$raw = 'old-address-proof';
 		AccountSwitcher::bind_login_link(
@@ -386,10 +456,11 @@ class AccountSwitcherTest extends RondoTestCase {
 		$this->assertFalse( AccountSwitcher::status()['verified'] );
 	}
 
-	public function test_all_people_on_a_mailbox_are_listed_even_above_twenty(): void {
-		[ , $user ] = $this->person( 'First', 'shared@example.com' );
+	public function test_all_matching_minor_children_are_listed_even_above_twenty(): void {
+		[ $parent, $user ] = $this->person( 'First', 'shared@example.com' );
 		for ( $i = 0; $i < 21; $i++ ) {
-			$this->person( 'Person ' . $i, 'shared@example.com', false );
+			[ $child ] = $this->person( 'Person ' . $i, 'shared@example.com', false );
+			$this->link_child( $parent, $child );
 		}
 		$this->login( $user, 'shared@example.com' );
 		$this->assertCount( 22, AccountSwitcher::status()['accounts'] );
@@ -398,8 +469,10 @@ class AccountSwitcherTest extends RondoTestCase {
 	public function test_login_identifier_is_only_a_hint_and_mail_failure_is_reported(): void {
 		[ $person, $user ] = $this->person( 'First', 'primary@example.com' );
 		Fields::update_for_post( $person, 'email_2', 'secondary@example.com' );
-		$this->person( 'Primary', 'primary@example.com', false );
-		$this->person( 'Secondary', 'secondary@example.com', false );
+		[ $primary ]   = $this->person( 'Primary', 'primary@example.com', false );
+		[ $secondary ] = $this->person( 'Secondary', 'secondary@example.com', false );
+		$this->link_child( $person, $primary );
+		$this->link_child( $person, $secondary );
 		$identifier = 'secondary@example.com';
 		$password   = 'unused';
 		do_action_ref_array( 'wp_authenticate', [ &$identifier, &$password ] );

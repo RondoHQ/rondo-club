@@ -17,6 +17,7 @@ export default function AccountSwitcher() {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
+  const [chooseEmail, setChooseEmail] = useState(false);
   const email = data?.emails.includes(selectedEmail) ? selectedEmail : data?.email;
 
   async function verify() {
@@ -83,11 +84,11 @@ export default function AccountSwitcher() {
           <button type="button" onClick={() => refetch()} className="btn-secondary">Opnieuw proberen</button>
         </div>
       ) : !data?.available ? (
-        <p className="text-sm text-gray-600 dark:text-gray-300">Aan jouw e-mailadres zijn geen andere beschikbare personen gekoppeld.</p>
-      ) : !data.verified ? (
+        <p className="text-sm text-gray-600 dark:text-gray-300">Er zijn geen kinderaccounts beschikbaar die jouw e-mailadres delen.</p>
+      ) : !data.verified || chooseEmail ? (
         <div className="space-y-4">
           <p className="text-sm text-gray-700 dark:text-gray-200">
-            Bevestig dit e-mailadres eenmalig. Daarna kun je ook bij volgende logins wisselen tussen de bijbehorende accounts, zolang dit e-mailadres aan je account gekoppeld blijft.
+            Bevestig dit e-mailadres eenmalig. Daarna kun je de accounts van je minderjarige kinderen met ditzelfde e-mailadres openen of aanmaken.
           </p>
           {data.emails.length > 1 ? (
             <div>
@@ -112,7 +113,11 @@ export default function AccountSwitcher() {
         </div>
       ) : (
         <div className="space-y-4">
-          <p className="text-sm text-gray-600 dark:text-gray-300 break-words">Kies een account bij <strong>{data.email}</strong>. Na het wisselen zie je de gegevens en mogelijkheden van dat account.</p>
+          {data.email ? (
+            <p className="text-sm text-gray-600 dark:text-gray-300 break-words">Kies het account van je kind bij <strong>{data.email}</strong>.</p>
+          ) : (
+            <p className="text-sm text-gray-600 dark:text-gray-300">Je kunt terug naar je eigen account.</p>
+          )}
           <ul className="divide-y divide-gray-200 dark:divide-gray-700">
             {data.accounts.map((account) => (
               <li key={account.person_id} className="py-4 flex flex-wrap items-center justify-between gap-3">
@@ -120,14 +125,19 @@ export default function AccountSwitcher() {
                 {account.current ? (
                   <span className="inline-flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300"><Check className="w-4 h-4" aria-hidden="true" /> Huidig account</span>
                 ) : (
-                  <button type="button" disabled={busy !== null} onClick={() => select(account)} className="btn-secondary inline-flex items-center gap-2" aria-label={`${account.active ? 'Wissel naar' : 'Activeer account voor'} ${account.name}`}>
+                  <button type="button" disabled={busy !== null} onClick={() => select(account)} className="btn-secondary inline-flex items-center gap-2" aria-label={`${account.active ? 'Wissel naar' : 'Maak een account aan voor'} ${account.name}`}>
                     {busy === account.person_id ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : account.active ? <ArrowRightLeft className="w-4 h-4" aria-hidden="true" /> : <UserPlus className="w-4 h-4" aria-hidden="true" />}
-                    {busy === account.person_id ? 'Openen…' : account.active ? 'Wisselen' : 'Account activeren'}
+                    {busy === account.person_id ? 'Openen…' : account.active ? (data.email ? 'Wisselen' : 'Terug naar mijn account') : 'Account aanmaken'}
                   </button>
                 )}
               </li>
             ))}
           </ul>
+          {data.emails.length > 1 && (
+            <button type="button" className="btn-secondary" disabled={busy !== null} onClick={() => setChooseEmail(true)}>
+              Ander e-mailadres bevestigen
+            </button>
+          )}
         </div>
       )}
       {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
