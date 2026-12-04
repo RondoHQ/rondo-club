@@ -21,10 +21,6 @@ export function useDashboard() {
       const response = await prmApi.getDashboard();
       const data = response.data;
 
-      // Seed related caches so other components don't need separate API calls
-      if (data.current_user) {
-        queryClient.setQueryData(['current-user'], data.current_user);
-      }
       if (data.dashboard_settings) {
         queryClient.setQueryData(['dashboardSettings'], data.dashboard_settings);
       }
