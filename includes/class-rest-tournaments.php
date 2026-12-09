@@ -475,6 +475,9 @@ final class Tournaments extends Base {
 		$tournament_id = absint( $request->get_param( 'id' ) );
 		$payload       = $request->get_json_params() ?: $request->get_params();
 		$files         = $request->get_file_params();
+		if ( isset( $payload['program_file'] ) && empty( $files['program_file'] ) ) {
+			return new \WP_Error( 'rondo_tournament_program_upload_invalid', __( 'Het programmabestand is niet meegestuurd. Selecteer de PDF opnieuw.', 'rondo' ), [ 'status' => 400 ] );
+		}
 		$attachment_id = null;
 		if ( ! empty( $files['program_file'] ) ) {
 			$attachment_id = $this->programs->upload( $tournament_id, $files['program_file'] );

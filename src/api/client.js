@@ -183,7 +183,9 @@ export const prmApi = {
   updateTournamentPlannerNote: (id, plannerNote) => api.patch(`/rondo/v1/tournament-entries/${id}/planner-note`, { planner_note: plannerNote }),
   updateTournamentExternalStatus: (id, externalStatus) => api.patch(`/rondo/v1/tournaments/${id}/external-status`, { external_status: externalStatus }),
   updateTournamentLifecycleStatus: (id, lifecycleStatus) => api.patch(`/rondo/v1/tournaments/${id}/status`, { lifecycle_status: lifecycleStatus }),
-  saveTournamentProgram: (id, data) => api.post(`/rondo/v1/tournaments/${id}/program`, data),
+  saveTournamentProgram: (id, data) => api.post(`/rondo/v1/tournaments/${id}/program`, data, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  }),
   downloadTournamentExport: (id, format) => api.get(`/rondo/v1/tournaments/${id}/export.${format}`, { responseType: 'blob' }),
 
   // Current season helper
