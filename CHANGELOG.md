@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.179.2] - 2026-12-09
+
+### Fixed
+
+- Upload tournament program PDFs as multipart files so they are saved and included in participant emails; reject files accidentally serialized as JSON.
+- Show the program message, PDF booklet, and program link on participants' tournament pages.
+- Include current club-wide tournament coordinators in the Toernooien committee roster while preserving existing contact permissions.
+
 ## [35.179.1] - 2026-12-04
 
 ### Fixed
