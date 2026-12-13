@@ -191,7 +191,7 @@ class MemberShifts extends Base {
 		);
 		$rows   = [];
 		foreach ( $shifts as $shift ) {
-			if ( Fields::get_for_post( $shift->ID, 'status' ) === 'geannuleerd' ) {
+			if ( Fields::get_for_post( $shift->ID, 'status' ) === 'geannuleerd' && get_post_meta( $shift->ID, ShiftCancellationService::META_VARIANT, true ) !== ShiftCancellationService::VARIANT_CORRECTION ) {
 				continue;
 			}
 			foreach ( VolunteerObligationCalculator::no_shows( $shift->ID ) as $id => $note ) {
@@ -520,11 +520,12 @@ class MemberShifts extends Base {
 					return current_user_can( 'manage_options' ) || current_user_can( 'vrijwilligers' );
 				},
 				'args'                => [
-					'id'     => [
+					'id'                => [
 						'required'          => true,
 						'sanitize_callback' => 'absint',
 					],
-					'reason' => [
+					'correction_credit' => [ 'type' => 'boolean' ],
+					'reason'            => [
 						'required'          => false,
 						'default'           => '',
 						'sanitize_callback' => 'sanitize_textarea_field',
@@ -1505,9 +1506,9 @@ class MemberShifts extends Base {
 
 		$result = $this->with_shift_write_lock(
 			$shift_id,
-			function () use ( $shift_id, $reason ) {
+			function () use ( $shift_id, $reason, $request ) {
 				$service = new ShiftCancellationService();
-				return $service->cancel( $shift_id, $reason, get_current_user_id() );
+				return $service->cancel( $shift_id, $reason, get_current_user_id(), null, $request->get_param( 'correction_credit' ) );
 			}
 		);
 		if ( is_wp_error( $result ) ) {
@@ -2298,7 +2299,10 @@ class MemberShifts extends Base {
 				}
 				unset( $summary['assigned_person_ids'] );
 				$summary['no_show'] = (bool) get_post_meta( $shift->ID, '_no_show_' . $person_id, true );
-				$out[]              = $summary;
+				if ( $summary['no_show'] && ! empty( $summary['cancellation'] ) ) {
+					$summary['cancellation']['credit_awarded'] = false;
+				}
+				$out[] = $summary;
 			}
 		}
 

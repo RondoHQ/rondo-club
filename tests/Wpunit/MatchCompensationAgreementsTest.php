@@ -303,6 +303,55 @@ class MatchCompensationAgreementsTest extends RondoTestCase {
 		$this->assertSame( [ $this->person, $pending ], array_column( $roster, 'person_id' ) );
 		$this->assertSame( [ $this->agreement( 'payroll', '1002' ) ], $roster[1]['agreements'] );
 	}
+	public function test_send_stored_payroll_only_to_configured_recipient(): void {
+		$config                          = Service::config();
+		$config['nmbrs_recipient_name']  = 'Loonadministratie';
+		$config['nmbrs_recipient_email'] = 'payroll@example.org';
+		$this->assertNotWPError( Service::configure( $config ) );
+		$this->save( $this->person, [ $this->agreement() ] );
+		$this->register( [ $this->person ] );
+		$batch = $this->close();
+		$id    = $batch['id'];
+		$input = [
+			'confirmed'      => true,
+			'route'          => 'payroll',
+			'expected_email' => 'payroll@example.org',
+		];
+		$this->assertWPError( $this->act( $id, 'email-payroll', $input ) );
+		$xlsx = $this->act( $id, 'exports', $input );
+		$this->assertNotWPError( $xlsx );
+		$messages = [];
+		add_filter(
+			'pre_wp_mail',
+			static function ( $result, $mail ) use ( &$messages ) {
+				$path       = reset( $mail['attachments'] );
+				$messages[] = [ $mail['to'], array_key_first( $mail['attachments'] ), file_get_contents( $path ), $path ];
+				return count( $messages ) > 1;
+			},
+			10,
+			2
+			);
+		$this->assertWPError( $this->act( $id, 'email-payroll', [ 'route' => 'sepa_guest' ] + $input ) );
+		$this->assertWPError( $this->act( $id, 'email-payroll', [ 'expected_email' => 'wrong@example.org' ] + $input ) );
+		$this->assertSame( [], $messages );
+		$this->assertWPError( $this->act( $id, 'email-payroll', $input ) );
+		$request = new \WP_REST_Request( 'POST', "/rondo/v1/match-compensation/batches/$id/email-payroll" );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body( wp_json_encode( [ 'request_id' => wp_generate_uuid4() ] + $input ) );
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+		$this->assertWPError( $this->act( $id, 'email-payroll', $input ) );
+		$this->assertCount( 2, $messages );
+		foreach ( $messages as [ $to, $filename, $bytes, $path ] ) {
+			$this->assertSame( [ 'payroll@example.org' ], (array) $to );
+			$this->assertSame( $xlsx['filename'], $filename );
+			$this->assertSame( $filename, wp_basename( $path ) );
+			$this->assertSame( base64_decode( $xlsx['content'] ), $bytes );
+			$this->assertFileDoesNotExist( $path );
+		}
+		$this->assertEmpty( Service::route_summary( $batch )['payroll']['processing'] );
+	}
+
 	public function test_xlsx_and_sepa_are_separate_immutable_outputs_and_partial_corrections(): void {
 		$guest = $this->person();
 		$this->save( $this->person, [ $this->agreement() ] );

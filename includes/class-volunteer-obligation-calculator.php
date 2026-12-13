@@ -417,7 +417,9 @@ class VolunteerObligationCalculator {
 				}
 
 				if ( $status === 'geannuleerd' ) {
-					if ( (bool) get_post_meta( $shift_id, ShiftCancellationService::META_CREDIT, true ) ) {
+					if ( get_post_meta( $shift_id, self::NO_SHOW_META_PREFIX . $pid, true ) ) {
+						++$tallies[ $pid ]['no_show'];
+					} elseif ( get_post_meta( $shift_id, ShiftCancellationService::META_CREDIT, true ) ) {
 						++$tallies[ $pid ]['completed'];
 					}
 					continue;

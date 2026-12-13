@@ -95,7 +95,17 @@ final class SportparkClosures extends Base {
 			if ( ! is_string( $title ) || trim( sanitize_text_field( $title ) ) === '' || ( $description !== null && ! is_string( $description ) ) ) {
 				throw new \InvalidArgumentException( 'Vul een titel en eventueel een omschrijving in.' );
 			}
+			$event = ! empty( $fields['event_color'] );
+			if ( array_key_exists( 'event_color', $payload ) && ( ! is_string( $payload['event_color'] ) || ! isset( \Rondo\Fields\Registry::resolve( Closures::POST_TYPE, 'event_color' )['choices'][ $payload['event_color'] ] ) ) ) {
+				throw new \InvalidArgumentException( 'Kies een geldige kleur voor het evenement.' );
+			}
+			if ( $existing && $event !== ! empty( $existing['fields']['event_color'] ) ) {
+				throw new \InvalidArgumentException( 'Een sluiting en een evenement kunnen niet in elkaar worden omgezet.' );
+			}
 			$action = $request->get_param( 'existing_tasks' );
+			if ( $event && $action !== null ) {
+				throw new \InvalidArgumentException( 'Een evenement heeft geen invloed op inschrijftaken.' );
+			}
 			if ( $action !== null && ! in_array( $action, [ 'keep', 'cancel' ], true ) ) {
 				throw new \InvalidArgumentException( 'Kies behouden of annuleren voor bestaande inschrijftaken.' );
 			}
@@ -103,7 +113,7 @@ final class SportparkClosures extends Base {
 			return new \WP_Error( 'invalid_closure', $error->getMessage(), [ 'status' => 400 ] );
 		}
 
-		$conflicts = Closures::conflicts( $fields['starts_at'], $fields['ends_at'] );
+		$conflicts = $event ? [] : Closures::conflicts( $fields['starts_at'], $fields['ends_at'] );
 		$token     = Closures::conflict_token( $id, $fields, $conflicts );
 		if ( $conflicts && ( $action === null || ! is_string( $request['conflict_token'] ) || ! hash_equals( $token, $request['conflict_token'] ) ) ) {
 			return new \WP_Error(
@@ -137,6 +147,8 @@ final class SportparkClosures extends Base {
 			return $result;
 		}
 
+		$sent                  = 0;
+		$credited              = 0;
 		$notification_warnings = [];
 		$cancelled             = [];
 		$failed                = [];
@@ -158,6 +170,10 @@ final class SportparkClosures extends Base {
 				} else {
 					$cancelled[]   = $conflict['id'];
 					$notifications = $result->get_data()['notifications'];
+					$sent         += $notifications['sent'];
+					if ( $result->get_data()['credit_awarded'] ) {
+						$credited += $conflict['assigned_count'];
+					}
 					if ( $notifications['failed'] || $notifications['no_email'] ) {
 						$notification_warnings[] = [
 							'id'       => $conflict['id'],
@@ -173,6 +189,8 @@ final class SportparkClosures extends Base {
 			'cancelled'             => $cancelled,
 			'failed'                => $failed,
 			'notification_warnings' => $notification_warnings,
+			'notifications_sent'    => $sent,
+			'credited_signups'      => $credited,
 		];
 	}
 

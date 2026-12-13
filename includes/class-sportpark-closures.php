@@ -1,6 +1,6 @@
 <?php
 /**
- * Whole-day sportpark closures. Dates include both the first and last day.
+ * Whole-day sportpark closures and non-blocking events. Dates include both the first and last day.
  *
  * @package Rondo\Sportpark
  */
@@ -24,11 +24,15 @@ final class Closures {
 		if ( ! $post || $post->post_type !== self::POST_TYPE || $post->post_status !== 'publish' ) {
 			return null;
 		}
+		$fields = Formatter::for_wire( self::POST_TYPE, Fields::all_for_post( $id ) );
+		if ( empty( $fields['event_color'] ) ) {
+			unset( $fields['event_color'] );
+		}
 		return [
 			'id'          => $id,
 			'title'       => html_entity_decode( $post->post_title, ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
 			'description' => $post->post_content !== '' ? $post->post_content : null,
-			'fields'      => Formatter::for_wire( self::POST_TYPE, Fields::all_for_post( $id ) ),
+			'fields'      => $fields,
 			'created_by'  => (int) $post->post_author,
 			'created_at'  => get_post_time( DATE_RFC3339, true, $post ),
 			'updated_at'  => get_post_modified_time( DATE_RFC3339, true, $post ),
@@ -67,7 +71,7 @@ final class Closures {
 	/** Reuse the loaded periods for every day in a template's expansion window. */
 	public static function covers( string $date, array $closures ): bool {
 		foreach ( $closures as $closure ) {
-			if ( $closure['fields']['starts_at'] <= $date && $closure['fields']['ends_at'] >= $date ) {
+			if ( empty( $closure['fields']['event_color'] ) && $closure['fields']['starts_at'] <= $date && $closure['fields']['ends_at'] >= $date ) {
 				return true;
 			}
 		}
@@ -118,6 +122,8 @@ final class Closures {
 				continue;
 			}
 			$start       = (string) Fields::get_for_post( $id, 'start_datetime' );
+			$notice      = ( new \DateTimeImmutable( $start, wp_timezone() ) )->getTimestamp() - time();
+			$can_cancel  = $status !== 'voltooid' && $notice > 0;
 			$conflicts[] = [
 				'id'             => (int) $id,
 				'title'          => html_entity_decode( (string) get_post_field( 'post_title', $id, 'raw' ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
@@ -125,7 +131,8 @@ final class Closures {
 				'ends_at'        => (string) Fields::get_for_post( $id, 'end_datetime' ),
 				'status'         => $status,
 				'assigned_count' => count( ShiftAssignments::person_ids( $id ) ),
-				'can_cancel'     => $status !== 'voltooid' && new \DateTimeImmutable( $start, wp_timezone() ) > current_datetime(),
+				'can_cancel'     => $can_cancel,
+				'credit_awarded' => $can_cancel && $notice < \Rondo\Volunteer\ShiftCancellationService::CREDIT_WINDOW_SECONDS,
 			];
 		}
 		return $conflicts;

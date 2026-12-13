@@ -19,6 +19,7 @@ export function useSaveSportparkClosure() {
     onSuccess: () => Promise.all([
       client.invalidateQueries({ queryKey: key, refetchType: 'all' }),
       client.invalidateQueries({ queryKey: ['volunteer'], refetchType: 'all' }),
+      client.invalidateQueries({ queryKey: ['my-shifts'], refetchType: 'all' }),
       refreshShiftCalendars(client),
     ]),
   });

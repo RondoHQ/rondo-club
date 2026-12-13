@@ -200,6 +200,54 @@ class SportparkClosuresTest extends RondoTestCase {
 		$this->assertSame( [], $this->mail );
 	}
 
+	public function test_colored_events_never_close_the_park_or_cancel_tasks(): void {
+		$shift                          = $this->shift( '2032-12-24 10:00:00', '2032-12-24 12:00:00' );
+		$event                          = $this->payload();
+		$event['fields']['event_color'] = 'blue';
+		$this->assertSame( 400, $this->request( 'POST', '', $event + [ 'existing_tasks' => 'cancel' ] )->get_status() );
+		$saved = $this->request( 'POST', '', $event );
+		$this->assertSame( 200, $saved->get_status(), wp_json_encode( $saved->get_data() ) );
+		$id = $saved->get_data()['closure']['id'];
+		$this->assertSame( 'blue', get_post_meta( $id, 'event_color', true ) );
+		$this->assertSame( 'blue', $this->request( 'GET', '', [ 'year' => 2033 ] )->get_data()[0]['fields']['event_color'] );
+		$this->assertFalse( Closures::covers( '2032-12-24', Closures::between( '2032-12-01', '2032-12-31' ) ) );
+		$this->assertSame( 'open', get_post_meta( $shift, 'status', true ) );
+		$this->assertSame( 400, $this->request( 'PATCH', "/$id", [ 'fields' => [ 'event_color' => 'unknown' ] ] )->get_status() );
+		$this->assertSame( 200, $this->request( 'PATCH', "/$id", [ 'fields' => [ 'event_color' => 'green' ] ] )->get_status() );
+		$this->assertSame( 200, $this->request( 'DELETE', "/$id" )->get_status() );
+		$this->assertSame( [], $this->mail );
+	}
+
+	public function test_short_notice_closure_reports_credit_and_mail_delivery(): void {
+		$start = current_datetime()->modify( '+12 hours' );
+		$day   = $start->format( 'Y-m-d' );
+		$shift = $this->shift( $start->format( 'Y-m-d H:i:s' ), $start->modify( '+1 hour' )->format( 'Y-m-d H:i:s' ) );
+		$type  = self::factory()->post->create(
+			[
+				'post_type'   => 'dienst_type',
+				'post_status' => 'publish',
+			]
+			);
+		Fields::update_for_post( $shift, 'dienst_type_id', $type );
+		Fields::update_for_post( $shift, 'assigned_persons', [ $this->createPerson( [], [ 'email_1' => 'test@example.org' ] ) ] );
+		$payload = $this->payload( $day, $day );
+		$preview = $this->request( 'POST', '', $payload )->get_data()['data'];
+		$this->assertTrue( $preview['conflicts'][0]['credit_awarded'] );
+		$this->assertSame( [], $this->mail );
+		$result = $this->request(
+			'POST',
+			'',
+			$payload + [
+				'existing_tasks' => 'cancel',
+				'conflict_token' => $preview['conflict_token'],
+			]
+			)->get_data();
+		$this->assertSame( 1, $result['notifications_sent'] );
+		$this->assertSame( 1, $result['credited_signups'] );
+		$this->assertTrue( ShiftCancellationService::details( $shift )['credit_awarded'] );
+		$this->assertCount( 1, $this->mail );
+	}
+
 	public function test_cancel_retains_assignments_and_audit_and_reports_uncancellable_tasks(): void {
 		$id     = $this->shift( '2032-12-24 10:00:00', '2032-12-24 12:00:00' );
 		$person = $this->createPerson( [], [ 'email_1' => 'closure-test@example.com' ] );

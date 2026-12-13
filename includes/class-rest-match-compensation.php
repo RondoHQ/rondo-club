@@ -24,7 +24,7 @@ final class MatchCompensation extends Base {
 			'/months'                               => [ 'GET' ],
 			'/batches'                              => [ 'POST' ],
 			'/batches/(?P<id>\d+)'                  => [ 'GET' ],
-			'/batches/(?P<id>\d+)/(?P<action>exports|processing|corrections|route-corrections)' => [ 'POST' ],
+			'/batches/(?P<id>\d+)/(?P<action>exports|email-payroll|processing|corrections|route-corrections)' => [ 'POST' ],
 		];
 		foreach ( $routes as $route => $methods ) {
 			register_rest_route(
@@ -92,6 +92,9 @@ final class MatchCompensation extends Base {
 			),
 			] : Service::error( 'Geen toegang tot deze maand.', 403 );
 			if ( ! is_wp_error( $result ) && Service::finance( true ) && $result['phase'] === 'closed' ) {
+				if ( $result['scheme'] === 'awc1' ) {
+					$result['payroll_delivery'] = \Rondo\Matches\CompensationMail::delivery( (int) $params['id'] );
+				}
 				$account = \Rondo\Finance\FinanceServices::mollie()->get_payment_account_snapshot_for_invoice_type( 'manual' );
 				if ( is_array( $account ) ) {
 					$result['payment_defaults'] = [

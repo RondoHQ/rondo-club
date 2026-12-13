@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.181.0] - 2026-12-13
+
+### Added
+
+- Administrators can select a finance user to notify when a match registration is completed and configure the recipient for Nmbrs exports. Finance managers can confirm and send the stored payroll file once per closed batch.
+- Board members can add color-coded events to the sportpark calendar without blocking volunteer shifts.
+- Volunteer coordinators can correct started and completed shifts with a reason and an explicit credit decision. Corrections retain the signup history and send no cancellation email.
+
+### Changed
+
+- Sportpark closures show the 48-hour credit outcome per shift before confirmation and report sent emails, credited signups and delivery problems afterwards.
+
 ## [35.180.0] - 2026-12-13
 
 ### Added

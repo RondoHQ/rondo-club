@@ -3425,6 +3425,7 @@ Bedankt voor je inzet bij {dienst}. We horen graag hoe de inschrijftaak is verlo
     'rondo_park_closure' => [ 'kind' => 'post', 'fields' => [
       'starts_at' => [ 'canonical_name' => 'starts_at', 'name' => 'starts_at', 'storage_name' => 'starts_at', 'key' => 'field_park_closure_starts_at', 'label' => 'starts_at', 'type' => 'date_picker', 'return_format' => 'Ymd', 'display_format' => 'd-m-Y', 'required' => 1 ],
       'ends_at' => [ 'canonical_name' => 'ends_at', 'name' => 'ends_at', 'storage_name' => 'ends_at', 'key' => 'field_park_closure_ends_at', 'label' => 'ends_at', 'type' => 'date_picker', 'return_format' => 'Ymd', 'display_format' => 'd-m-Y', 'required' => 1 ],
+      'event_color' => [ 'canonical_name' => 'event_color', 'name' => 'event_color', 'storage_name' => 'event_color', 'key' => 'field_park_event_color', 'label' => 'Evenementkleur', 'type' => 'select', 'choices' => [ 'blue' => 'Blauw', 'green' => 'Groen', 'violet' => 'Paars', 'rose' => 'Roze' ] ],
     ] ],
     'rondo_training' => [ 'kind' => 'post', 'fields' => [
 'cancellations' => [ 'canonical_name' => 'cancellations', 'name' => 'cancellations', 'storage_name' => 'cancellations', 'key' => 'field_training_cancellations', 'label' => 'Afmeldingen', 'type' => 'repeater', 'sub_fields' => [

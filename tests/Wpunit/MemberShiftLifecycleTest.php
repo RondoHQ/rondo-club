@@ -644,6 +644,31 @@ class MemberShiftLifecycleTest extends RondoTestCase {
 		$this->assertCount( 1, $this->sent_mail );
 	}
 
+	public function test_started_and_completed_shift_corrections_require_an_explicit_choice_and_send_no_mail(): void {
+		wp_set_current_user( $this->createRondoUser( [ 'role' => 'rondo_vrijwilligers' ] ) );
+		$person = $this->mail_person( 'Anne', 'anne@example.com' );
+		foreach ( [
+			'open'     => true,
+			'voltooid' => false,
+		] as $status => $credit ) {
+			$shift = $this->dated_shift( $this->dienst_type(), [ $person ], current_datetime()->modify( '-2 hours' ) );
+			update_post_meta( $shift, 'status', $status );
+			$request = new WP_REST_Request( 'POST', "/rondo/v1/shifts/$shift/cancellation" );
+			$this->assertSame( 409, rest_do_request( $request )->get_status() );
+			$request['correction_credit'] = $credit;
+			$this->assertSame( 409, rest_do_request( $request )->get_status() );
+			$request['reason'] = 'Correctie planning';
+			$response          = rest_do_request( $request );
+			$this->assertSame( 200, $response->get_status() );
+			$this->assertSame( 'correction', $response->get_data()['variant'] );
+			$this->assertSame( $credit, $response->get_data()['credit_awarded'] );
+			$this->assertSame( [ $person ], \Rondo\Volunteer\ShiftAssignments::person_ids( $shift ) );
+			$this->assertSame( 'geannuleerd', get_post_meta( $shift, 'status', true ) );
+			$this->assertTrue( $this->cancel_shift( $shift )->get_data()['already_cancelled'] );
+		}
+		$this->assertSame( [], $this->sent_mail );
+	}
+
 	public function test_early_shift_cancellation_notifies_assignees_without_credit(): void {
 		$manager_id = $this->createRondoUser( [ 'role' => 'rondo_vrijwilligers' ] );
 		wp_set_current_user( $manager_id );

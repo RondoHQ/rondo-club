@@ -40,6 +40,9 @@ final class CompensationService {
 	public static function config(): array {
 		return array_merge(
 			[
+				'notification_user'             => 0,
+				'nmbrs_recipient_name'          => '',
+				'nmbrs_recipient_email'         => '',
 				'debtor_number'                 => '',
 				'company_number'                => '',
 				'basis_code'                    => 'U2150',
@@ -104,6 +107,9 @@ final class CompensationService {
 		if ( ! self::finance() ) {
 			unset( $config['bank_code'], $config['retention_policy'] );
 		}
+		if ( ! $config['can_configure'] ) {
+			unset( $config['notification_user'], $config['nmbrs_recipient_name'], $config['nmbrs_recipient_email'] );
+		}
 		if ( current_user_can( 'manage_options' ) ) {
 			$config['available_teams'] = array_map(
 				static fn( $post ) => [
@@ -123,9 +129,10 @@ final class CompensationService {
 				);
 			$config['available_users'] = array_map(
 				static fn( $user ) => [
-					'id'    => $user->ID,
-					'name'  => $user->display_name,
-					'teams' => array_values( array_filter( array_map( 'intval', (array) get_user_meta( $user->ID, '_rondo_match_teams', true ) ), static fn( $id ) => $id > 0 ) ),
+					'id'         => $user->ID,
+					'name'       => $user->display_name,
+					'can_notify' => user_can( $user, 'manage_options' ) || UserRoles::can_view_finances( $user->ID ),
+					'teams'      => array_values( array_filter( array_map( 'intval', (array) get_user_meta( $user->ID, '_rondo_match_teams', true ) ), static fn( $id ) => $id > 0 ) ),
 				],
 				get_users()
 				);
@@ -198,7 +205,11 @@ final class CompensationService {
 		foreach ( [ 'payroll_import_confirmed', 'payroll_corrections_confirmed' ] as $key ) {
 			$config[ $key ] = ( $input[ $key ] ?? self::config()[ $key ] ) === true;
 		}
-		update_option( self::CONFIG, $config, false );
+		$preferences = CompensationMail::preferences( $input, self::config() );
+		if ( is_wp_error( $preferences ) ) {
+			return $preferences;
+		}
+		update_option( self::CONFIG, $config + $preferences, false );
 		foreach ( $assignments as $id => $ids ) {
 			update_user_meta( $id, '_rondo_match_teams', array_values( $ids ) );
 			$user = get_user_by( 'id', $id );
@@ -387,13 +398,13 @@ final class CompensationService {
 		return array_values( array_filter( array_map( static fn( $post ) => self::record( $post->ID ), self::posts( self::REG, $team ) ) ) );
 	}
 
-	public static function registration( int $id, array $input, bool $dry_run = false ) {
+	public static function registration( int $id, array $input, bool $dry_run = false, bool $notify = true ) {
 		$old  = $id ? self::record( $id ) : [];
 		$team = (int) ( $old['team_id'] ?? $input['team_id'] ?? 0 );
 		if ( ! self::rule( $team ) || ! self::registrar( $team ) || ( $id && get_post_type( $id ) !== self::REG ) ) {
 			return self::error( 'Geen registratierechten voor dit team.', 403 );
 		}
-		$work = static function ( $request_id ) use ( $input, $id, $team, $dry_run ) {
+		$work = static function ( $request_id ) use ( $input, $id, $team, $dry_run, $notify ) {
 				$old = $id ? self::record( $id ) : [];
 			if ( ( $old['last_request_id'] ?? '' ) === $request_id ) {
 				return $old;
@@ -518,7 +529,13 @@ final class CompensationService {
 					return $id;
 				}
 			}
-				return self::save( $id, $data, $request_id );
+			$saved = self::save( $id, $data, $request_id );
+			if ( ! is_wp_error( $saved ) && $notify && $data['phase'] === 'completed' && ( $old['phase'] ?? '' ) !== 'completed' ) {
+				if ( CompensationMail::completed( $saved ) === 'failed' ) {
+					$saved['notification_failed'] = true;
+				}
+			}
+			return $saved;
 		};
 		return $dry_run ? $work( $input['request_id'] ?? '' ) : self::operation( $input, 'registration:' . $id, $work );
 	}
@@ -1046,6 +1063,12 @@ final class CompensationService {
 						return self::error( 'Deze uitvoerroute is niet van toepassing.' );
 					}
 				}
+				if ( $action === 'email-payroll' ) {
+					if ( $modern && $route !== 'payroll' ) {
+						return self::error( 'Kies de loonadministratie.' );
+					}
+					return CompensationMail::send_payroll( $batch, $input );
+				}
 				if ( $action === 'processing' ) {
 					if ( empty( $input['reference'] ) || ! in_array( $input['kind'] ?? '', [ 'nmbrs', 'paid', 'manual_correction' ], true ) || empty( $input['date'] ) ) {
 						return self::error( 'Vul datum, soort verwerking en referentie in.' );
@@ -1223,7 +1246,7 @@ final class CompensationService {
 		if ( $commit ) {
 			$ids = [];
 			foreach ( $prepared as $entry ) {
-				$result = self::registration( 0, $entry );
+				$result = self::registration( 0, $entry, false, false );
 				if ( is_wp_error( $result ) ) {
 					return self::error( 'Import onderbroken: ' . $result->get_error_message() . ' Reeds opgeslagen wedstrijden blijven bewaard; hetzelfde bestand kan veilig opnieuw worden aangeboden.', 409 ); }
 				$ids[] = $result['id'];

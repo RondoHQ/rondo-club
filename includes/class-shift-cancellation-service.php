@@ -14,6 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 class ShiftCancellationService {
 
 	public const CREDIT_WINDOW_SECONDS = 48 * HOUR_IN_SECONDS;
+	public const VARIANT_CORRECTION    = 'correction';
 	public const VARIANT_EARLY         = 'early';
 	public const VARIANT_LAST_MINUTE   = 'last_minute';
 
@@ -34,7 +35,7 @@ class ShiftCancellationService {
 	 *
 	 * @return array<string, mixed>|\WP_Error
 	 */
-	public function cancel( int $shift_id, string $reason = '', ?int $user_id = null, ?\DateTimeImmutable $now = null ) {
+	public function cancel( int $shift_id, string $reason = '', ?int $user_id = null, ?\DateTimeImmutable $now = null, ?bool $correction_credit = null ) {
 		$shift = get_post( $shift_id );
 		if ( ! $shift || $shift->post_type !== 'dienst_shift' ) {
 			return new \WP_Error( 'invalid_shift', 'Inschrijftaak bestaat niet.', [ 'status' => 404 ] );
@@ -48,10 +49,6 @@ class ShiftCancellationService {
 			}
 			return array_merge( $details, [ 'already_cancelled' => true ] );
 		}
-		if ( $status === 'voltooid' ) {
-			return new \WP_Error( 'shift_completed', 'Een voltooide inschrijftaak kan niet meer worden geannuleerd.', [ 'status' => 409 ] );
-		}
-
 		$start = self::parse_datetime( (string) get_post_meta( $shift_id, 'start_datetime', true ) );
 		$now   = $now ?: current_datetime();
 		if ( ! $start ) {
@@ -59,12 +56,16 @@ class ShiftCancellationService {
 		}
 
 		$seconds_notice = $start->getTimestamp() - $now->getTimestamp();
-		if ( $seconds_notice <= 0 ) {
-			return new \WP_Error( 'shift_already_started', 'Een inschrijftaak die al is begonnen kan niet meer worden geannuleerd.', [ 'status' => 409 ] );
+		$correction     = $seconds_notice <= 0 || $status === 'voltooid';
+		$reason         = sanitize_textarea_field( $reason );
+		if ( $correction && ( $correction_credit === null || $reason === '' ) ) {
+			return new \WP_Error( 'shift_correction_required', 'Geef voor deze correctie een reden en kies of de dienst meetelt.', [ 'status' => 409 ] );
 		}
-
-		$credit  = $seconds_notice < self::CREDIT_WINDOW_SECONDS;
-		$variant = $credit ? self::VARIANT_LAST_MINUTE : self::VARIANT_EARLY;
+		if ( ! $correction && $correction_credit !== null ) {
+			return new \WP_Error( 'shift_not_started', 'De dienst is nog niet begonnen. Vernieuw de pagina.', [ 'status' => 409 ] );
+		}
+		$credit  = $correction ? $correction_credit : $seconds_notice < self::CREDIT_WINDOW_SECONDS;
+		$variant = $correction ? self::VARIANT_CORRECTION : ( $credit ? self::VARIANT_LAST_MINUTE : self::VARIANT_EARLY );
 
 		update_post_meta( $shift_id, 'status', 'geannuleerd' );
 		update_post_meta( $shift_id, self::META_CANCELLED_AT, $now->format( 'Y-m-d H:i:s' ) );
@@ -92,7 +93,7 @@ class ShiftCancellationService {
 	 */
 	public static function details( int $shift_id ): ?array {
 		$variant = (string) get_post_meta( $shift_id, self::META_VARIANT, true );
-		if ( ! in_array( $variant, [ self::VARIANT_EARLY, self::VARIANT_LAST_MINUTE ], true ) ) {
+		if ( ! in_array( $variant, [ self::VARIANT_EARLY, self::VARIANT_LAST_MINUTE, self::VARIANT_CORRECTION ], true ) ) {
 			return null;
 		}
 

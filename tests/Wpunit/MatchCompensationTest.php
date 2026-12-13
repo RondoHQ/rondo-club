@@ -155,6 +155,47 @@ class MatchCompensationTest extends RondoTestCase {
 		}
 	}
 
+	public function test_completion_notification_is_private_and_sent_only_on_transition(): void {
+		$recipient                       = $this->createRondoUser( [ 'role' => 'rondo_financieel' ] );
+		$config                          = Service::config();
+		$config['notification_user']     = $recipient;
+		$config['nmbrs_recipient_email'] = 'payroll@example.org';
+		$this->assertWPError( Service::configure( $config ) );
+		$config['nmbrs_recipient_name'] = 'Payroll';
+		$this->assertNotWPError( Service::configure( $config ) );
+		$messages = [];
+		add_filter(
+			'pre_wp_mail',
+			static function ( $result, $mail ) use ( &$messages ) {
+				$messages[] = $mail;
+				return true;
+			},
+			10,
+			2
+			);
+		$input = $this->input();
+		$this->assertNotWPError( Service::registration( 0, $input, true ) );
+		$input['fields']['phase'] = 'draft';
+		$draft                    = Service::registration( 0, $input );
+		$this->assertNotWPError( $draft );
+		$this->assertSame( [], $messages );
+		$input['fields']['phase']  = 'completed';
+		$input['expected_version'] = $draft['version'];
+		$input['request_id']       = wp_generate_uuid4();
+		$done                      = Service::registration( $draft['id'], $input );
+		$this->assertNotWPError( $done );
+		$this->assertSame( $done, Service::registration( $draft['id'], $input ) );
+		$input['expected_version'] = $done['version'];
+		$input['request_id']       = wp_generate_uuid4();
+		$this->assertNotWPError( Service::registration( $draft['id'], $input ) );
+		$this->assertCount( 1, $messages );
+		$this->assertSame( [ get_userdata( $recipient )->user_email ], (array) $messages[0]['to'] );
+		$this->assertStringNotContainsString( 'Test speler', $messages[0]['message'] );
+		wp_set_current_user( $this->createRondoUser() );
+		$this->assertArrayNotHasKey( 'notification_user', Service::settings() );
+		$this->assertArrayNotHasKey( 'nmbrs_recipient_email', Service::settings() );
+	}
+
 	public function test_registration_replay_storage_and_duplicate_prevention(): void {
 		$input = $this->input();
 		$first = Service::registration( 0, $input );
