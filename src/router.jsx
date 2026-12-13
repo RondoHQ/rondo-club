@@ -356,7 +356,7 @@ const router = wrapCreateBrowserRouter(createBrowserRouter)([
           { path: 'sponsors/:id', element: <SponsorRoute><SponsorDetail /></SponsorRoute> },
 
           { path: 'bestuur', element: <CapabilityRoute checkAccess={(user) => user?.can_access_bestuur}><Navigate to="/bestuur/sportparkkalender" replace /></CapabilityRoute> },
-          { path: 'bestuur/sportparkkalender', element: <CapabilityRoute checkAccess={(user) => user?.can_access_bestuur}><SportparkCalendar /></CapabilityRoute> },
+          { path: 'bestuur/sportparkkalender', element: <CapabilityRoute checkAccess={(user) => user?.can_access_sportpark_calendar}><SportparkCalendar /></CapabilityRoute> },
           // VOG routes - requires VOG capability
           // Canonical lives under /vrijwilligers/vog; legacy /vog kept for back-compat.
           {

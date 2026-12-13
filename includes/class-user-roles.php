@@ -182,6 +182,16 @@ class UserRoles {
 		return $user && in_array( 'rondo_bestuur', (array) $user->roles, true );
 	}
 
+	/** The club's accommodation manager can use the calendar independently of board access. */
+	public static function can_access_sportpark_calendar( $user_id = null ): bool {
+		$user_id = $user_id ?? get_current_user_id();
+		if ( self::can_access_board( $user_id ) ) {
+			return true;
+		}
+		$user = $user_id ? get_user_by( 'id', $user_id ) : false;
+		return $user && in_array( 'rondo_accommodatiemanager', (array) $user->roles, true );
+	}
+
 	/**
 	 * Whether the user has an extra role that opens the general staff surfaces.
 	 *

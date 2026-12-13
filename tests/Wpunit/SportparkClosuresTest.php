@@ -82,8 +82,10 @@ class SportparkClosuresTest extends RondoTestCase {
 		foreach ( [ $this->board, self::factory()->user->create( [ 'role' => 'administrator' ] ) ] as $user ) {
 			wp_set_current_user( $user );
 			$this->assertTrue( UserRoles::can_access_board() );
-			$me = new WP_REST_Request( 'GET', '/rondo/v1/user/me' );
-			$this->assertTrue( $this->server->dispatch( $me )->get_data()['can_access_bestuur'] );
+			$me      = new WP_REST_Request( 'GET', '/rondo/v1/user/me' );
+			$profile = $this->server->dispatch( $me )->get_data();
+			$this->assertTrue( $profile['can_access_bestuur'] );
+			$this->assertTrue( $profile['can_access_sportpark_calendar'] );
 			$id     = $this->create();
 			$record = $this->request( 'GET', '/' . $id )->get_data();
 			$this->assertSame( $user, $record['created_by'] );
@@ -126,11 +128,31 @@ class SportparkClosuresTest extends RondoTestCase {
 		$this->assertGreaterThan( 0, $this->create() );
 	}
 
+	public function test_accommodation_manager_can_manage_calendar_without_board_access(): void {
+		$role = UserRoles::add_custom_role( 'Accommodatiemanager' );
+		$this->assertSame( 'rondo_accommodatiemanager', $role );
+		$user = wp_set_current_user( self::factory()->user->create( [ 'role' => 'rondo_user' ] ) );
+		$user->add_role( $role );
+		$profile = $this->server->dispatch( new WP_REST_Request( 'GET', '/rondo/v1/user/me' ) )->get_data();
+		$this->assertTrue( $profile['can_access_sportpark_calendar'] );
+		$this->assertFalse( $profile['can_access_bestuur'] );
+		$id = $this->create();
+		$this->assertCount( 1, $this->request( 'GET', '', [ 'year' => 2032 ] )->get_data() );
+		$this->assertSame( $id, $this->request( 'GET', '/' . $id )->get_data()['id'] );
+		$this->assertSame( 200, $this->request( 'PATCH', '/' . $id, [ 'title' => 'Onderhoud' ] )->get_status() );
+		$this->assertSame( 200, $this->request( 'DELETE', '/' . $id )->get_status() );
+		$user->remove_role( $role );
+		$this->assertSame( 403, $this->request( 'GET' )->get_status() );
+		$this->assertSame( 403, $this->request( 'POST', '', $this->payload() )->get_status() );
+		remove_role( $role );
+	}
+
 	public function test_every_endpoint_denies_other_roles_and_anonymous_users(): void {
 		$id = $this->create();
 		foreach ( [ 'subscriber', 'rondo_user', 'rondo_vrijwilligers', 'rondo_accommodatiebeheerder', 'rondo_fairplay', null ] as $role ) {
 			wp_set_current_user( $role ? self::factory()->user->create( [ 'role' => $role ] ) : 0 );
 			$this->assertFalse( UserRoles::can_access_board() );
+			$this->assertFalse( UserRoles::can_access_sportpark_calendar() );
 			foreach ( [ [ 'GET', '' ], [ 'GET', '/' . $id ], [ 'POST', '' ], [ 'PUT', '/' . $id ], [ 'PATCH', '/' . $id ], [ 'DELETE', '/' . $id ] ] as [ $method, $suffix ] ) {
 				$this->assertSame( $role ? 403 : 401, $this->request( $method, $suffix, $this->payload() )->get_status(), $role . ' ' . $method );
 			}

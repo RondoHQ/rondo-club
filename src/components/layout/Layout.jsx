@@ -99,7 +99,7 @@ const navigation = [
   { name: 'No-shows', href: '/vrijwilligers/no-shows', icon: UsersRound, indent: true, requiresVrijwilligers: true },
   { name: 'Statistieken', href: '/vrijwilligers/statistieken', icon: ChartPie, indent: true, requiresVrijwilligers: true },
   { name: 'Bestuur', href: '/bestuur', icon: UsersRound, requiresBestuur: true },
-  { name: 'Sportparkkalender', href: '/bestuur/sportparkkalender', icon: CalendarDays, indent: true, requiresBestuur: true },
+  { name: 'Sportparkkalender', href: '/bestuur/sportparkkalender', icon: CalendarDays, indent: true, sectionCapability: 'can_access_sportpark_calendar' },
   { name: 'Financiën', href: '/financien', icon: Wallet, requiresFinancieel: true },
   { name: 'Contributie', href: '/financien/contributie', icon: Coins, indent: true, requiresFinancieel: true },
   { name: 'Kassaomzet', href: '/financien/kassaomzet', icon: Wallet, indent: true, requiresKassaomzet: true },

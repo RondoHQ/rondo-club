@@ -1,6 +1,6 @@
 <?php
 /**
- * Board-only sportpark calendar API.
+ * Sportpark calendar API.
  *
  * @package Rondo\REST
  */
@@ -36,7 +36,7 @@ final class SportparkClosures extends Base {
 				[
 					'methods'             => $method,
 					'callback'            => [ $this, $callback ],
-					'permission_callback' => static fn() => UserRoles::can_access_board(),
+					'permission_callback' => static fn() => UserRoles::can_access_sportpark_calendar(),
 				]
 				);
 		}

@@ -19,7 +19,7 @@ const context = { board, coordinator, secretary, enabled: true };
 const user = snapshot?.user || {
   id: 1, name: 'Joost de Valk', linked_person_name: 'Joost de Valk', linked_person_id: 1,
   dashboard_context: context, feedback_intro_seen: true, is_kader: true, has_my_teams: true,
-  can_access_dashboard: true, can_access_commissies: board, can_access_bestuur: board,
+  can_access_dashboard: true, can_access_commissies: board, can_access_bestuur: board, can_access_sportpark_calendar: board || role === 'accommodatiemanager',
   can_access_financieel: board, can_access_vrijwilligers: board, can_access_vog: board,
   can_access_jubilarissen: board, can_access_feedback: true, can_access_teams: true,
   can_access_communication: board, can_manage_sponsors: board,
