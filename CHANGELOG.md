@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.180.0] - 2026-12-13
+
+### Added
+
+- Volunteer coordinators can mark and undo no-shows on a shift, add an internal note and search the no-show list. The original signup stays available for attendance history.
+- Match payment files prefill the editable club account holder and IBAN from the default manual payment account for finance managers.
+
+### Fixed
+
+- Assigned match registrars can select current team players, search for active guest players and save participation without general access to personal profiles.
+
 ## [35.179.2] - 2026-12-09
 
 ### Fixed

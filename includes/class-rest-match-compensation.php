@@ -17,6 +17,7 @@ final class MatchCompensation extends Base {
 			'/imports'                              => [ 'POST' ],
 			'/people/(?P<id>\d+)/nmbrs'             => [ 'PATCH' ],
 			'/settings'                             => [ 'GET', 'POST' ],
+			'/teams/(?P<team_id>\d+)/players'       => [ 'GET' ],
 			'/teams/(?P<team_id>\d+)/registrations' => [ 'GET' ],
 			'/registrations'                        => [ 'POST' ],
 			'/registrations/(?P<id>\d+)'            => [ 'PATCH' ],
@@ -59,6 +60,11 @@ final class MatchCompensation extends Base {
 			$result = \Rondo\Fields\Fields::update_many_for_post( $id, [ 'nmbrs_name' => $input['nmbrs_name'] ?? null ] );
 		} elseif ( str_ends_with( $route, '/settings' ) ) {
 			$result = $request->get_method() === 'GET' ? Service::settings() : CompensationLock::run( static fn() => Service::configure( $input ) );
+		} elseif ( str_ends_with( $route, '/players' ) ) {
+			$search = $request->get_param( 'search' );
+			$result = $search === null || is_string( $search )
+				? Service::players( (int) $params['team_id'], $search )
+				: Service::error( 'Ongeldige zoekopdracht.' );
 		} elseif ( isset( $request->get_url_params()['team_id'] ) ) {
 			$result = Service::registrations( (int) $params['team_id'] );
 		} elseif ( str_contains( $route, '/registrations' ) ) {
@@ -85,6 +91,15 @@ final class MatchCompensation extends Base {
 				)
 			),
 			] : Service::error( 'Geen toegang tot deze maand.', 403 );
+			if ( ! is_wp_error( $result ) && Service::finance( true ) && $result['phase'] === 'closed' ) {
+				$account = \Rondo\Finance\FinanceServices::mollie()->get_payment_account_snapshot_for_invoice_type( 'manual' );
+				if ( is_array( $account ) ) {
+					$result['payment_defaults'] = [
+						'debtor_name' => (string) ( $account['account_holder'] ?? '' ),
+						'debtor_iban' => \Rondo\Finance\SepaCreditTransfer::normalize_iban( (string) ( $account['iban'] ?? '' ) ),
+					];
+				}
+			}
 		} else {
 			$result = Service::batch_action( (int) ( $params['id'] ?? 0 ), (string) ( $params['action'] ?? '' ), $input );
 		}

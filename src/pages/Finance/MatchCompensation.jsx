@@ -130,10 +130,15 @@ function RegistrationForm({ teamId, initial, roster, sourceCategory, onSaved }) 
   const [search, setSearch] = useState('');
   const [guestSearch, setGuestSearch] = useState('');
   const save = useAction(initial.id ? `/registrations/${initial.id}` : '/registrations', initial.id ? 'patch' : 'post');
-  const guests = useQuery({ queryKey: ['match-guests', guestSearch], queryFn: () => api.get('/wp/v2/people', { params: { search: guestSearch, per_page: 20, _fields: 'id,title' } }).then(({ data }) => data), enabled: guestSearch.length >= 3 });
+  const term = guestSearch.trim();
+  const guests = useQuery({
+    queryKey: ['match-compensation', 'guests', teamId, term],
+    queryFn: () => request(`/teams/${teamId}/players?search=${encodeURIComponent(term)}`),
+    enabled: term.length >= 3,
+  });
   const update = (fields) => setForm((old) => ({ ...old, ...fields }));
   const add = (person, guest = false) => {
-    if (!form.selection.some((row) => row.person_id === person.id)) update({ selection: [...form.selection, { person_id: person.id, player_name: person.name || person.title?.rendered || '', participation: '', guest }] });
+    if (!form.selection.some((row) => row.person_id === person.id)) update({ selection: [...form.selection, { person_id: person.id, player_name: person.name, participation: '', guest }] });
   };
   const submit = (phase) => {
     if (excludedCategory) return;
@@ -156,7 +161,10 @@ function RegistrationForm({ teamId, initial, roster, sourceCategory, onSaved }) 
     <Select label="Speler uit het huidige team toevoegen" value={search} onChange={(event) => { const person = roster.find((person) => person.id === Number(event.target.value)); if (person) add(person); setSearch(''); }}><option value="">Kies een speler</option>{roster.filter((person) => !form.selection.some((row) => row.person_id === person.id)).map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</Select>
     <Input label="Gastspeler zoeken (minimaal 3 tekens)" value={guestSearch} onChange={(event) => setGuestSearch(event.target.value)} />
     <ErrorMessage error={guests.error} />
-    {guestSearch.length >= 3 ? <div className="flex flex-wrap gap-2">{guests.data?.map((person) => <button className="btn-secondary" key={person.id} onClick={() => { add(person, true); setGuestSearch(''); }}>{person.title.rendered}</button>)}</div> : null}
+    {term.length >= 3 && guests.data ? <div className="flex flex-wrap gap-2">
+      {guests.data.length === 0 && <p role="status">Geen actieve spelers gevonden.</p>}
+      {guests.data.map((person) => <button className="btn-secondary" key={person.id} disabled={form.selection.some((row) => row.person_id === person.id)} onClick={() => { add(person, true); setGuestSearch(''); }}>{person.name}</button>)}
+    </div> : null}
     <Input label="Toelichting bij handmatige invoer, afwijking of correctie" value={form.reason} onChange={(event) => update({ reason: event.target.value })} />
     <ErrorMessage error={save.error} />
     <div className="flex flex-wrap gap-3"><button className="btn-secondary" disabled={save.isPending || excludedCategory} onClick={() => submit('draft')}>Concept opslaan</button><button className="btn-primary" disabled={save.isPending || excludedCategory} onClick={() => submit('completed')}>Registratie afronden</button><button className="btn-tertiary" onClick={() => onSaved()}>Sluiten</button></div>
@@ -166,7 +174,7 @@ function Registrations({ team }) {
   const [selected, setSelected] = useState(null);
   const registrations = useQuery({ queryKey: ['match-compensation', 'registrations', team.team_id], queryFn: () => request(`/teams/${team.team_id}/registrations`) });
   const fixtures = useQuery({ queryKey: ['team-matches', team.team_id], queryFn: () => api.get(`/rondo/v1/teams/${team.team_id}/matches`).then(({ data }) => data) });
-  const roster = useQuery({ queryKey: ['team-people', String(team.team_id)], queryFn: () => api.get(`/rondo/v1/teams/${team.team_id}/people`).then(({ data }) => data) });
+  const roster = useQuery({ queryKey: ['match-compensation', 'players', team.team_id], queryFn: () => request(`/teams/${team.team_id}/players`) });
   const blank = (match) => { const score = match?.result?.trim().match(/^(\d+)\s*-\s*(\d+)$/); return ({ source_match_id: match?.id || `manual:${crypto.randomUUID()}`, played_on: match?.date || today(), opponent_name: match ? (match.home ? match.away_team : match.home_team) : '', home: match?.home ?? true, category: category(match?.competition), home_score: score ? Number(score[1]) : null, away_score: score ? Number(score[2]) : null, selection: [], reason: '' }); };
   return <div className="space-y-4">
     <ErrorMessage error={registrations.error || fixtures.error || roster.error} />
@@ -175,12 +183,12 @@ function Registrations({ team }) {
       <Select label="Wedstrijd uit het programma" value="" onChange={(event) => { const match = fixtures.data?.matches.find((match) => String(match.id) === event.target.value); if (match) setSelected(blank(match)); }}><option value="">Kies een wedstrijd</option>{fixtures.data?.matches.filter((match) => !match.cancelled && !registrations.data?.some((record) => String(record.source_match_id) === String(match.id))).map((match) => <option key={match.id} value={match.id}>{match.date} · {match.home_team} - {match.away_team}{match.result ? ` · ${match.result}` : ''}</option>)}</Select>
       <button className="btn-secondary" onClick={() => setSelected(blank())}>Handmatige wedstrijd</button>
     </div>
-    {selected ? <RegistrationForm key={`${selected.id || selected.source_match_id}:${selected.version || 0}`} teamId={team.team_id} initial={selected} sourceCategory={category(fixtures.data?.matches.find((match) => String(match.id) === String(selected.source_match_id))?.competition)} roster={roster.data?.current || []} onSaved={() => setSelected(null)} /> : null}
+    {selected ? <RegistrationForm key={`${selected.id || selected.source_match_id}:${selected.version || 0}`} teamId={team.team_id} initial={selected} sourceCategory={category(fixtures.data?.matches.find((match) => String(match.id) === String(selected.source_match_id))?.competition)} roster={roster.data || []} onSaved={() => setSelected(null)} /> : null}
   </div>;
 }
 
 function BatchActions({ batch, canManage, onChanged, route = null }) {
-  const [account, setAccount] = useState({ debtor_name: '', debtor_iban: '', execution_date: today(), confirmed: false });
+  const [account, setAccount] = useState({ debtor_name: '', debtor_iban: '', ...(route === 'sepa_guest' || batch.scheme === 'jo23' ? batch.payment_defaults : {}), execution_date: today(), confirmed: false });
   const [processing, setProcessing] = useState({ date: today(), reference: '', kind: (route ? route === 'payroll' : batch.scheme === 'awc1') ? 'nmbrs' : batch.rows.some((row) => row.amount_cents < 0) ? 'manual_correction' : 'paid' });
   const [reason, setReason] = useState('');
   const [unused, setUnused] = useState(false);

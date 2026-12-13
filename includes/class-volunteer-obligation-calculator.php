@@ -196,35 +196,44 @@ class VolunteerObligationCalculator {
 		return $progress;
 	}
 
-	/**
-	 * Mark a single person as a no-show on a specific shift.
-	 *
-	 * Only valid within {@see NO_SHOW_WINDOW_HOURS} after the shift's end_datetime.
-	 *
-	 * @return true|\WP_Error
-	 */
-	public static function mark_no_show( int $shift_id, int $person_id, ?int $marked_by_user = null ) {
-		$shift = get_post( $shift_id );
-		if ( ! $shift || $shift->post_type !== 'dienst_shift' ) {
+	/** Use the club's local shift times, including daylight saving transitions. */
+	public static function no_show_window( int $shift_id ) {
+		if ( get_post_type( $shift_id ) !== 'dienst_shift' || get_post_status( $shift_id ) !== 'publish' ) {
 			return new \WP_Error( 'invalid_shift', 'Inschrijftaak bestaat niet.', [ 'status' => 404 ] );
 		}
-
-		$end_datetime = get_post_meta( $shift_id, 'end_datetime', true );
-		if ( ! $end_datetime ) {
-			return new \WP_Error( 'no_end_datetime', 'De inschrijftaak heeft geen eindtijd.', [ 'status' => 400 ] );
+		$start = \DateTimeImmutable::createFromFormat( '!Y-m-d H:i:s', get_post_meta( $shift_id, 'start_datetime', true ), wp_timezone() );
+		$end   = \DateTimeImmutable::createFromFormat( '!Y-m-d H:i:s', get_post_meta( $shift_id, 'end_datetime', true ), wp_timezone() );
+		if ( ! $start || ! $end || $end <= $start || $start > current_datetime() || ! in_array( get_post_meta( $shift_id, 'status', true ), [ 'open', 'vol', 'voltooid' ], true ) ) {
+			return new \WP_Error( 'invalid_attendance', 'Registreer alleen afwezigheid bij een gestarte, niet-geannuleerde dienst.', [ 'status' => 400 ] );
 		}
-
-		$end_ts = strtotime( $end_datetime );
-		$cutoff = $end_ts + ( self::NO_SHOW_WINDOW_HOURS * HOUR_IN_SECONDS );
-		$now    = time();
-		if ( $end_ts === false || $now > $cutoff ) {
+		if ( time() > $end->getTimestamp() + self::NO_SHOW_WINDOW_HOURS * HOUR_IN_SECONDS ) {
 			return new \WP_Error(
 				'window_expired',
 				sprintf( 'De afwezigheidsregistratie is gesloten (meer dan %d uur na het einde van de inschrijftaak).', self::NO_SHOW_WINDOW_HOURS ),
 				[ 'status' => 410 ]
 			);
 		}
+		return true;
+	}
 
+	/** Return only the private note, also supporting legacy boolean markers. */
+	public static function no_shows( int $shift_id ): array {
+		$absences = [];
+		foreach ( ShiftAssignments::person_ids( $shift_id ) as $id ) {
+			$marker = get_post_meta( $shift_id, self::NO_SHOW_META_PREFIX . $id, true );
+			if ( $marker ) {
+				$absences[ $id ] = is_array( $marker ) ? (string) ( $marker['note'] ?? '' ) : '';
+			}
+		}
+		return $absences;
+	}
+
+	/** Preserve the original signup for individual credit calculations. */
+	public static function mark_no_show( int $shift_id, int $person_id, ?int $marked_by_user = null, string $note = '' ) {
+		$window = self::no_show_window( $shift_id );
+		if ( is_wp_error( $window ) ) {
+			return $window;
+		}
 		if ( ! in_array( $person_id, ShiftAssignments::person_ids( $shift_id ), true ) ) {
 			return new \WP_Error(
 				'person_not_assigned',
@@ -233,14 +242,14 @@ class VolunteerObligationCalculator {
 			);
 		}
 
-		update_post_meta(
-			$shift_id,
-			self::NO_SHOW_META_PREFIX . $person_id,
-			[
-				'marked_at'      => gmdate( 'c' ),
-				'marked_by_user' => $marked_by_user ?: get_current_user_id(),
-			]
-		);
+		$marker = [
+			'marked_at'      => gmdate( 'c' ),
+			'marked_by_user' => $marked_by_user ?: get_current_user_id(),
+			'note'           => sanitize_textarea_field( $note ),
+		];
+		if ( ! add_post_meta( $shift_id, self::NO_SHOW_META_PREFIX . $person_id, wp_slash( $marker ), true ) ) {
+			return new \WP_Error( 'no_show_conflict', 'Registreren mislukt. Vernieuw de inschrijftaak en probeer opnieuw.', [ 'status' => 409 ] );
+		}
 
 		self::invalidate_cache();
 		return true;

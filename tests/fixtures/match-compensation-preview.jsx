@@ -21,12 +21,13 @@ api.defaults.adapter = async (config) => {
   else if (path.includes('/agreements?')) data = players.filter((p) => agreements.has(p.id)).map((p) => ({ person_id: p.id, player_name: p.name, agreements: agreements.get(p.id) }));
   else if (/\/people\/\d+\/agreements$/.test(path)) { const id = Number(path.match(/people\/(\d+)/)[1]); if (config.method === 'patch') agreements.set(id, input.agreements); data = { person_id: id, player_name: players.find((p) => p.id === id).name, can_edit: true, version: JSON.stringify(agreements.get(id) || []), agreements: agreements.get(id) || [] }; }
   else if (path === '/wp/v2/people') data = players.map((p) => ({ id: p.id, title: { rendered: p.name } }));
-  else if (path.endsWith('/people')) data = { current: players };
+  else if (path.endsWith('/players')) data = players;
+  else if (path.includes('/players?search=')) data = [{ id: 13, name: 'Gastspeler Test' }];
   else if (path.endsWith('/registrations') && config.method === 'get') data = registrations;
   else if (path.includes('/registrations')) { data = { id: 21, version: 1, ...input.fields }; registrations.push(data); }
   else if (path.includes('/months?')) data = { rows, scheme: 'awc1', fingerprint: 'test-fingerprint', errors: [], bank_code: '', batches: batches.map((batch) => ({ id: batch.id, version: batch.version, phase: batch.phase, exported: false })) };
   else if (path.endsWith('/batches') && config.method === 'post') { data = { id: 31, version: 1, phase: 'closed', month: input.month, rows, scheme: input.team_id === 1 ? 'awc1' : 'jo23', schema_version: '2', summary: { exported: false, processing: null, routes: { payroll: { applicable: true, exported: false, processing: null }, sepa_guest: { applicable: true, exported: false, processing: null } } } }; batches.push(data); }
-  else if (/\/batches\/\d+$/.test(path)) data = batches[0];
+  else if (/\/batches\/\d+$/.test(path)) data = { ...batches[0], payment_defaults: { debtor_name: 'Testclub', debtor_iban: 'NL91ABNA0417164300' } };
   else throw new Error(`Unmocked fixture request: ${path}`);
   return { data: structuredClone(data), status: 200, statusText: 'OK', headers: {}, config };
 };

@@ -60,6 +60,8 @@ export default function VrijwilligersDienstForm() {
   const [cancellationReason, setCancellationReason] = useState('');
   const [canRetryNotifications, setCanRetryNotifications] = useState(false);
   const [addPersonOpen, setAddPersonOpen] = useState(false);
+  const [absenceFor, setAbsenceFor] = useState(null);
+  const [absenceNote, setAbsenceNote] = useState('');
   const [personSearch, setPersonSearch] = useState('');
   const [assignmentMode, setAssignmentMode] = useState('signup');
   const [overlapPrompt, setOverlapPrompt] = useState(null);
@@ -73,6 +75,7 @@ export default function VrijwilligersDienstForm() {
   const { data: existing, isLoading: existingLoading } = useQuery({
     queryKey: ['volunteer', 'dienst-shift', id],
     queryFn: async () => (await prmApi.getDienstShift(id)).data,
+    refetchOnMount: 'always',
     enabled: isEdit,
   });
 
@@ -211,6 +214,15 @@ export default function VrijwilligersDienstForm() {
     },
     onError: (err) => {
       setFeedback({ kind: 'error', message: err?.response?.data?.message || err?.message || 'Annuleren mislukt.' });
+    },
+  });
+
+  const absence = useMutation({
+    mutationFn: ({ personId, revert }) => prmApi.markShiftNoShow(id, personId, { revert, note: revert ? '' : absenceNote }),
+    onSuccess: async () => {
+      await refreshAttendanceQueries();
+      setAbsenceFor(null);
+      setAbsenceNote('');
     },
   });
 
@@ -760,28 +772,57 @@ export default function VrijwilligersDienstForm() {
               : canRecordAttendance ? 'Achteraf toegevoegde registraties kun je bij een vergissing weer verwijderen.'
                 : <>Leden melden zich aan via <code>/vrijwillig</code>. Hier kun je iemand handmatig verwijderen — bv. bij vergissingen.</>}
           </p>
+          {!isCancelled && <p className="mb-3 text-sm text-gray-600 dark:text-gray-300">
+            Registreer een no-show vanaf de start tot 72 uur na afloop. De dienst telt dan niet als gewerkt. <Link className="underline" to="/vrijwilligers/no-shows">Bekijk alle no-shows</Link>
+          </p>}
+          {absence.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{absence.error?.response?.data?.message || 'Opslaan mislukt. Probeer opnieuw.'}</p>}
           <ul className="divide-y divide-gray-100 dark:divide-gray-700">
-            {assignedIds.map((pid) => (
-              <li key={pid} className="py-2 flex items-center justify-between gap-3 text-sm">
-                <Link to={`/people/${pid}`} className="min-w-0 flex-wrap text-bright-cobalt dark:text-electric-cyan hover:underline inline-flex items-center gap-1">
-                  {assignedPeopleLoading ? 'Naam laden…' : (assignedPeopleById.get(pid) || `Persoon ${pid}`)}
-                  {existing?.duty_assigned_person_ids?.includes(pid) && <span className="text-xs text-gray-600 dark:text-gray-300">(toegewezen)</span>} <ExternalLink className="w-3 h-3" />
-                  {retroactiveIds.includes(pid) && <span className="text-xs text-gray-600 dark:text-gray-300">Achteraf geregistreerd</span>}
-                </Link>
-                {!isCancelled && (retroactiveIds.includes(pid) || existing?.fields?.status !== 'voltooid') && <button
-                  type="button"
-                  onClick={() => {
-                    if (retroactiveIds.includes(pid) || window.confirm('Aanmelding verwijderen? Deze persoon ontvangt een afmeldmail.')) {
-                      removeAssigneeMutation.mutate(pid);
-                    }
-                  }}
-                  disabled={removeAssigneeMutation.isPending}
-                  className="text-xs text-red-700 dark:text-red-300 inline-flex items-center gap-1 hover:underline"
-                >
-                  <UserX className="w-3 h-3" /> Verwijder
-                </button>}
-              </li>
-            ))}
+            {assignedIds.map((pid) => {
+              const absent = Object.hasOwn(existing?.no_shows || {}, pid);
+              return (
+                <li key={pid} className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+                  <Link to={`/people/${pid}`} className="min-w-0 flex-wrap text-bright-cobalt dark:text-electric-cyan hover:underline inline-flex items-center gap-1">
+                    {assignedPeopleLoading ? 'Naam laden…' : (assignedPeopleById.get(pid) || `Persoon ${pid}`)}
+                    {existing?.duty_assigned_person_ids?.includes(pid) && <span className="text-xs text-gray-600 dark:text-gray-300">(toegewezen)</span>} <ExternalLink className="w-3 h-3" />
+                    {retroactiveIds.includes(pid) && <span className="text-xs text-gray-600 dark:text-gray-300">Achteraf geregistreerd</span>}
+                  </Link>
+                  {!isCancelled && absent ? (
+                    <div className="flex items-center gap-3">
+                      <span className="font-semibold text-red-700 dark:text-red-300">No-show</span>
+                      <button type="button" className="btn-secondary text-xs" disabled={absence.isPending} onClick={() => {
+                        if (window.confirm('No-show ongedaan maken? De notitie wordt verwijderd en de normale puntentelling geldt weer.')) absence.mutate({ personId: pid, revert: true });
+                      }}>Ongedaan maken</button>
+                    </div>
+                  ) : !isCancelled && existing?.can_mark_no_show && absenceFor !== pid && (
+                    <button type="button" className="btn-secondary text-xs" disabled={absence.isPending || absenceFor !== null} onClick={() => { absence.reset(); setAbsenceFor(pid); }}>No-show</button>
+                  )}
+                  {!isCancelled && !absent && absenceFor !== pid && (retroactiveIds.includes(pid) || existing?.fields?.status !== 'voltooid') && <button
+                    type="button"
+                    onClick={() => {
+                      if (retroactiveIds.includes(pid) || window.confirm('Aanmelding verwijderen? Deze persoon ontvangt een afmeldmail.')) {
+                        removeAssigneeMutation.mutate(pid);
+                      }
+                    }}
+                    disabled={removeAssigneeMutation.isPending}
+                    className="text-xs text-red-700 dark:text-red-300 inline-flex items-center gap-1 hover:underline"
+                  >
+                    <UserX className="w-3 h-3" /> Verwijder
+                  </button>}
+                  {absent && existing.no_shows[pid] && <p className="w-full whitespace-pre-wrap break-words text-gray-600 dark:text-gray-300">{existing.no_shows[pid]}</p>}
+                  {absenceFor === pid && !absent && !isCancelled && (
+                    <div className="w-full space-y-3 rounded-lg bg-gray-50 p-3 dark:bg-gray-800">
+                      <Field label="Interne notitie (optioneel)" hint="Alleen zichtbaar voor vrijwilligerscoördinatoren en beheerders.">
+                        <textarea rows={2} className={INPUT_CLS} placeholder="Bijvoorbeeld: gebeld, geen gehoor" maxLength={1000} value={absenceNote} onChange={(event) => setAbsenceNote(event.target.value)} />
+                      </Field>
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" className="btn-primary" disabled={absence.isPending} onClick={() => absence.mutate({ personId: pid, revert: false })}>No-show registreren</button>
+                        <button type="button" className="btn-tertiary" disabled={absence.isPending} onClick={() => { absence.reset(); setAbsenceFor(null); setAbsenceNote(''); }}>Annuleren</button>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

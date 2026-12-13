@@ -360,31 +360,6 @@ class Volunteer extends Base {
 			]
 		);
 
-		// No-show endpoint (admin / coordinator only).
-		register_rest_route(
-			'rondo/v1',
-			'/shifts/(?P<id>\d+)/no-show',
-			[
-				'methods'             => \WP_REST_Server::CREATABLE,
-				'callback'            => [ $this, 'mark_no_show' ],
-				'permission_callback' => [ $this, 'check_admin_permission' ],
-				'args'                => [
-					'id'        => [
-						'required'          => true,
-						'sanitize_callback' => 'absint',
-					],
-					'person_id' => [
-						'required'          => true,
-						'sanitize_callback' => 'absint',
-					],
-					'revert'    => [
-						'required' => false,
-						'default'  => false,
-					],
-				],
-			]
-		);
-
 		// IVA admin overview — every person who has uploaded a cert, has a datum-iva,
 		// or has been approved. Keeps the result set small enough that we don't need
 		// pagination (typical clubs have ~30–100 IVA-relevant people, not the full
@@ -996,49 +971,6 @@ class Volunteer extends Base {
 		$data                     = ( new VolunteerStatistics() )->for_season( $season );
 		$data['role_engagements'] = \Rondo\People\RoleEngagements::statistics();
 		return rest_ensure_response( $data );
-	}
-
-	/**
-	 * POST /rondo/v1/shifts/{id}/no-show
-	 *
-	 * Marks a person as a no-show on a given shift (or reverts the mark when
-	 * `revert=true`). Triggers the `rondo_volunteer_no_show_marked` action so the
-	 * boete pipeline can fire — see ShiftScheduler.
-	 */
-	public function mark_no_show( \WP_REST_Request $request ) {
-		$shift_id  = (int) $request->get_param( 'id' );
-		$person_id = (int) $request->get_param( 'person_id' );
-		$revert    = filter_var( $request->get_param( 'revert' ), FILTER_VALIDATE_BOOLEAN );
-
-		if ( $revert ) {
-			$ok = VolunteerObligationCalculator::unmark_no_show( $shift_id, $person_id );
-			return rest_ensure_response(
-				[
-					'shift_id'  => $shift_id,
-					'person_id' => $person_id,
-					'reverted'  => (bool) $ok,
-				]
-			);
-		}
-
-		$result = VolunteerObligationCalculator::mark_no_show( $shift_id, $person_id );
-		if ( is_wp_error( $result ) ) {
-			return $result;
-		}
-
-		/**
-		 * Fires after a person is marked no-show on a shift.
-		 * Available to volunteer-obligation integrations.
-		 */
-		do_action( 'rondo_volunteer_no_show_marked', $shift_id, $person_id, get_current_user_id() );
-
-		return rest_ensure_response(
-			[
-				'shift_id'  => $shift_id,
-				'person_id' => $person_id,
-				'marked'    => true,
-			]
-		);
 	}
 
 	public function get_iva_status( \WP_REST_Request $request ) {

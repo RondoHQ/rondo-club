@@ -27,7 +27,7 @@ import {
   CustomFields, Login, AccountSwitcher, Profile, ProfileIva, ProfileVog,
   MembershipPassScanner, AccessStatistics,
   ClothingPage,
-  VrijwilligersVoorstellen, VrijwilligersDashboard, VrijwilligersIndelen, VrijwilligersStatistieken, VrijwilligersExemptions, VrijwilligersExclusions, VrijwilligersIva, VrijwilligersDiensten, VrijwilligersAanmeldingen,
+  VrijwilligersVoorstellen, VrijwilligersDashboard, VrijwilligersIndelen, VrijwilligersStatistieken, VrijwilligersExemptions, VrijwilligersExclusions, VrijwilligersNoShows, VrijwilligersIva, VrijwilligersDiensten, VrijwilligersAanmeldingen,
   VrijwilligersDienstForm, VrijwilligersDienstTypeForm, VrijwilligersSjablonen, VrijwilligersSjabloonForm,
   VrijwilligersDataQuality, VrijwilligersRelationshipQuality, Vrijwillig, Household, MembershipPass,
   TaakuitlegList, TaakuitlegForm,
@@ -510,6 +510,14 @@ const router = wrapCreateBrowserRouter(createBrowserRouter)([
             element: (
               <VrijwilligersRoute>
                 <VrijwilligersExclusions />
+              </VrijwilligersRoute>
+            ),
+          },
+          {
+            path: 'vrijwilligers/no-shows',
+            element: (
+              <VrijwilligersRoute>
+                <VrijwilligersNoShows />
               </VrijwilligersRoute>
             ),
           },

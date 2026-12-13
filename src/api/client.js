@@ -682,7 +682,8 @@ export const prmApi = {
     target_date: targetDate,
   }),
 
-  // Admin no-show endpoint
+  // Attendance for volunteer coordinators
+  getShiftNoShows: () => api.get('/rondo/v1/shifts/no-shows'),
   markShiftNoShow: (shiftId, personId, opts = {}) => api.post(`/rondo/v1/shifts/${shiftId}/no-show`, { person_id: personId, ...opts }),
 
   // Volunteer obligations (admin dashboard)

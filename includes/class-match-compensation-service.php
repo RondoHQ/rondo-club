@@ -4,6 +4,8 @@ namespace Rondo\Matches;
 
 use Rondo\Core\AccessControl;
 use Rondo\Core\UserRoles;
+use Rondo\Core\VolunteerStatus;
+use Rondo\People\RosterPerson;
 use Rondo\Fields\Fields;
 use Rondo\Fields\Formatter;
 use Rondo\Finance\SepaCreditTransfer;
@@ -320,6 +322,63 @@ final class CompensationService {
 			);
 	}
 
+	/** A registration grants player identity only, never general directory access. */
+	private static function active_player( int $person, int $team = 0 ): bool {
+		if ( ! RosterPerson::is_published_person( $person ) || Fields::get_for_post( $person, 'former_member' ) ) {
+			return false;
+		}
+		foreach ( Fields::get_for_post( $person, 'work_history' ) ?: [] as $job ) {
+			$id = (int) ( $job['team'] ?? 0 );
+			if ( $id && ( ! $team || $team === $id ) && in_array( $job['job_title'] ?? '', VolunteerStatus::get_player_roles(), true )
+				&& RosterPerson::is_current_position( $job ) && get_post_type( $id ) === 'team' && get_post_status( $id ) === 'publish' ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Without a search return the assigned roster. Guest lookups require a name fragment. */
+	public static function players( int $team, ?string $search ) {
+		if ( ! self::rule( $team ) || ! self::registrar( $team ) ) {
+			return self::error( 'Geen registratierechten voor dit team.', 403 );
+		}
+		$args = [
+			'post_type'        => 'person',
+			'post_status'      => 'publish',
+			'suppress_filters' => true,
+			'posts_per_page'   => -1,
+			'orderby'          => 'title',
+			'order'            => 'ASC',
+		];
+		if ( $search === null ) {
+			$args['meta_query'] = [
+				[
+					'key'         => '^work_history_[0-9]+_team$',
+					'compare_key' => 'REGEXP',
+					'value'       => $team,
+				],
+			];
+		} else {
+			$search = trim( sanitize_text_field( $search ) );
+			if ( mb_strlen( $search ) < 3 || mb_strlen( $search ) > 100 || str_starts_with( $search, '-' ) ) {
+				return self::error( 'Zoek op minimaal 3 en maximaal 100 tekens.' );
+			}
+			$args['s']              = $search;
+			$args['sentence']       = true;
+			$args['search_columns'] = [ 'post_title' ];
+		}
+		$players = [];
+		foreach ( get_posts( $args ) as $post ) {
+			if ( self::active_player( $post->ID, $search === null ? $team : 0 ) ) {
+				$players[] = RosterPerson::identity( $post->ID );
+				if ( $search !== null && count( $players ) >= 20 ) {
+					break;
+				}
+			}
+		}
+		return $players;
+	}
+
 	/** List only a registrar's own team; financial readers never see absence reasons. */
 	public static function registrations( int $team ) {
 		if ( ! self::rule( $team ) || ! self::registrar( $team ) ) {
@@ -398,8 +457,11 @@ final class CompensationService {
 				$seen = [];
 			foreach ( $selection as &$player ) {
 				$person = (int) ( $player['person_id'] ?? 0 );
-				if ( ! AccessControl::can_view_person( $person ) || get_post_type( $person ) !== 'person' || get_post_status( $person ) !== 'publish' || isset( $seen[ $person ] ) || ! in_array( $player['participation'] ?? '', array_merge( [ '' ], CompensationCalculator::STATUSES ), true ) ) {
+				if ( ! RosterPerson::is_published_person( $person ) || isset( $seen[ $person ] ) || ! in_array( $player['participation'] ?? '', array_merge( [ '' ], CompensationCalculator::STATUSES ), true ) ) {
 					return self::error( 'Controleer personen en statussen; dubbele of ontoegankelijke personen zijn niet toegestaan.' );
+				}
+				if ( ! AccessControl::can_view_person( $person ) && ! self::active_player( $person, empty( $player['guest'] ) ? $team : 0 ) ) {
+					return self::error( 'Kies een huidige teamspeler of voeg een speler uit een ander team toe als gast.' );
 				}
 				$seen[ $person ] = true;
 				$player          = [

@@ -436,6 +436,98 @@ class MatchCompensationTest extends RondoTestCase {
 		$this->assertNotInstanceOf( \WP_Error::class, Fields::update_for_post( $this->person, 'nmbrs_name', 'Speler zoals in Nmbrs' ) );
 		$this->assertNotEmpty( Service::preview( $this->team, '2026-09' )['errors'], 'A loose Nmbrs name must not create a payroll agreement.' );
 	}
+	public function test_registrar_can_find_and_register_players_without_profile_access(): void {
+		$other = self::factory()->post->create(
+			[
+				'post_type'   => 'team',
+				'post_status' => 'publish',
+			]
+			);
+		$guest = $this->createPerson(
+			[ 'post_title' => 'Gastspeler Test' ],
+			[
+				'first_name' => 'Gastspeler',
+				'last_name'  => 'Test',
+			]
+			);
+		$staff = $this->createPerson( [ 'post_title' => 'Gastspeler Trainer' ] );
+		foreach ( [
+			$this->person => $this->team,
+			$guest        => $other,
+			$staff        => $other,
+		] as $id => $team ) {
+			Fields::update_for_post(
+				$id,
+				'work_history',
+				[
+					[
+						'team'       => $team,
+						'is_current' => true,
+						'job_title'  => $id === $staff ? 'Trainer' : 'Teamspeler',
+					],
+				]
+				);
+		}
+		$user    = $this->createRondoUser();
+		$account = new \WP_User( $user );
+		$account->add_cap( 'wedstrijdregistratie' );
+		$account->add_cap( 'teams' );
+		update_user_meta( $user, '_rondo_match_teams', [ $this->team ] );
+		wp_set_current_user( $user );
+		$this->assertFalse( \Rondo\Core\AccessControl::can_view_person( $this->person ) );
+		$path    = "/rondo/v1/match-compensation/teams/{$this->team}/players";
+		$request = new \WP_REST_Request( 'GET', $path );
+		$this->assertSame( [ $this->person ], array_column( rest_do_request( $request )->get_data(), 'id' ) );
+		$request['search'] = 'Ga';
+		$this->assertSame( 400, rest_do_request( $request )->get_status() );
+		$request['search'] = 'Gastspeler';
+		$this->assertSame(
+			[
+				[
+					'id'   => $guest,
+					'name' => 'Gastspeler Test',
+				],
+			],
+			rest_do_request( $request )->get_data()
+			);
+		$this->assertWPError( Service::players( $other, 'Gastspeler' ) );
+		$input                                    = $this->input();
+		$input['fields']['selection'][0]['guest'] = false;
+		$input['fields']['selection'][]           = [
+			'person_id'     => $guest,
+			'participation' => 'basis',
+			'guest'         => true,
+		];
+		$this->assertNotWPError( Service::registration( 0, $input ) );
+		$this->assertFalse( \Rondo\Core\AccessControl::can_view_person( $guest ) );
+		$invalid                                        = $this->input( 'manual:invalid' );
+		$invalid['fields']['selection'][0]['person_id'] = $staff;
+		$this->assertWPError( Service::registration( 0, $invalid ) );
+		Fields::update_for_post( $guest, 'former_member', true );
+		$this->assertSame( [], Service::players( $this->team, 'Gastspeler' ) );
+	}
+
+	public function test_only_finance_managers_get_club_payment_defaults(): void {
+		update_option( \Rondo\Config\FinanceConfig::OPTION_ORG_NAME, 'Testclub' );
+		update_option( \Rondo\Config\FinanceConfig::OPTION_IBAN, 'NL91 ABNA 0417 1643 00' );
+		Service::registration( 0, $this->input() );
+		$batch   = $this->close();
+		$request = new \WP_REST_Request( 'GET', "/rondo/v1/match-compensation/batches/{$batch['id']}" );
+		$data    = rest_do_request( $request )->get_data();
+		$this->assertSame(
+			[
+				'debtor_name' => 'Testclub',
+				'debtor_iban' => 'NL91ABNA0417164300',
+			],
+			$data['payment_defaults']
+			);
+		$this->assertArrayNotHasKey( 'payment_defaults', Service::record( $batch['id'] ) );
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'rondo_financieel_lezen' ] ) );
+		$response = rest_do_request( $request );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertArrayNotHasKey( 'payment_defaults', $response->get_data() );
+	}
+
 	public function test_registrar_can_open_module_without_finance_or_general_staff_access(): void {
 		$user    = $this->createRondoUser();
 		$account = new \WP_User( $user );
