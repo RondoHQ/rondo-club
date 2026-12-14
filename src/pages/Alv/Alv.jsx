@@ -40,7 +40,7 @@ function Result({ result, title = result.title }) {
   );
 }
 
-function Question({ question, manage, act, pending, embedded = false, preview = false, order }) {
+function Question({ question, manage, act, pending, embedded = false, preview = false, order, submitLabel = 'Stem uitbrengen' }) {
   const [choice, setChoice] = useState('');
   const status = { draft: 'Concept', open: 'Open', closed: 'Gesloten' };
   return (
@@ -68,7 +68,7 @@ function Question({ question, manage, act, pending, embedded = false, preview = 
             act('vote', { question: question.id, choice: Number(choice), version: question.revision });
           }
         }}>
-          <fieldset>
+          <fieldset disabled={pending}>
             <legend>Kies één antwoord</legend>
             {question.options.map((option, index) => (
               <label className="flex items-center gap-2 py-1" key={option}>
@@ -77,7 +77,7 @@ function Question({ question, manage, act, pending, embedded = false, preview = 
               </label>
             ))}
           </fieldset>
-          <button className={votingButtonClass} disabled={pending || choice === ''}>Stem uitbrengen</button>
+          <button type="submit" className={votingButtonClass} disabled={pending || choice === ''}>{submitLabel}</button>
         </form>
       )}
       {manage && question.state === 'draft' && (
@@ -115,11 +115,10 @@ function Question({ question, manage, act, pending, embedded = false, preview = 
 
 function VotingDialog({ questions, act, pending, error, onClose, preview = false }) {
   const dialog = useRef(null);
-  const [selectedId, setSelectedId] = useState(null);
-  const remaining = questions.filter((question) => preview || !question.voted);
-  const selected = remaining.findIndex((question) => question.id === selectedId);
-  const index = Math.max(0, selected);
-  const question = remaining[index];
+  const [previewId, setPreviewId] = useState(null);
+  const previewIndex = Math.max(0, questions.findIndex((question) => question.id === previewId));
+  const remaining = questions.filter((question) => !question.voted);
+  const question = preview ? questions[previewIndex] : remaining[0];
 
   useEffect(() => {
     const element = dialog.current;
@@ -136,12 +135,13 @@ function VotingDialog({ questions, act, pending, error, onClose, preview = false
       {error && <p role="alert" className="mb-3 text-red-700">{error}</p>}
       {question ? (
         <div className="space-y-4">
-          <p role="status" className="text-sm text-slate-600">{preview ? `Vraag ${index + 1} van ${questions.length} · Voorbeeld` : `${questions.length - remaining.length} van ${questions.length} stemmen ontvangen`}</p>
-          <Question key={`${question.id}:${question.revision ?? ''}`} question={question} embedded preview={preview} act={act} pending={pending} />
-          {remaining.length > 1 && (
+          <p role="status" className="text-sm text-slate-600">{preview ? `Vraag ${previewIndex + 1} van ${questions.length} · Voorbeeld` : `${questions.length - remaining.length} van ${questions.length} stemmen ontvangen`}</p>
+          <Question key={`${question.id}:${question.revision ?? ''}`} question={question} embedded preview={preview} act={act} pending={pending}
+            submitLabel={remaining.length === 1 ? 'Stem uitbrengen en afronden' : 'Stem uitbrengen en doorgaan'} />
+          {preview && questions.length > 1 && (
             <div className="flex justify-between gap-3">
-              <button type="button" className="btn-secondary" disabled={pending || index === 0} onClick={() => setSelectedId(remaining[index - 1].id)}>Vorige vraag</button>
-              <button type="button" className="btn-secondary" disabled={pending || index === remaining.length - 1} onClick={() => setSelectedId(remaining[index + 1].id)}>Volgende vraag</button>
+              <button type="button" className="btn-secondary" disabled={previewIndex === 0} onClick={() => setPreviewId(questions[previewIndex - 1].id)}>Vorige vraag</button>
+              <button type="button" className="btn-secondary" disabled={previewIndex === questions.length - 1} onClick={() => setPreviewId(questions[previewIndex + 1].id)}>Volgende vraag</button>
             </div>
           )}
         </div>
