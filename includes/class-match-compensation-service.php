@@ -334,18 +334,41 @@ final class CompensationService {
 	}
 
 	/** A registration grants player identity only, never general directory access. */
-	private static function active_player( int $person, int $team = 0 ): bool {
+	private static function eligible_player( int $person, int $team ): bool {
 		if ( ! RosterPerson::is_published_person( $person ) || Fields::get_for_post( $person, 'former_member' ) ) {
 			return false;
 		}
+		$roles = VolunteerStatus::get_player_roles();
 		foreach ( Fields::get_for_post( $person, 'work_history' ) ?: [] as $job ) {
 			$id = (int) ( $job['team'] ?? 0 );
-			if ( $id && ( ! $team || $team === $id ) && in_array( $job['job_title'] ?? '', VolunteerStatus::get_player_roles(), true )
-				&& RosterPerson::is_current_position( $job ) && get_post_type( $id ) === 'team' && get_post_status( $id ) === 'publish' ) {
+			if ( ! $id || ( $team && $team !== $id ) || ! in_array( $job['job_title'] ?? '', $roles, true )
+				|| get_post_type( $id ) !== 'team' || get_post_status( $id ) !== 'publish' ) {
+				continue;
+			}
+			if ( RosterPerson::is_current_position( $job ) ) {
+				return true;
+			}
+			// Only guest registrations (team 0) may use a past playing role.
+			if ( ! $team && self::past_position( $job ) && ! \Rondo\People\CommunicationPolicy::is_deceased( $person ) ) {
 				return true;
 			}
 		}
 		return false;
+	}
+
+	private static function past_position( array $job ): bool {
+		$end   = str_replace( '-', '', trim( (string) ( $job['end_date'] ?? '' ) ) );
+		$start = str_replace( '-', '', trim( (string) ( $job['start_date'] ?? '' ) ) );
+		$today = current_datetime()->format( 'Ymd' );
+		foreach ( [ $start, $end ] as $value ) {
+			if ( $value !== '' ) {
+				$date = \DateTimeImmutable::createFromFormat( '!Ymd', $value, wp_timezone() );
+				if ( ! $date || $date->format( 'Ymd' ) !== $value || $value >= $today ) {
+					return false;
+				}
+			}
+		}
+		return $end !== '' ? $start <= $end : \Rondo\Core\WorkHistory::is_inactive_without_end_date( $job );
 	}
 
 	/** Without a search return the assigned roster. Guest lookups require a name fragment. */
@@ -380,7 +403,7 @@ final class CompensationService {
 		}
 		$players = [];
 		foreach ( get_posts( $args ) as $post ) {
-			if ( self::active_player( $post->ID, $search === null ? $team : 0 ) ) {
+			if ( self::eligible_player( $post->ID, $search === null ? $team : 0 ) ) {
 				$players[] = RosterPerson::identity( $post->ID );
 				if ( $search !== null && count( $players ) >= 20 ) {
 					break;
@@ -471,8 +494,8 @@ final class CompensationService {
 				if ( ! RosterPerson::is_published_person( $person ) || isset( $seen[ $person ] ) || ! in_array( $player['participation'] ?? '', array_merge( [ '' ], CompensationCalculator::STATUSES ), true ) ) {
 					return self::error( 'Controleer personen en statussen; dubbele of ontoegankelijke personen zijn niet toegestaan.' );
 				}
-				if ( ! AccessControl::can_view_person( $person ) && ! self::active_player( $person, empty( $player['guest'] ) ? $team : 0 ) ) {
-					return self::error( 'Kies een huidige teamspeler of voeg een speler uit een ander team toe als gast.' );
+				if ( ! AccessControl::can_view_person( $person ) && ! self::eligible_player( $person, empty( $player['guest'] ) ? $team : 0 ) ) {
+					return self::error( 'Kies een huidige teamspeler of voeg een actief lid met een huidige of eerdere spelersfunctie toe als gast.' );
 				}
 				$seen[ $person ] = true;
 				$player          = [

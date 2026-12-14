@@ -548,6 +548,64 @@ class MatchCompensationTest extends RondoTestCase {
 		$this->assertSame( [], Service::players( $this->team, 'Gastspeler' ) );
 	}
 
+	public function test_previous_players_are_eligible_only_as_guests_while_still_members(): void {
+		$guest   = $this->createPerson(
+			[ 'post_title' => 'Vroegere Speler' ],
+			[
+				'first_name' => 'Vroegere',
+				'last_name'  => 'Speler',
+			]
+			);
+		$manager = [
+			'team'       => $this->team,
+			'job_title'  => 'Teammanager',
+			'is_current' => true,
+		];
+		$player  = [
+			'team'       => $this->team,
+			'job_title'  => 'Teamspeler',
+			'is_current' => false,
+			'end_date'   => current_datetime()->modify( '-1 day' )->format( 'Ymd' ),
+		];
+		Fields::update_for_post( $guest, 'work_history', [ $manager, $player ] );
+		$user    = $this->createRondoUser();
+		$account = new \WP_User( $user );
+		$account->add_cap( 'wedstrijdregistratie' );
+		$account->add_cap( 'teams' );
+		update_user_meta( $user, '_rondo_match_teams', [ $this->team ] );
+		wp_set_current_user( $user );
+
+		$this->assertFalse( \Rondo\Core\AccessControl::can_view_person( $guest ) );
+		$this->assertNotContains( $guest, array_column( Service::players( $this->team, null ), 'id' ) );
+		$this->assertSame(
+			[
+				[
+					'id'   => $guest,
+					'name' => 'Vroegere Speler',
+				],
+			],
+			Service::players( $this->team, 'Vroegere' )
+			);
+		$input                                        = $this->input();
+		$input['fields']['selection'][0]['person_id'] = $guest;
+		$regular                                      = $input;
+		$regular['fields']['selection'][0]['guest']   = false;
+		$this->assertWPError( Service::registration( 0, $regular ) );
+		$input['request_id'] = wp_generate_uuid4();
+		$this->assertNotWPError( Service::registration( 0, $input ) );
+		$this->assertFalse( \Rondo\Core\AccessControl::can_view_person( $guest ) );
+
+		unset( $player['end_date'] );
+		Fields::update_for_post( $guest, 'work_history', [ $player ] );
+		$this->assertSame( [ $guest ], array_column( Service::players( $this->team, 'Vroegere' ), 'id' ) );
+		$future = [ 'start_date' => current_datetime()->modify( '+1 day' )->format( 'Ymd' ) ] + $player;
+		Fields::update_for_post( $guest, 'work_history', [ $future ] );
+		$this->assertSame( [], Service::players( $this->team, 'Vroegere' ) );
+		Fields::update_for_post( $guest, 'work_history', [ $player ] );
+		Fields::update_for_post( $guest, 'former_member', true );
+		$this->assertSame( [], Service::players( $this->team, 'Vroegere' ) );
+	}
+
 	public function test_only_finance_managers_get_club_payment_defaults(): void {
 		update_option( \Rondo\Config\FinanceConfig::OPTION_ORG_NAME, 'Testclub' );
 		update_option( \Rondo\Config\FinanceConfig::OPTION_IBAN, 'NL91 ABNA 0417 1643 00' );

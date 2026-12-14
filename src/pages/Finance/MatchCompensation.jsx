@@ -175,9 +175,10 @@ function RegistrationForm({ teamId, initial, roster, sourceCategory, onSaved }) 
     <ul className="divide-y dark:divide-gray-700">{form.selection.map((player) => <li key={player.person_id} className="py-3 flex flex-wrap items-center gap-3"><span className="flex-1 min-w-32">{player.player_name}{player.guest ? ' (gast)' : ''}</span><select aria-label={`Status ${player.player_name}`} className="input" value={player.participation} onChange={(event) => update({ selection: form.selection.map((row) => row.person_id === player.person_id ? { ...row, participation: event.target.value } : row) })}>{statuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><button className="btn-tertiary" onClick={() => update({ selection: form.selection.filter((row) => row.person_id !== player.person_id) })}>Verwijderen</button></li>)}</ul>
     <Select label="Speler uit het huidige team toevoegen" value={search} onChange={(event) => { const person = roster.find((person) => person.id === Number(event.target.value)); if (person) add(person); setSearch(''); }}><option value="">Kies een speler</option>{roster.filter((person) => !form.selection.some((row) => row.person_id === person.id)).map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</Select>
     <Input label="Gastspeler zoeken (minimaal 3 tekens)" value={guestSearch} onChange={(event) => setGuestSearch(event.target.value)} />
+    <p className="text-sm text-gray-500">Je kunt ook actieve leden met een eerdere spelersfunctie als gast toevoegen.</p>
     <ErrorMessage error={guests.error} />
     {term.length >= 3 && guests.data ? <div className="flex flex-wrap gap-2">
-      {guests.data.length === 0 && <p role="status">Geen actieve spelers gevonden.</p>}
+      {guests.data.length === 0 && <p role="status">Geen gastspelers gevonden.</p>}
       {guests.data.map((person) => <button className="btn-secondary" key={person.id} disabled={form.selection.some((row) => row.person_id === person.id)} onClick={() => { add(person, true); setGuestSearch(''); }}>{person.name}</button>)}
     </div> : null}
     <Input label="Toelichting bij handmatige invoer, afwijking of correctie" value={form.reason} onChange={(event) => update({ reason: event.target.value })} />
