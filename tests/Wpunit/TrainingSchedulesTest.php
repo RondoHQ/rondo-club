@@ -686,6 +686,25 @@ class TrainingSchedulesTest extends RondoTestCase {
 		$this->assertStringNotContainsString( 'cancellations', wp_json_encode( Schedules::feed() ) );
 	}
 
+	public function test_week_viewers_cannot_change_attendance_or_schedules(): void {
+		$data = $this->cancellation_fixture();
+		foreach ( [
+			'wedstrijdzaken'                  => 'can_access_wedstrijdzaken',
+			UserRoles::IVA_APPROVE_CAPABILITY => 'can_approve_iva',
+		] as $cap => $flag ) {
+			$user = $this->createRondoUser();
+			( new \WP_User( $user ) )->add_cap( $cap );
+			wp_set_current_user( $user );
+			$profile = ( new \Rondo\REST\UserSettings() )->get_current_user_data( $user );
+			$this->assertTrue( $profile[ $flag ] );
+			$this->assertFalse( $profile['is_team_staff'] );
+			$this->assertFalse( $profile['can_manage_training'] );
+			$this->assertFalse( \Rondo\Training\Occurrences::week( $data['date'] )['schedule']['blocks'][0]['attendance'][0]['can_change'] );
+			$this->assertSame( 403, $this->request( 'PUT', '/attendance', $data )->get_status() );
+			$this->assertSame( 403, $this->request( 'POST', '/schedules', [] )->get_status() );
+		}
+	}
+
 	public function test_only_current_own_coaches_and_managers_can_cancel(): void {
 		$data   = $this->cancellation_fixture();
 		$person = $this->createPerson(
@@ -705,6 +724,7 @@ class TrainingSchedulesTest extends RondoTestCase {
 		update_user_meta( $user, 'rondo_linked_person_id', $person );
 		\Rondo\Core\AccessControl::flush_visible_person_ids_cache();
 		wp_set_current_user( $user );
+		$this->assertTrue( ( new \Rondo\REST\UserSettings() )->get_current_user_data( $user )['is_team_staff'] );
 		$this->assertTrue( \Rondo\Training\Occurrences::week( $data['date'] )['schedule']['blocks'][0]['attendance'][0]['can_change'] );
 		$this->assertSame( 200, $this->request( 'PUT', '/attendance', $data )->get_status() );
 		$outsider = $this->createRondoUser();

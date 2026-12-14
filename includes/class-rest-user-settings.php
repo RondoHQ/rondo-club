@@ -1200,6 +1200,7 @@ class UserSettings extends Base {
 		// role is an extra WordPress role, but deliberately not a general kader role.
 		$has_extra_roles = \Rondo\Core\UserRoles::has_extra_staff_role( $user_id );
 		$is_kader        = \Rondo\Core\UserRoles::is_kader( $user_id );
+		$my_teams        = \Rondo\Teams\MyTeam::teams_for_user( $user_id );
 
 		$person_id           = (int) get_user_meta( $user_id, 'rondo_linked_person_id', true );
 		$is_parent           = $person_id ? ( new ParentRelationshipService() )->has_current_child( $person_id ) : false;
@@ -1262,7 +1263,9 @@ class UserSettings extends Base {
 			'can_manage_training'            => \Rondo\Core\UserRoles::can_manage_training( $user_id ),
 			'can_manage_tournaments'         => \Rondo\Tournaments\TournamentAccess::can_manage( $user_id ),
 			'has_tournament_assignments'     => \Rondo\Tournaments\TournamentAccess::has_assignments( $user_id ),
-			'has_my_teams'                   => ! empty( \Rondo\Teams\MyTeam::teams_for_user( $user_id ) ),
+			'has_my_teams'                   => ! empty( $my_teams ),
+			'is_team_staff'                  => in_array( true, array_column( $my_teams, 'can_view_contacts' ), true ),
+			'can_approve_iva'                => user_can( $user_id, \Rondo\Core\UserRoles::IVA_APPROVE_CAPABILITY ),
 			'has_my_committees'              => ! empty( \Rondo\Commissies\MyCommittees::committees_for_user( $user_id ) ),
 			'can_access_fairplay'            => current_user_can( 'fairplay' ),
 			'can_access_vog'                 => current_user_can( 'vog' ),

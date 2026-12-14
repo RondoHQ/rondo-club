@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { conflictingBlocks, trainingDefaults, editableSchedule, fieldPart, fieldOffsets, fieldStep, trainingColor, contrastText, schedulePayload, toMinutes, toTime, shiftTrainingDate, trainingDateLabel } from '../../src/utils/training.js';
+import { trainingListBlocks, conflictingBlocks, trainingDefaults, editableSchedule, fieldPart, fieldOffsets, fieldStep, trainingColor, contrastText, schedulePayload, toMinutes, toTime, shiftTrainingDate, trainingDateLabel } from '../../src/utils/training.js';
 const block = { block_id: 'a', day: 1, start: '18:00', duration: 60, pitch_id: 'p', offset: 0, size: 2, team_ids: [1] };
 test('field and team collisions; adjacent slots and different versions remain independent', () => {
   assert.equal(conflictingBlocks([block, { ...block, block_id: 'b', offset: 2, team_ids: [2] }]).size, 0);
@@ -48,4 +48,15 @@ test('week navigation remains calendar based over DST and year boundaries', () =
   assert.equal(shiftTrainingDate('2026-12-28', 7), '2027-01-04');
   assert.equal(shiftTrainingDate('2027-01-04', -7), '2026-12-28');
   assert.equal(trainingDateLabel('2026-03-29'), '29 maart');
+});
+
+test('the cancellation filter keeps shared blocks intact and respects day selection', () => {
+  const shared = { day: 1, attendance: [{ cancelled: true }, { cancelled: false }] };
+  const full = { day: 2, attendance: [{ cancelled: true }] };
+  const blocks = [shared, full, { day: 1, attendance: [] }, { day: 3, attendance: [{ cancelled: false }] }];
+  assert.deepEqual(trainingListBlocks(blocks, 0, false), blocks);
+  assert.deepEqual(trainingListBlocks(blocks, 0, true), [shared, full]);
+  assert.deepEqual(trainingListBlocks(blocks, 1, true), [shared]);
+  assert.equal(shared.attendance.length, 2);
+  assert.deepEqual(trainingListBlocks(blocks, 3, true), []);
 });

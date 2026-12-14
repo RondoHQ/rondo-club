@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTrainingWeek, useTrainingMutation } from '@/hooks/useTraining';
 import { TRAINING_DAYS, fieldPart, shiftTrainingDate, trainingDateLabel, toMinutes, toTime } from '@/utils/training';
+import TrainingList from './TrainingList';
 import TrainingBoard from './TrainingBoard';
 import TrainingDialog from './TrainingDialog';
 
 const NO_CONFLICTS = new Set();
 
-export default function TrainingWeek({ teamId, variant = 'default' }) {
+export default function TrainingWeek({ teamId, variant = 'default', listView = false }) {
   const [date, setDate] = useState('');
   const [day, setDay] = useState(0);
   const [openedId, setOpenedId] = useState(null);
@@ -41,7 +42,7 @@ export default function TrainingWeek({ teamId, variant = 'default' }) {
     <section className={teamView ? `${variant === 'roster' ? 'rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800' : 'card'} space-y-4 p-4` : 'space-y-5'} aria-label="Trainingen per datum">
       <div>
         {teamView ? <h2 className="font-semibold text-gray-900 dark:text-gray-100">Trainingen</h2> : <h1 className="text-2xl font-semibold text-gray-900 dark:text-gray-100">Trainingen per week</h1>}
-        <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">{teamView ? 'Bekijk je trainingen per datum. Trainers en leiders kunnen hun team voor één training afmelden.' : 'Bekijk de veldbezetting per datum. Grijze blokken zijn volledig afgemeld; bij gedeelde blokken zie je welke teams nog trainen.'}</p>
+        <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">{teamView ? 'Bekijk je trainingen per datum. Trainers en leiders kunnen hun team voor één training afmelden.' : listView ? 'Bekijk alle teams en afmeldingen. Bij een gedeeltelijke afmelding trainen de andere teams nog.' : 'Grijze blokken zijn volledig afgemeld. Open een blok voor de status per team.'}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn-secondary" disabled={!data || mutation.isPending} onClick={() => changeWeek(shiftTrainingDate(data.week_start, -7))}>Vorige week</button>
@@ -61,11 +62,11 @@ export default function TrainingWeek({ teamId, variant = 'default' }) {
           </li>;
         })}</ul> : <>
           <div className="flex flex-wrap gap-1" aria-label="Dag kiezen">{[{ value: 0, name: 'Hele week' }, ...TRAINING_DAYS.map((name, index) => ({ value: index + 1, name }))].map((item) => <button type="button" key={item.value} aria-pressed={day === item.value} className={day === item.value ? 'btn-primary' : 'btn-tertiary'} onClick={() => setDay(item.value)}>{item.name}</button>)}</div>
-          <TrainingBoard schedule={{ ...data.schedule, blocks, week_start: data.week_start }} pitches={data.pitches} selectedDay={day} conflicts={NO_CONFLICTS} disabled onInspect={(block) => { setOpenedId(block.block_id); setMessage(''); setFailure(''); }} />
+          {listView ? <TrainingList blocks={blocks} pitches={data.pitches} day={day} /> : <TrainingBoard schedule={{ ...data.schedule, blocks, week_start: data.week_start }} pitches={data.pitches} selectedDay={day} conflicts={NO_CONFLICTS} disabled onInspect={(block) => { setOpenedId(block.block_id); setMessage(''); setFailure(''); }} />}
         </>}
       </>}
       {teamView ? <Link className="inline-block text-sm underline" to="/trainingsschema">Weekoverzicht van alle velden</Link> : null}
-      {opened ? <TrainingDialog title={`${TRAINING_DAYS[opened.day - 1]} ${trainingDateLabel(opened.date)}`} onClose={() => setOpenedId(null)}>
+      {opened && !listView ? <TrainingDialog title={`${TRAINING_DAYS[opened.day - 1]} ${trainingDateLabel(opened.date)}`} onClose={() => setOpenedId(null)}>
         <p className="mb-4 text-sm">{opened.start}–{toTime(toMinutes(opened.start) + opened.duration)} · {data.pitches.find((pitch) => pitch.id === opened.pitch_id)?.name} · {fieldPart(opened)}</p>
         {opened.label ? <p className="mb-3 font-semibold">{opened.label}</p> : null}
         {attendanceRows(opened)}

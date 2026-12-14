@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.182.0] - 2026-12-14
+
+### Added
+
+- Trainingsschema has a read-only weekly list of all teams, with a filter for full and partial cancellations. Match affairs, canteen managers and team staff can find it under Voetbal. Existing editing and cancellation permissions are unchanged (#16900).
+
 ## [35.181.2] - 2026-12-14
 
 ### Fixed
