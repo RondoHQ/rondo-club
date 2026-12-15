@@ -115,10 +115,35 @@ const navigation = [
   { name: 'Instellingen', href: '/settings', icon: Settings, requiresKader: true },
 ];
 
+// Mount badge queries only for links rendered in an expanded section.
+function MenuCount({ count }) {
+  if (count == null) return null;
+  return <span className="ml-auto text-xs text-gray-400 dark:text-gray-500">{typeof count === 'number' ? count.toLocaleString('nl-NL') : count}</span>;
+}
+
+function useFinanceCount(kind, fetchCount, enabled) {
+  return useQuery({
+    enabled,
+    queryKey: ['sidebar', kind, 'count'],
+    queryFn: async () => readDashboardResponse(await fetchCount(), kind, reportError),
+    retry: retryDashboardRequest,
+    staleTime: 30000,
+  });
+}
+
+function VogCount() {
+  const { notSubmittedToJustis, submittedToJustis } = useVOGCount();
+  const total = notSubmittedToJustis + submittedToJustis;
+  return <MenuCount count={total > 0 ? `${notSubmittedToJustis} | ${total}` : null} />;
+}
+
+function DisciplineCount() {
+  const { count } = useDisciplineCasesCount();
+  return <MenuCount count={count || null} />;
+}
+
 function Sidebar({ mobile = false, onClose, stats }) {
   const { logoutUrl } = useAuth();
-  const { notSubmittedToJustis, submittedToJustis } = useVOGCount();
-  const { count: disciplineCasesCount } = useDisciplineCasesCount();
 
   // Fetch current user for capability check
   const { data: currentUser } = useCurrentUser();
@@ -137,63 +162,6 @@ function Sidebar({ mobile = false, onClose, stats }) {
   // expliciete rechten) zien alleen hun eigen items in de zijbalk. Server-side
   // bepaald, net als in router.jsx — leid het hier niet opnieuw af.
   const isKader = currentUser?.is_kader ?? false;
-
-  // Finance menu counters
-  const invoiceQuery = useQuery({
-    queryKey: ['sidebar', 'invoices'],
-    queryFn: async () => {
-      return readDashboardResponse(await prmApi.getInvoices({}), 'invoices', reportError);
-    },
-    enabled: canAccessFinancieel,
-    retry: retryDashboardRequest,
-    staleTime: 30000,
-  });
-
-  const feeQuery = useQuery({
-    queryKey: ['sidebar', 'fees'],
-    queryFn: async () => {
-      return readDashboardResponse(await prmApi.getFeeList(), 'fees', reportError);
-    },
-    enabled: canAccessFinancieel,
-    retry: retryDashboardRequest,
-    staleTime: 30000,
-  });
-
-  const openInvoicesCount = useMemo(
-    () => invoiceQuery.isError || !invoiceQuery.data ? null
-      : invoiceQuery.data.filter((invoice) => invoice.status === 'sent' || invoice.status === 'overdue').length,
-    [invoiceQuery.data, invoiceQuery.isError]
-  );
-
-  const payingMembersCount = useMemo(
-    () => feeQuery.isError || !feeQuery.data ? null
-      : feeQuery.data.members.filter((member) => (parseFloat(member.final_fee) || 0) > 0).length,
-    [feeQuery.data, feeQuery.isError]
-  );
-
-  const formatMenuCount = (count) => (
-    typeof count === 'number' ? count.toLocaleString('nl-NL') : count
-  );
-
-  // Map navigation items to their counts
-  const getCounts = (name) => {
-    switch (name) {
-      case 'Relaties': return stats?.total_people || null;
-      case 'Teams': return stats?.total_teams || null;
-      case 'Commissies': return stats?.total_commissies || null;
-      case 'Taken': return stats?.open_todos_count || null;
-      case 'Feedback': return stats?.open_feedback_count || null;
-      case 'Contributie': return canAccessFinancieel ? payingMembersCount : null;
-      case 'Facturen': return canAccessFinancieel ? openInvoicesCount : null;
-      case 'VOG': {
-        // Show two counts: not submitted to Justis | total needing VOG
-        const totaal = notSubmittedToJustis + submittedToJustis;
-        return totaal > 0 ? `${notSubmittedToJustis} | ${totaal}` : null;
-      }
-      case 'Tuchtzaken': return disciplineCasesCount > 0 ? disciplineCasesCount : null;
-      default: return null;
-    }
-  };
 
   // Collapsible sections — persist collapsed state across visits.
   const COLLAPSE_STORAGE_KEY = 'rondo:sidebar:collapsed';
@@ -265,10 +233,27 @@ function Sidebar({ mobile = false, onClose, stats }) {
     return visibleChildren.map((item) => ({ parent: { ...item, indent: false }, children: [] }));
   });
 
+  const showFinanceCounts = canAccessFinancieel && !collapsedSections['Financiën'];
+  const invoiceQuery = useFinanceCount('invoices', prmApi.getOpenInvoiceCount, showFinanceCounts);
+  const feeQuery = useFinanceCount('fees', prmApi.getPayingMemberCount, showFinanceCounts);
+
+  const renderCount = (name) => {
+    switch (name) {
+      case 'Relaties': return <MenuCount count={stats?.total_people || null} />;
+      case 'Teams': return <MenuCount count={stats?.total_teams || null} />;
+      case 'Commissies': return <MenuCount count={stats?.total_commissies || null} />;
+      case 'Taken': return <MenuCount count={stats?.open_todos_count || null} />;
+      case 'Feedback': return <MenuCount count={stats?.open_feedback_count || null} />;
+      case 'Contributie': return canAccessFinancieel && !feeQuery.isError && <MenuCount count={feeQuery.data?.count} />;
+      case 'Facturen': return canAccessFinancieel && !invoiceQuery.isError && <MenuCount count={invoiceQuery.data?.count} />;
+      case 'VOG': return <VogCount />;
+      case 'Tuchtzaken': return <DisciplineCount />;
+      default: return null;
+    }
+  };
+
   // Renders a single nav entry (section header, disabled item, or link).
   const renderItem = (item) => {
-    const count = getCounts(item.name);
-
     if (item.type === 'section') {
       return (
         <div className="flex items-center px-3 pt-4 pb-1 text-xs font-semibold text-gray-400 uppercase tracking-wider dark:text-gray-500">
@@ -307,9 +292,7 @@ function Sidebar({ mobile = false, onClose, stats }) {
       >
         <item.icon className="w-5 h-5 mr-3" />
         {item.name}
-        {count != null && (
-          <span className="ml-auto text-xs text-gray-400 dark:text-gray-500">{formatMenuCount(count)}</span>
-        )}
+        {renderCount(item.name)}
       </NavLink>
     );
   };
@@ -332,7 +315,7 @@ function Sidebar({ mobile = false, onClose, stats }) {
 
       {/* Navigation */}
       <nav className="flex-1 px-2 py-4 space-y-1 overflow-y-auto">
-        {canAccessFinancieel && (invoiceQuery.isError || feeQuery.isError) && (
+        {showFinanceCounts && (invoiceQuery.isError || feeQuery.isError) && (
           <p role="alert" className="px-2 py-2 text-sm text-red-700 dark:text-red-300">
             Financiële aantallen konden niet worden geladen.{' '}
             <button type="button" className="underline disabled:opacity-50"

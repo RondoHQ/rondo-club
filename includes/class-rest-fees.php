@@ -86,6 +86,16 @@ class Fees extends Base {
 			]
 		);
 
+		register_rest_route(
+			'rondo/v1',
+			'/fees/paying-count',
+			[
+				'methods'             => \WP_REST_Server::READABLE,
+				'callback'            => [ $this, 'get_paying_count' ],
+				'permission_callback' => [ $this, 'check_financieel_read_permission' ],
+			]
+		);
+
 		// Get membership fee list
 		register_rest_route(
 			'rondo/v1',
@@ -537,18 +547,18 @@ class Fees extends Base {
 	 * @return \WP_REST_Response Response with fee list.
 	 */
 	public function get_fee_list( $request ) {
-		$forecast = $request->get_param( 'forecast' );
+		$forecast = (bool) $request->get_param( 'forecast' );
+		$season   = $forecast ? SeasonKey::next() : ( $request->get_param( 'season' ) ?? SeasonKey::current() );
+		return $this->fee_list_response( $season, $forecast, false );
+	}
 
-		// Determine season
-		if ( $forecast ) {
-			$season = SeasonKey::next();
-		} else {
-			$season = $request->get_param( 'season' );
-			if ( $season === null ) {
-				$season = SeasonKey::current();
-			}
-		}
+	/** Count only positive current-season fees, with the same eligibility and expiry checks. */
+	public function get_paying_count() {
+		return $this->fee_list_response( SeasonKey::current(), false, true );
+	}
 
+	private function fee_list_response( string $season, bool $forecast, bool $count_only ) {
+		$paying        = 0;
 		$fee_cache_key = FeeServices::fee_cache()->get_fee_cache_meta_key( $season );
 		$nikki_year    = substr( $season, 0, 4 );
 
@@ -564,9 +574,10 @@ class Fees extends Base {
 			]
 		);
 
-		// Prime meta cache for all person IDs in one query.
-		// fields => 'ids' skips automatic meta cache priming, so we do it explicitly.
-		update_meta_cache( 'post', $query->posts );
+		// Fee eligibility reads post types as well as metadata for every person.
+		if ( $query->posts ) {
+			_prime_post_caches( $query->posts, false );
+		}
 
 		$results      = [];
 		$uncached_ids = [];
@@ -591,6 +602,13 @@ class Fees extends Base {
 			if ( ! is_array( $fee_data ) || empty( $fee_data['category'] ) ) {
 				if ( $forecast ) {
 					$uncached_ids[] = $person_id;
+				}
+				continue;
+			}
+
+			if ( $count_only ) {
+				if ( (float) ( $fee_data['final_fee'] ?? 0 ) > 0 ) {
+					++$paying;
 				}
 				continue;
 			}
@@ -625,6 +643,10 @@ class Fees extends Base {
 			}
 
 			$results[] = $result;
+		}
+
+		if ( $count_only ) {
+			return rest_ensure_response( [ 'count' => $paying ] );
 		}
 
 		// Fallback: calculate fees for uncached members (rare after background recalculation)

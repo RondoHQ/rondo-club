@@ -5,6 +5,8 @@ const object = value => value !== null && typeof value === 'object' && !Array.is
 const list = (value, item = object) => Array.isArray(value) && value.every(item);
 const strings = value => list(value, item => typeof item === 'string');
 
+const badge = data => object(data) && Number.isSafeInteger(data.count) && data.count >= 0;
+
 const validators = {
   workspace: data => object(data)
     && object(data.layout) && strings(data.layout.order) && strings(data.layout.hidden)
@@ -15,8 +17,8 @@ const validators = {
     && list(data.training, block => object(block) && typeof block.start === 'string')
     && (data.tasks === undefined || list(data.tasks))
     && typeof data.today === 'string' && typeof data.end_date === 'string',
-  invoices: data => list(data, invoice => object(invoice) && typeof invoice.status === 'string'),
-  fees: data => object(data) && list(data.members),
+  invoices: badge,
+  fees: badge,
 };
 
 function dataShape(data) {

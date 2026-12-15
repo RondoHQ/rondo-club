@@ -543,6 +543,7 @@ export const prmApi = {
 
   // Invoice endpoints
   getNextInvoiceNumber: () => api.get('/rondo/v1/invoices/next-number'),
+  getOpenInvoiceCount: () => api.get('/rondo/v1/invoices/open-count'),
   getInvoices: (params = {}) => api.get('/rondo/v1/invoices', { params }),
   getInvoiceStatistics: (params = {}) => api.get('/rondo/v1/invoices/statistics', { params }),
   getInvoice: (id) => api.get(`/rondo/v1/invoices/${id}`),
@@ -587,6 +588,7 @@ export const prmApi = {
   getInvoiceQrUrl: (id) => `${window.rondoConfig?.apiUrl || '/wp-json'}rondo/v1/invoices/${id}/qr?_wpnonce=${window.rondoConfig?.nonce || ''}`,
 
   // Membership fees
+  getPayingMemberCount: () => api.get('/rondo/v1/fees/paying-count'),
   getFeeList: (params = {}) => api.get('/rondo/v1/fees', { params }),
   getFeeSummary: (params = {}) => api.get('/rondo/v1/fees/summary', { params }),
   getPersonFee: (personId, params = {}) => api.get(`/rondo/v1/fees/person/${personId}`, { params }),

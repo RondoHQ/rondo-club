@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.183.0] - 2026-12-15
+
+### Added
+
+- Finance readers can request just the number of open invoices or paying members through `/invoices/open-count` and `/fees/paying-count`.
+
+### Changed
+
+- The sidebar uses the new counts instead of downloading full finance lists. It skips hidden badges and the unused VOG expiry request.
+- Batch reads for parent filtering and fee eligibility, and reuse metadata when reading numbered repeater fields.
+
 ## [35.182.4] - 2026-12-15
 
 ### Changed

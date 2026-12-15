@@ -3084,6 +3084,11 @@ class People extends Base {
 			]
 		);
 
+		// Relationship checks read the post type and numbered metadata for every candidate.
+		foreach ( array_chunk( $candidate_ids, 200 ) as $batch ) {
+			_prime_post_caches( $batch, false );
+		}
+
 		return array_values(
 			array_filter(
 				array_map( 'intval', $candidate_ids ),

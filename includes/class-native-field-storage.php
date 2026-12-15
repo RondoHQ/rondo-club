@@ -40,7 +40,11 @@ final class NativeFieldStorage {
 
 	/** @return mixed */
 	public static function read_post( int $post_id, array $definition ) {
-		return self::read( 'post', $post_id, $definition );
+		// Numbered repeaters can involve dozens of keys for a single field.
+		$meta = $definition['type'] === 'repeater' && ! has_filter( 'get_post_metadata' )
+			? ( get_post_meta( $post_id ) ?: [] )
+			: null;
+		return self::read( 'post', $post_id, $definition, $meta );
 	}
 
 	/** @return mixed */

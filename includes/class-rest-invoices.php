@@ -25,6 +25,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 class Invoices extends Base {
+	private const LIST_STATUSES = [ 'rondo_draft', 'rondo_sent', 'rondo_paid', 'rondo_overdue', 'rondo_cancelled' ];
+
 	private InvoiceStatistics $invoice_statistics;
 
 	/**
@@ -159,6 +161,16 @@ class Invoices extends Base {
 						],
 					],
 				],
+			]
+		);
+
+		register_rest_route(
+			'rondo/v1',
+			'/invoices/open-count',
+			[
+				'methods'             => \WP_REST_Server::READABLE,
+				'callback'            => [ $this, 'get_open_count' ],
+				'permission_callback' => [ $this, 'check_financieel_read_permission' ],
 			]
 		);
 
@@ -557,7 +569,7 @@ class Invoices extends Base {
 		// Query all invoices for this person (all non-trash statuses)
 		$args = [
 			'post_type'      => 'rondo_invoice',
-			'post_status'    => [ 'rondo_draft', 'rondo_sent', 'rondo_paid', 'rondo_overdue', 'rondo_cancelled' ],
+			'post_status'    => self::LIST_STATUSES,
 			'posts_per_page' => -1,
 			'meta_query'     => [
 				[
@@ -599,7 +611,7 @@ class Invoices extends Base {
 		// Query all invoices (all non-trash statuses, all persons)
 		$args = [
 			'post_type'      => 'rondo_invoice',
-			'post_status'    => [ 'rondo_draft', 'rondo_sent', 'rondo_paid', 'rondo_overdue', 'rondo_cancelled' ],
+			'post_status'    => self::LIST_STATUSES,
 			'posts_per_page' => -1,
 		];
 
@@ -805,6 +817,30 @@ class Invoices extends Base {
 		);
 	}
 
+	/** Count the same stored statuses shown in the list without formatting invoices. */
+	public function get_open_count() {
+		$this->check_overdue_invoices();
+		$query = new \WP_Query(
+			[
+				'post_type'      => 'rondo_invoice',
+				'post_status'    => self::LIST_STATUSES,
+				'posts_per_page' => -1,
+				'fields'         => 'ids',
+				'orderby'        => 'none',
+				'no_found_rows'  => true,
+				'meta_query'     => [
+					[
+						'key'     => 'status',
+						'value'   => [ 'sent', 'overdue' ],
+						'compare' => 'IN',
+					],
+				],
+			]
+		);
+
+		return rest_ensure_response( [ 'count' => $query->post_count ] );
+	}
+
 	/**
 	 * Get list of invoices
 	 *
@@ -828,7 +864,7 @@ class Invoices extends Base {
 		if ( ! empty( $status ) ) {
 			$args['post_status'] = 'rondo_' . $status;
 		} else {
-			$args['post_status'] = [ 'rondo_draft', 'rondo_sent', 'rondo_paid', 'rondo_overdue', 'rondo_cancelled' ];
+			$args['post_status'] = self::LIST_STATUSES;
 		}
 
 		// Initialize meta_query — filters are composed via AND relation
