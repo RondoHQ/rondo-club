@@ -292,6 +292,7 @@ function rondo_init() {
 	new \Rondo\Fields\FieldSchema();
 	new AbilityRegistrar();
 	new FormerMemberWorkHistory();
+	\Rondo\Teams\RosterIndex::register_hooks();
 	new AccessControl();
 	new \Rondo\Core\WordPressAccess();
 	new \Rondo\Media\MemberMedia();

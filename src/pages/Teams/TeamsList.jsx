@@ -279,7 +279,10 @@ export default function TeamsList() {
   const { data: teams, isLoading, error } = useQuery({
     queryKey: ['teams'],
     queryFn: async () => {
-      const response = await wpApi.getTeams({ per_page: 100 });
+      const response = await wpApi.getTeams({
+        per_page: 100,
+        _fields: 'id,title,fields,player_count,staff_count',
+      });
       return response.data;
     },
   });

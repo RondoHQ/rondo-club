@@ -8,7 +8,7 @@
 namespace Rondo\REST;
 
 use Rondo\Fields\Fields;
-use Rondo\Core\WorkHistory;
+use Rondo\Teams\RosterIndex;
 use Rondo\Fields\RepeaterKeys;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -371,19 +371,6 @@ class Teams extends Base {
 	}
 
 	/**
-	 * Sportlink player position job titles.
-	 * These come from the Players API endpoint (UnionTeamPlayers/ClubTeamPlayers).
-	 * Everything else is considered staff (from NonPlayers endpoint).
-	 */
-	private const PLAYER_POSITIONS = [
-		'Teamspeler',
-		'Keeper',
-		'Verdediger',
-		'Middenvelder',
-		'Aanvaller',
-	];
-
-	/**
 	 * Get current member counts for all teams and commissies.
 	 *
 	 * Select IDs separately to avoid a NOT EXISTS/OR join on former members.
@@ -442,17 +429,11 @@ class Teams extends Base {
 
 	private static function count_positions( array $ids, string $today ): array {
 		$members_by_entity = [];
-		$columns           = [ 'team', 'job_title', 'is_current', 'end_date' ];
-		foreach ( WorkHistory::positions_by_person( $ids, $columns ) as $person_id => $work_history ) {
-			foreach ( $work_history as $job ) {
-				$entity_id = isset( $job['team'] ) ? (int) $job['team'] : 0;
-				$end_date  = preg_replace( '/\D/', '', (string) ( $job['end_date'] ?? '' ) );
-
-				if ( $entity_id <= 0 || WorkHistory::is_inactive_without_end_date( $job ) || ( $end_date !== '' && $end_date < $today ) ) {
+		foreach ( RosterIndex::for_people( $ids ) as $person_id => $rows ) {
+			foreach ( $rows as [ $entity_id, $is_player, $end_date ] ) {
+				if ( $end_date !== '' && $end_date < $today ) {
 					continue;
 				}
-
-				$is_player = in_array( $job['job_title'] ?? '', self::PLAYER_POSITIONS, true );
 				if ( ! isset( $members_by_entity[ $entity_id ][ $person_id ] ) ) {
 					$members_by_entity[ $entity_id ][ $person_id ] = $is_player;
 				} elseif ( $is_player ) {
