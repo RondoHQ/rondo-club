@@ -17,6 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /** Read the current-season membership invoice status for visible household members. */
 final class MembershipContributionSummary {
+	private const FINANCE_STATUSES = [ 'rondo_draft', 'rondo_sent', 'rondo_paid', 'rondo_overdue', 'rondo_cancelled' ];
 
 	/**
 	 * Return one contribution summary per person ID.
@@ -51,8 +52,13 @@ final class MembershipContributionSummary {
 		return self::query_for_people(
 			$person_ids,
 			$season,
-			[ 'rondo_draft', 'rondo_sent', 'rondo_paid', 'rondo_overdue', 'rondo_cancelled' ]
+			self::FINANCE_STATUSES
 		);
+	}
+
+	/** The dashboard only needs presence, including drafts and cancelled invoices. */
+	public static function finance_people_with_invoice( array $person_ids, string $season ): array {
+		return array_keys( self::query_for_people( $person_ids, $season, self::FINANCE_STATUSES, true ) );
 	}
 
 	/**
@@ -63,7 +69,7 @@ final class MembershipContributionSummary {
 	 * @param string[] $post_statuses Included invoice post statuses.
 	 * @return array<int,array<string,mixed>>
 	 */
-	private static function query_for_people( array $person_ids, string $season, array $post_statuses ): array {
+	private static function query_for_people( array $person_ids, string $season, array $post_statuses, bool $presence_only = false ): array {
 		$person_ids = array_values( array_unique( array_filter( array_map( 'absint', $person_ids ) ) ) );
 		if ( empty( $person_ids ) ) {
 			return [];
@@ -106,7 +112,7 @@ final class MembershipContributionSummary {
 				continue;
 			}
 
-			$summaries[ $person_id ] = self::format_invoice( $invoice, $season );
+			$summaries[ $person_id ] = $presence_only ? true : self::format_invoice( $invoice, $season );
 		}
 
 		return $summaries;

@@ -94,23 +94,26 @@ export function useNextInvoiceNumber(options = {}) {
   });
 }
 
-/**
- * Get all invoices (optionally filtered)
- * @param {object} params - Query parameters (status, person_id)
- * @param {object} options - TanStack Query options
- * @returns {object} Query result with array of invoice objects
- */
-export function useInvoices(params = {}, options = {}) {
-  return useQuery({
+export function invoiceQuery(params) {
+  return {
     queryKey: ['invoices', params],
-    queryFn: async () => {
-      const response = await prmApi.getInvoices(params);
-      return response.data;
-    },
-    staleTime: 30000, // 30 seconds
-    enabled: options.enabled ?? true,
-    ...options,
-  });
+    queryFn: async () => (await prmApi.getInvoices(params)).data,
+    staleTime: 30_000,
+  };
+}
+
+export function invoiceTableStatus(raw) {
+  if (raw === null) return 'unpaid';
+  return raw === 'all' ? '' : raw;
+}
+
+export function invoiceTableQuery(status) {
+  return {
+    ...invoiceQuery({ view: 'table', table_status: status }),
+    // Reuse a just-started navigation request, but refresh when returning from an edit.
+    staleTime: 1500,
+    refetchOnMount: true,
+  };
 }
 
 /**

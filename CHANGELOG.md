@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.186.2] - 2026-12-15
+
+### Changed
+
+- Financiën requests invoice and contribution totals without downloading individual invoices or member balances.
+- Facturen loads only the selected status and the fields used for display, filters, bulk actions and CSV. Changing status clears the selection to keep hidden drafts out of bulk actions.
+- Start financial queries alongside the page modules for users with finance access.
+
 ## [35.186.1] - 2026-12-15
 
 ### Changed

@@ -945,9 +945,10 @@ export default function Layout({ children }) {
   };
 
   const client = useQueryClient();
+  const invoiceStatus = location.pathname === '/financien/facturen' ? new URLSearchParams(location.search).get('status') : null;
   useEffect(() => {
-    preloadPageData(client, location.pathname, currentUser);
-  }, [client, location.pathname, currentUser]);
+    preloadPageData(client, location.pathname, currentUser, invoiceStatus);
+  }, [client, location.pathname, invoiceStatus, currentUser]);
 
   // Update document title based on route
   useRouteTitle();

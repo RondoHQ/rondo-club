@@ -24,21 +24,15 @@ export function useFeeList(params = {}) {
   return useQuery(feeListQuery(params));
 }
 
-/**
- * Hook for fetching the fee summary (aggregated by category)
- * Lightweight alternative to useFeeList for the overview tab.
- *
- * @param {Object} params - Optional params (season, forecast)
- * @returns {Object} Query result with data, isLoading, error
- */
-export function useFeeSummary(params = {}) {
-  return useQuery({
+export function feeSummaryQuery(params = {}) {
+  return {
     queryKey: feeKeys.summary(params),
-    queryFn: async () => {
-      const response = await prmApi.getFeeSummary(params);
-      return response.data;
-    },
-  });
+    queryFn: async () => (await prmApi.getFeeSummary(params)).data,
+  };
+}
+
+export function useFeeSummary(params = {}) {
+  return useQuery(feeSummaryQuery(params));
 }
 
 /**

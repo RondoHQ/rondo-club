@@ -551,7 +551,39 @@ class Fees extends Base {
 	public function get_fee_list( $request ) {
 		$forecast = (bool) $request->get_param( 'forecast' );
 		$season   = $forecast ? SeasonKey::next() : ( $request->get_param( 'season' ) ?? SeasonKey::current() );
-		return $this->fee_list_response( $season, $forecast, false, $request->get_param( 'view' ) === 'contribution' );
+		$view     = $request->get_param( 'view' );
+		if ( $view === 'dashboard' && ! $forecast ) {
+			return $this->finance_totals( $season );
+		}
+		return $this->fee_list_response( $season, $forecast, false, $view === 'contribution' );
+	}
+
+	/** Reuse the scoped member rows without sending names or individual balances. */
+	private function finance_totals( string $season ) {
+		$data        = $this->fee_list_response( $season, false, false, true )->get_data();
+		$candidates  = [];
+		$received    = 0.0;
+		$outstanding = 0.0;
+		foreach ( $data['members'] as $member ) {
+			if ( $member['nikki_total'] === null ) {
+				if ( (float) $member['final_fee'] > 0 ) {
+					$candidates[] = $member['id'];
+				}
+				continue;
+			}
+			$balance      = (float) $member['nikki_saldo'];
+			$received    += max( 0, $member['nikki_total'] - $balance );
+			$outstanding += max( 0, $balance );
+		}
+		$invoiced = MembershipContributionSummary::finance_people_with_invoice( $candidates, $season );
+		return rest_ensure_response(
+			[
+				'billing_method' => $data['billing_method'],
+				'uninvoiced'     => count( array_diff( $candidates, $invoiced ) ),
+				'received'       => round( $received, 2 ),
+				'outstanding'    => round( $outstanding, 2 ),
+			]
+		);
 	}
 
 	/** Count only positive current-season fees, with the same eligibility and expiry checks. */

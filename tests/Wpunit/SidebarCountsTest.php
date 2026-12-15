@@ -69,6 +69,79 @@ class SidebarCountsTest extends RondoTestCase {
 		}
 	}
 
+	public function test_table_filters_on_stored_status_and_dashboard_returns_only_totals(): void {
+		$id = $this->createPerson();
+		foreach ( [ 'draft', 'sent', 'overdue', 'cancelled', 'paid' ] as $status ) {
+			$invoice = self::factory()->post->create(
+				[
+					'post_type'   => 'rondo_invoice',
+					'post_status' => 'rondo_' . $status,
+				]
+				);
+			Fields::update_for_post( $invoice, 'person', $id );
+			Fields::update_for_post( $invoice, 'status', $status );
+			Fields::update_for_post( $invoice, 'total_amount', 12.5 );
+		}
+		$params = [ 'view' => 'table' ];
+		$this->assertCount( 5, $this->get( 'invoices', $params )->get_data() );
+		$this->assertCount( 1, $this->get( 'invoices', $params + [ 'table_status' => 'paid' ] )->get_data() );
+		$rows = $this->get( 'invoices', $params + [ 'table_status' => 'unpaid' ] )->get_data();
+		$this->assertEqualsCanonicalizing( [ 'draft', 'sent', 'overdue' ], array_column( $rows, 'status' ) );
+		$this->assertSame( $id, $rows[0]['person']['id'] );
+		$this->assertArrayNotHasKey( 'payment_link', $rows[0] );
+		$this->assertArrayNotHasKey( 'customer_email', $rows[0] );
+		$this->assertSame(
+			[
+				'byStatus'       => [
+					'draft'   => 1,
+					'sent'    => 1,
+					'overdue' => 1,
+				],
+				'amountByStatus' => [
+					'sent'    => 12.5,
+					'overdue' => 12.5,
+				],
+			],
+			$this->get( 'invoices', [ 'view' => 'dashboard' ] )->get_data()
+		);
+	}
+
+	public function test_dashboard_fee_amounts_and_current_season_invoice_presence(): void {
+		$season = \Rondo\Fees\SeasonKey::current();
+		$year   = substr( $season, 0, 4 );
+		$fee    = [
+			'category'  => 'senioren',
+			'base_fee'  => 100,
+			'final_fee' => 100,
+		];
+		$nikki  = $this->createPerson();
+		$member = $this->createPerson();
+		FeeServices::fee_cache()->save_fee_cache( $nikki, $fee );
+		FeeServices::fee_cache()->save_fee_cache( $member, $fee );
+		update_post_meta( $nikki, "_nikki_{$year}_total", 100 );
+		update_post_meta( $nikki, "_nikki_{$year}_saldo", 42 );
+		$params = [ 'view' => 'dashboard' ];
+		$data   = $this->get( 'fees', $params )->get_data();
+		$this->assertArrayNotHasKey( 'members', $data );
+		$this->assertSame( 1, $data['uninvoiced'] );
+		$this->assertEquals( 58, $data['received'] );
+		$this->assertEquals( 42, $data['outstanding'] );
+		$invoice = self::factory()->post->create(
+			[
+				'post_type'   => 'rondo_invoice',
+				'post_status' => 'rondo_draft',
+			]
+			);
+		Fields::update_for_post( $invoice, 'person', $member );
+		Fields::update_for_post( $invoice, 'invoice_type', 'membership' );
+		update_post_meta( $invoice, '_invoice_season', $season );
+		$this->assertSame( 0, $this->get( 'fees', $params )->get_data()['uninvoiced'] );
+		wp_set_current_user( $this->createRondoUser() );
+		$this->assertSame( 403, $this->get( 'fees', $params )->get_status() );
+		$this->assertSame( 403, $this->get( 'invoices', $params )->get_status() );
+		$this->assertSame( 403, $this->get( 'invoices', [ 'view' => 'table' ] )->get_status() );
+	}
+
 	public function test_badges_require_finance_read_access(): void {
 		wp_set_current_user( $this->createRondoUser() );
 		foreach ( [ 'fees/paying-count', 'invoices/open-count' ] as $path ) {

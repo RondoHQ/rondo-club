@@ -924,10 +924,18 @@ class Invoices extends Base {
 			unset( $args['meta_query'] );
 		}
 
-		if ( $request->get_param( 'view' ) === 'contribution' ) {
+		$view = $request->get_param( 'view' );
+		if ( in_array( $view, [ 'contribution', 'dashboard', 'table' ], true ) ) {
 			$args['fields']        = 'ids';
 			$args['no_found_rows'] = true;
-			return rest_ensure_response( $this->contribution_invoices( ( new \WP_Query( $args ) )->posts ) );
+			$ids                   = ( new \WP_Query( $args ) )->posts;
+			if ( $view === 'dashboard' ) {
+				return rest_ensure_response( $this->dashboard_totals( $ids ) );
+			}
+			if ( $view === 'table' ) {
+				return rest_ensure_response( $this->invoice_table( $ids, $request->get_param( 'table_status' ) ) );
+			}
+			return rest_ensure_response( $this->contribution_invoices( $ids ) );
 		}
 
 		// Execute query
@@ -935,6 +943,72 @@ class Invoices extends Base {
 		$invoices = array_map( [ $this, 'format_invoice' ], $query->posts );
 
 		return rest_ensure_response( $invoices );
+	}
+
+	/** Use stored status, just like the table. Include drafts in their own counter only. */
+	private function dashboard_totals( array $ids ): array {
+		$counts  = [
+			'draft'   => 0,
+			'sent'    => 0,
+			'overdue' => 0,
+		];
+		$amounts = [
+			'sent'    => 0.0,
+			'overdue' => 0.0,
+		];
+		foreach ( NativeFieldStorage::read_post_columns( 'rondo_invoice', $ids, [ 'status', 'total_amount' ] ) as $row ) {
+			$status = $row['status'] ?: 'draft';
+			if ( isset( $counts[ $status ] ) ) {
+				++$counts[ $status ];
+			}
+			if ( isset( $amounts[ $status ] ) ) {
+				$amounts[ $status ] += (float) $row['total_amount'];
+			}
+		}
+		return [
+			'byStatus'       => $counts,
+			'amountByStatus' => $amounts,
+		];
+	}
+
+	/** Filter on the same field as the client before fetching payment and customer details. */
+	private function invoice_table( array $ids, $status ): array {
+		$links = NativeFieldStorage::read_post_columns( 'rondo_invoice', $ids, [ 'status', 'person' ] );
+		if ( $status !== null && $status !== '' ) {
+			$links = array_filter(
+				$links,
+				static fn( $row ) => $status === 'unpaid'
+					? ! in_array( $row['status'], [ 'paid', 'cancelled' ], true )
+					: $row['status'] === $status
+			);
+		}
+		if ( ! $links ) {
+			return [];
+		}
+		$ids = array_keys( $links );
+		_prime_post_caches( $ids, false );
+		$person_ids = array_unique( array_filter( array_map( 'intval', array_column( $links, 'person' ) ) ) );
+		$people     = [];
+		if ( $person_ids ) {
+			_prime_post_caches( $person_ids, false, false );
+			$columns = NativeFieldStorage::read_post_columns( 'person', $person_ids, [ 'first_name', 'infix', 'last_name', 'company_name' ] );
+			foreach ( $columns as $id => $fields ) {
+				if ( get_post_type( $id ) !== 'person' ) {
+					continue;
+				}
+				$fields['company_name'] = trim( (string) $fields['company_name'] );
+				$people[ $id ]          = [ 'id' => $id ] + array_map( [ $this, 'sanitize_text' ], $fields );
+			}
+		}
+
+		$rows = [];
+		foreach ( $links as $id => $link ) {
+			$post = get_post( $id );
+			if ( $post && $post->post_type === 'rondo_invoice' ) {
+				$rows[] = $this->format_invoice( $post, true, $people[ (int) $link['person'] ] ?? null );
+			}
+		}
+		return $rows;
 	}
 
 	/** Only linked membership and discipline amounts are used for contribution reconciliation. */
@@ -2481,11 +2555,8 @@ class Invoices extends Base {
 	 * @param \WP_Post $post The invoice post object.
 	 * @return array Formatted invoice data.
 	 */
-	private function format_invoice( $post ) {
-		$installment_due_date = InvoiceOverdueStatus::next_unpaid_due_date( (int) $post->ID );
+	private function format_invoice( $post, bool $table = false, ?array $person = null ) {
 		$status               = \Rondo\Fields\Fields::get_for_post( $post->ID, 'status' );
-		$raw_payment_link     = \Rondo\Fields\Fields::get_for_post( $post->ID, 'payment_link' ) ?: null;
-		$payment_link         = ( $status === 'paid' ) ? null : $raw_payment_link;
 		$reminder_1_sent_at   = (string) get_post_meta( $post->ID, '_invoice_reminder_1_sent_at', true ) ?: null;
 		$reminder_2_sent_at   = (string) get_post_meta( $post->ID, '_invoice_reminder_2_sent_at', true ) ?: null;
 		$sent_by_user_id      = (int) get_post_meta( $post->ID, '_invoice_sent_by_user_id', true );
@@ -2515,26 +2586,17 @@ class Invoices extends Base {
 			++$reminder_count;
 		}
 
-		return [
+		$row = [
 			'id'                     => $post->ID,
 			'invoice_number'         => \Rondo\Fields\Fields::get_for_post( $post->ID, 'invoice_number' ),
-			'person'                 => $this->get_invoice_person_summary( $post->ID ),
+			'person'                 => $table ? $person : $this->get_invoice_person_summary( $post->ID ),
 			'customer_name'          => (string) get_post_meta( $post->ID, '_customer_name', true ),
-			'customer_attention'     => (string) get_post_meta( $post->ID, '_customer_attention', true ),
-			'customer_email'         => (string) get_post_meta( $post->ID, '_customer_email', true ),
-			'customer_cc_email'      => (string) get_post_meta( $post->ID, '_customer_cc_email', true ),
-			'customer_address'       => (string) get_post_meta( $post->ID, '_customer_address', true ),
 			'invoice_kind'           => get_post_meta( $post->ID, '_invoice_kind', true ) ?: 'normal',
-			'season'                 => \Rondo\Finance\PersonFinanceHistory::invoice_season( $post->ID ),
 			'total_amount'           => (float) \Rondo\Fields\Fields::get_for_post( $post->ID, 'total_amount' ),
 			'status'                 => $status,
-			'post_status'            => $post->post_status,
 			'sent_date'              => get_post_meta( $post->ID, 'sent_date', true ) ?: null,
-			'due_date'               => $installment_due_date !== null ? str_replace( '-', '', $installment_due_date ) : ( get_post_meta( $post->ID, 'due_date', true ) ?: null ),
 			'scheduled_send_date'    => get_post_meta( $post->ID, '_scheduled_send_date', true ) ?: null,
 			'scheduled_send_pending' => $this->is_invoice_send_pending( $post->ID ),
-			'payment_link'           => $payment_link,
-			'payment_account'        => $this->get_invoice_payment_account( $post->ID ),
 			'created'                => $post->post_date,
 			'invoice_type'           => \Rondo\Fields\Fields::get_for_post( $post->ID, 'invoice_type' ) ?: null,
 			'installment_plan'       => get_post_meta( $post->ID, '_installment_plan', true ) ?: null,
@@ -2544,6 +2606,24 @@ class Invoices extends Base {
 			'reminder_sent_at'       => $reminder_sent_at,
 			'reminder_count'         => $reminder_count,
 			'sent_by'                => $this->get_user_summary_by_id( $sent_by_user_id ?: $last_sent_by_user_id ),
+		];
+		if ( $table ) {
+			return $row;
+		}
+
+		$installment_due_date = InvoiceOverdueStatus::next_unpaid_due_date( (int) $post->ID );
+		$raw_payment_link     = \Rondo\Fields\Fields::get_for_post( $post->ID, 'payment_link' ) ?: null;
+		$payment_link         = ( $status === 'paid' ) ? null : $raw_payment_link;
+		return $row + [
+			'customer_attention' => (string) get_post_meta( $post->ID, '_customer_attention', true ),
+			'customer_email'     => (string) get_post_meta( $post->ID, '_customer_email', true ),
+			'customer_cc_email'  => (string) get_post_meta( $post->ID, '_customer_cc_email', true ),
+			'customer_address'   => (string) get_post_meta( $post->ID, '_customer_address', true ),
+			'season'             => \Rondo\Finance\PersonFinanceHistory::invoice_season( $post->ID ),
+			'post_status'        => $post->post_status,
+			'due_date'           => $installment_due_date !== null ? str_replace( '-', '', $installment_due_date ) : ( get_post_meta( $post->ID, 'due_date', true ) ?: null ),
+			'payment_link'       => $payment_link,
+			'payment_account'    => $this->get_invoice_payment_account( $post->ID ),
 		];
 	}
 

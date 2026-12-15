@@ -1,5 +1,6 @@
-import { feeListQuery } from '@/hooks/useFees';
-import api, { prmApi, wpApi } from './client';
+import { invoiceQuery, invoiceTableQuery, invoiceTableStatus } from '@/hooks/useInvoices';
+import { feeListQuery, feeSummaryQuery } from '@/hooks/useFees';
+import api, { wpApi } from './client';
 
 export const teamsListQuery = {
   queryKey: ['teams'],
@@ -16,13 +17,19 @@ export const preferencesQuery = {
 
 export const contributionView = { view: 'contribution' };
 
-export const contributionInvoices = {
-  queryKey: ['invoices', contributionView],
-  queryFn: async () => (await prmApi.getInvoices(contributionView)).data,
-  staleTime: 30_000,
-};
+export const contributionInvoices = invoiceQuery(contributionView);
+export const financeInvoices = invoiceQuery({ view: 'dashboard' });
+export const financeFees = feeListQuery({ view: 'dashboard' });
 
-export function preloadPageData(client, path, user) {
+export function preloadPageData(client, path, user, rawStatus = null) {
+  if (path === '/financien' && user?.can_access_financieel) {
+    void client.prefetchQuery(financeInvoices);
+    void client.prefetchQuery(financeFees);
+    void client.prefetchQuery(feeSummaryQuery());
+  }
+  if (path === '/financien/facturen' && user?.can_access_financieel) {
+    void client.prefetchQuery(invoiceTableQuery(invoiceTableStatus(rawStatus)));
+  }
   if (path === '/financien/contributie' && user?.can_access_financieel) {
     void client.prefetchQuery(feeListQuery(contributionView));
     void client.prefetchQuery(contributionInvoices);
