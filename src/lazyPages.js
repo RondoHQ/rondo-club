@@ -38,7 +38,7 @@ function page(path, load) {
 }
 
 export function preloadPage(path) {
-  const load = loaders.get(path);
+  const load = loaders.get(/^\/people\/\d+\/?$/.test(path) ? '/people/:id' : path);
   // A speculative failure should not prevent a normal navigation attempt.
   if (load) void load().catch(() => {});
 }
@@ -48,7 +48,7 @@ export const PeopleList = page('/people', () => import('@/pages/People/PeopleLis
 export const PeopleAnniversaries = page('/people/jubilarissen', () => import('@/pages/People/PeopleAnniversaries'));
 export const PeopleOnboarding = lazy(() => import('@/pages/People/PeopleOnboarding'));
 export const ProfileChangeLog = lazy(() => import('@/pages/People/ProfileChangeLog'));
-export const PersonDetail = lazy(() => import('@/pages/People/PersonDetail'));
+export const PersonDetail = page('/people/:id', () => import('@/pages/People/PersonDetail'));
 export const SponsorList = page('/sponsors', () => import('@/pages/Sponsors/SponsorList'));
 export const SponsorDetail = lazy(() => import('@/pages/Sponsors/SponsorDetail'));
 export const TeamsList = page('/teams', () => import('@/pages/Teams/TeamsList'));

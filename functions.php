@@ -395,6 +395,7 @@ function rondo_init() {
 		new \Rondo\REST\SurveyController();
 		new \Rondo\REST\NewsletterController();
 		new RESTInvoices();
+		new \Rondo\REST\DisciplineCases();
 		new RESTMembershipPasses();
 		new RESTAccessEvents();
 		new RESTGuestPasses();
@@ -836,16 +837,18 @@ function rondo_theme_add_config_to_head() {
 }
 add_action( 'wp_head', 'rondo_theme_add_config_to_head', 0 );
 
-/** Start the common account check while the application modules download. */
-function rondo_preload_account_api() {
+/** Only the private app shell needs the initial account snapshot. */
+function rondo_render_account_data() {
 	if ( ! is_user_logged_in() ) {
 		return;
 	}
-	$url   = rest_url( 'rondo/v1/user/me' );
-	$nonce = wp_create_nonce( 'wp_rest' );
-	echo '<script>window.__accountPreload = fetch(' . wp_json_encode( $url ) . ', { headers: { "X-WP-Nonce": ' . wp_json_encode( $nonce ) . ' } }).catch(function () { return null; });</script>' . "\n";
+	$data = RESTUserSettings::get_current_user_data( get_current_user_id() );
+	$json = wp_json_encode( $data, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT );
+	if ( $json ) {
+		echo '<script>window.__rondoAccount = ' . $json . ';</script>';
+	}
 }
-add_action( 'wp_head', 'rondo_preload_account_api', 1 );
+
 
 /**
  * Output PWA meta tags for iOS and Android support

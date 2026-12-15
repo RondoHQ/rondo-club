@@ -3,13 +3,11 @@ import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import PullToRefreshWrapper from '@/components/PullToRefreshWrapper';
 import { financeFees, financeInvoices } from '@/api/pageQueries';
-import { useAllInvoicedCaseIds } from '@/hooks/useInvoices';
 import { feeKeys } from '@/hooks/useFees';
-import { useCurrentSeasonId, useDisciplineCases } from '@/hooks/useDisciplineCases';
+import { uninvoicedDisciplineCountQuery } from '@/hooks/useDisciplineCases';
 import { formatCurrency } from '@/utils/formatters';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { ContributieOverzicht } from '@/pages/Contributie/ContributieOverzicht';
-import { isDoorbelastException, isDoorbelastNVT } from '@/utils/disciplineCases';
 
 function FacturenStatusCard({ byStatus, href }) {
   const statusItems = [
@@ -118,12 +116,7 @@ export default function FinanceDashboard() {
   const queryClient = useQueryClient();
   const { data: invoiceTotals, error: invoicesError } = useQuery(financeInvoices);
   const { data: feeTotals, error: feesError } = useQuery(financeFees);
-  const { data: currentSeasonId, isLoading: isLoadingSeason } = useCurrentSeasonId();
-  const { data: disciplineCases = [], isLoading: loadingCases } = useDisciplineCases({
-    seizoen: currentSeasonId,
-    enabled: !isLoadingSeason,
-  });
-  const { data: invoicedCaseIds = [], isLoading: loadingCaseIds } = useAllInvoicedCaseIds();
+  const { data: caseCount, error: casesError } = useQuery(uninvoicedDisciplineCountQuery);
 
   const handleRefresh = async () => {
     await Promise.all([
@@ -134,27 +127,20 @@ export default function FinanceDashboard() {
     ]);
   };
 
-  if (invoicesError || feesError) {
+  if (invoicesError || feesError || casesError) {
     return (
       <div className="card p-8 text-center">
         <p className="text-red-600 dark:text-red-400">
-          Financieel dashboard kon niet worden geladen: {(invoicesError || feesError).message}
+          Financieel dashboard kon niet worden geladen: {(invoicesError || feesError || casesError).message}
         </p>
       </div>
     );
   }
 
-  const invoicedCaseIdSet = new Set(invoicedCaseIds);
-  const uninvoicedDisciplineCases = disciplineCases.filter((disciplineCase) => {
-    if (invoicedCaseIdSet.has(disciplineCase.id)) return false;
-    if (isDoorbelastNVT(disciplineCase.fields || {})) return false;
-    if (isDoorbelastException(disciplineCase.fields || {})) return false;
-    return true;
-  });
   return (
     <PullToRefreshWrapper onRefresh={handleRefresh}>
       <div className="space-y-6">
-        {invoiceTotals && feeTotals && !isLoadingSeason && !loadingCases && !loadingCaseIds ? (
+        {invoiceTotals && feeTotals && caseCount != null ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <FacturenBedragenCard
               openstaandBedrag={invoiceTotals.amountByStatus.sent + invoiceTotals.amountByStatus.overdue}
@@ -163,7 +149,7 @@ export default function FinanceDashboard() {
             />
             <NogTeFacturerenCard
               contributieCount={feeTotals.uninvoiced}
-              tuchtzakenCount={uninvoicedDisciplineCases.length}
+              tuchtzakenCount={caseCount}
               href="/financien/contributie/nog-te-factureren"
             />
             <FacturenStatusCard byStatus={invoiceTotals.byStatus} href="/financien/facturen" />

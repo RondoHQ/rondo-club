@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.186.6] - 2026-12-15
+
+### Changed
+
+- Bootstrap the signed-in account in the private app shell and preload person detail routes.
+- Filter discipline cases by person before pagination and cache scoped results with WordPress invalidation.
+- Return only the uninvoiced discipline count for the finance dashboard.
+
 ## [35.186.5] - 2026-12-15
 
 ### Changed

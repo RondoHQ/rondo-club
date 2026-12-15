@@ -2,6 +2,7 @@
 
 namespace Tests\Wpunit;
 
+use Rondo\REST\DisciplineCases;
 use Rondo\REST\Invoices;
 use Rondo\REST\People;
 use Tests\Support\RondoTestCase;
@@ -11,7 +12,66 @@ class DisciplineListTest extends RondoTestCase {
 	protected function set_up(): void {
 		parent::set_up();
 		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
-		$this->bootRestControllers( [ People::class, Invoices::class ] );
+		$this->bootRestControllers( [ People::class, Invoices::class, DisciplineCases::class ] );
+	}
+
+	private function create_case( int $person, int $fee = 0 ): int {
+		$id = self::factory()->post->create(
+			[
+				'post_type'   => 'discipline_case',
+				'post_status' => 'publish',
+			]
+			);
+		update_post_meta( $id, 'person', $person );
+		update_post_meta( $id, 'administrative_fee', $fee );
+		return $id;
+	}
+
+	public function test_person_filter_precedes_pagination_and_cached_rows_follow_metadata_and_access(): void {
+		$user = wp_get_current_user();
+		$user->add_cap( 'fairplay' );
+		$person = $this->createPerson();
+		$other  = $this->createPerson();
+		$first  = $this->create_case( $person );
+		for ( $i = 0; $i < 100; ++$i ) {
+			$this->create_case( $other );
+		}
+
+		$url = '/rondo/v1/discipline-cases';
+		$all = rest_do_request( $url )->get_data();
+		$this->assertCount( 101, array_unique( array_column( $all, 'id' ) ) );
+		$request              = new WP_REST_Request( 'GET', $url );
+		$request['person_id'] = $person;
+		$this->assertSame( [ $first ], array_column( rest_do_request( $request )->get_data(), 'id' ) );
+		update_post_meta( $first, 'person', $other );
+		$this->assertSame( [], rest_do_request( $request )->get_data() );
+		$request['person_id'] = 0;
+		$this->assertSame( 400, rest_do_request( $request )->get_status() );
+		$user->add_cap( 'fairplay', false );
+		$this->assertSame( 403, rest_do_request( $url )->get_status() );
+	}
+
+	public function test_finance_count_excludes_zero_and_invoiced_cases_and_follows_invoice_changes(): void {
+		$user = wp_get_current_user();
+		$user->add_cap( 'financieel_read' );
+		$person = $this->createPerson();
+		$this->create_case( $person );
+		$billable = $this->create_case( $person, 15 );
+		$url      = '/rondo/v1/discipline-cases/uninvoiced-count';
+		$this->assertSame( [ 'count' => 1 ], rest_do_request( $url )->get_data() );
+		$invoice = self::factory()->post->create(
+			[
+				'post_type'   => 'rondo_invoice',
+				'post_status' => 'rondo_sent',
+			]
+			);
+		update_post_meta( $invoice, 'line_items', 1 );
+		update_post_meta( $invoice, 'line_items_0_discipline_case', $billable );
+		$this->assertSame( [ 'count' => 0 ], rest_do_request( $url )->get_data() );
+		delete_post_meta( $invoice, 'line_items_0_discipline_case' );
+		$this->assertSame( [ 'count' => 1 ], rest_do_request( $url )->get_data() );
+		wp_set_current_user( 0 );
+		$this->assertSame( 401, rest_do_request( $url )->get_status() );
 	}
 
 	public function test_discipline_people_are_scoped_compact_and_opt_in(): void {

@@ -1174,7 +1174,7 @@ class UserSettings extends Base {
 	 * @param int $user_id The user ID.
 	 * @return array|null User data array, or null if user not found.
 	 */
-	public function get_current_user_data( $user_id ) {
+	public static function get_current_user_data( $user_id ) {
 		$user = get_userdata( $user_id );
 
 		if ( ! $user ) {
@@ -1314,7 +1314,7 @@ class UserSettings extends Base {
 			return new \WP_Error( 'not_logged_in', __( 'User is not logged in.', 'rondo' ), [ 'status' => 401 ] );
 		}
 
-		$data = $this->get_current_user_data( $user_id );
+		$data = self::get_current_user_data( $user_id );
 
 		if ( ! $data ) {
 			return new \WP_Error( 'user_not_found', __( 'User not found.', 'rondo' ), [ 'status' => 404 ] );

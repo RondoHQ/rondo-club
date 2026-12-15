@@ -189,6 +189,8 @@ export const prmApi = {
   downloadTournamentExport: (id, format) => api.get(`/rondo/v1/tournaments/${id}/export.${format}`, { responseType: 'blob' }),
 
   // Current season helper
+  getDisciplineList: (params) => api.get('/rondo/v1/discipline-cases', { params }),
+  getUninvoicedDisciplineCount: () => api.get('/rondo/v1/discipline-cases/uninvoiced-count'),
   getCurrentSeason: () => api.get('/rondo/v1/current-season'),
 
   // Sponsor companies
@@ -236,19 +238,9 @@ export const prmApi = {
 
   // Current user
   getCurrentUser: async () => {
-    const preload = window.__accountPreload;
-    window.__accountPreload = null;
-    if (preload) {
-      try {
-        const response = await preload;
-        if (response?.ok) {
-          const data = await response.json();
-          if (data?.id && Number(data.id) === Number(config.userId)) return { data };
-        }
-      } catch {
-        // Retry through the normal client, including nonce recovery.
-      }
-    }
+    const data = window.__rondoAccount;
+    delete window.__rondoAccount;
+    if (data?.id && Number(data.id) === Number(config.userId)) return { data };
     return api.get('/rondo/v1/user/me');
   },
   markFeedbackIntroSeen: () => api.post('/rondo/v1/user/feedback-intro-seen'),

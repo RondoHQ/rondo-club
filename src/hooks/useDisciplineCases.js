@@ -15,24 +15,15 @@ export const disciplineCaseKeys = {
 export function disciplineCasesQuery(seizoen = null, viewerId = null) {
   return {
     queryKey: disciplineCaseKeys.list({ seizoen, viewerId }),
-    queryFn: async () => {
-      const params = {
-        per_page: 100,
-        _fields: viewerId ? 'id,fields,discipline_person' : 'id,fields',
-        orderby: 'date',
-        order: 'desc',
-      };
-
-      // Filter by season if specified
-      if (seizoen) {
-        params.seizoen = seizoen;
-      }
-
-      const response = await wpApi.getDisciplineCases(params);
-      return response.data;
-    },
+    queryFn: async () => (await prmApi.getDisciplineList(seizoen ? { seizoen } : {})).data,
   };
 }
+
+export const uninvoicedDisciplineCountQuery = {
+  queryKey: ['invoiced-case-ids', 'uninvoiced-count'],
+  queryFn: async () => (await prmApi.getUninvoicedDisciplineCount()).data.count,
+  staleTime: 30000,
+};
 
 export function disciplineTeamsQuery(userId) {
   return {
@@ -65,23 +56,12 @@ export function useDisciplineCases({ seizoen = null, viewerId = null, enabled = 
  * @param {boolean} options.enabled - Whether to enable the query
  */
 export function usePersonDisciplineCases(personId, { enabled = true } = {}) {
+  const id = Number(personId);
+  const { data: user } = useCurrentUser();
   return useQuery({
-    queryKey: disciplineCaseKeys.byPerson(personId),
-    queryFn: async () => {
-      const params = {
-        per_page: 100,
-        _fields: 'id,fields',
-        orderby: 'date',
-        order: 'desc',
-      };
-
-      // Fetch all and filter by person (native field meta queries can be unreliable)
-      const response = await wpApi.getDisciplineCases(params);
-
-      // Client-side filter (native field post_object returns integer)
-      return response.data.filter(dc => dc.fields?.person === parseInt(personId, 10));
-    },
-    enabled: !!personId && enabled,
+    queryKey: [...disciplineCaseKeys.byPerson(id), user?.id],
+    queryFn: async () => (await prmApi.getDisciplineList({ person_id: id })).data,
+    enabled: Number.isSafeInteger(id) && id > 0 && enabled,
   });
 }
 
