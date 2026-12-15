@@ -51,6 +51,18 @@ class MyTeamTest extends RondoTestCase {
 		return rest_do_request( new \WP_REST_Request( 'GET', '/rondo/v1/my-teams' ) );
 	}
 
+	public function test_index_filters_history_but_current_positions_still_require_started_roles(): void {
+		wp_set_current_user( 1 );
+		$ids = [];
+		foreach ( [ [], [ 'end_date' => '2020-01-01' ], [ 'start_date' => '2099-01-01' ] ] as $dates ) {
+			$ids[] = $this->createPerson( [], [ 'work_history' => [ $this->position( $this->team_id, 'Teamspeler', $dates ) ] ] );
+		}
+		\Rondo\Teams\RosterIndex::fill( $ids );
+		$this->assertSame( [ $ids[0], $ids[2] ], \Rondo\Teams\RosterIndex::current_candidates( $ids, [ $this->team_id ] ) );
+		wp_set_current_user( $this->user_id );
+		$this->assertSame( [ $ids[0] ], array_column( $this->request()->get_data()[0]['players'], 'id' ) );
+	}
+
 	public function test_only_current_own_players_and_parent_contacts_are_returned(): void {
 		wp_set_current_user( 1 );
 		$parent     = $this->createPerson(

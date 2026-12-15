@@ -512,6 +512,10 @@ class People extends Base {
 				'callback'            => [ $this, 'get_filtered_people' ],
 				'permission_callback' => [ $this, 'check_user_approved' ],
 				'args'                => [
+					'list_columns'              => [
+						'type'      => 'string',
+						'maxLength' => 4096,
+					],
 					'exclude_companies'         => [
 						'type'    => 'boolean',
 						'default' => false,
@@ -2195,6 +2199,26 @@ class People extends Base {
 		return array_values( array_unique( array_map( 'intval', array_merge( $person_ids, $post_links ) ) ) );
 	}
 
+	/** Resolve compound columns and preserve the canonical REST field allowlist. */
+	private static function directory_fields( array $columns ): array {
+		$dependencies = [
+			'first_name'      => [ 'wacht_op_overschrijving' ],
+			'team'            => [ 'work_history' ],
+			'characteristics' => [ 'spelactiviteit', 'knvb_id', 'huidig_vrijwilliger', 'person_type' ],
+			'type_lid'        => [ 'person_type', 'is_sponsor', 'isparent', 'knvb_id' ],
+			'email'           => [ 'email_1', 'email_2' ],
+			'phone'           => [ 'mobile_1', 'mobile_2', 'telephone_1', 'telephone_2' ],
+		];
+		$names        = $columns;
+		foreach ( $columns as $column ) {
+			if ( in_array( $column, [ 'address', 'postal_code', 'city', 'country' ], true ) ) {
+				$names[] = 'addresses';
+			}
+			$names = array_merge( $names, $dependencies[ $column ] ?? [] );
+		}
+		return array_keys( array_intersect_key( Registry::fields_for( 'person' ), array_flip( $names ) ) );
+	}
+
 	/**
 	 * Get filtered and paginated people
 	 *
@@ -2927,7 +2951,30 @@ class People extends Base {
 
 		// Prepare and execute main query
 		$prepared_sql = $wpdb->prepare( $paginated_sql, $prepare_values );
-		$results      = $wpdb->get_results( $prepared_sql );
+		$columns      = wp_parse_list( $request->get_param( 'list_columns' ) ?? [] );
+		$list_fields  = $columns ? self::directory_fields( $columns ) : [];
+		// Only the common directory columns qualify. Custom fields, contact details,
+		// shift data and plugin-filtered values always use the live serializer.
+		$basic      = [ 'first_name', 'last_name', 'team', 'leeftijdsgroep', 'huidig_vrijwilliger', 'birthdate', 'company_name', 'characteristics', 'modified' ];
+		$cache_page = $columns && ! array_diff( $columns, $basic ) && ! $with_shifts && ! has_filter( 'get_post_metadata' );
+		if ( $cache_page ) {
+			// Re-evaluate both row access (the prepared SQL) and the exact field
+			// visibility before every lookup, including after a role change.
+			$definitions = array_intersect_key( Registry::fields_for( 'person' ), array_flip( $list_fields ) );
+			$visible     = array_fill_keys( array_filter( array_column( $definitions, 'storage_name' ) ), true );
+			if ( \Rondo\Core\AccessControl::is_scoped_member() ) {
+				$visible = \Rondo\Core\AccessControl::filter_member_visible_fields( $visible );
+			}
+			$visible  = \Rondo\Core\AccessControl::filter_sensitive_fields( $visible );
+			$page_key = $current_user_id . '_' . md5( $prepared_sql . wp_json_encode( [ $columns, $visible ] ) );
+			$salt     = [ wp_cache_get_last_changed( 'posts' ), wp_cache_get_last_changed( 'terms' ), current_time( 'Ymd' ) ];
+			$cached   = wp_cache_get_salted( $page_key, 'rondo_directory_v1', $salt );
+			if ( is_array( $cached ) ) {
+				return rest_ensure_response( $cached );
+			}
+		}
+		$results  = $wpdb->get_results( $prepared_sql );
+		$query_ok = ! $wpdb->last_error;
 
 		if ( $shift_status !== '' ) {
 			// Preserve the existing query's access rules and ordering, including
@@ -2960,14 +3007,18 @@ class People extends Base {
 			} else {
 				$prepared_count_sql = $count_sql;
 			}
-			$total = (int) $wpdb->get_var( $prepared_count_sql );
+			$total    = (int) $wpdb->get_var( $prepared_count_sql );
+			$query_ok = $query_ok && ! $wpdb->last_error;
 		}
 
 		// The custom SQL bypasses WP_Query's post and meta cache priming.
 		// Only load the final page, after access checks and shift filtering.
 		if ( $results ) {
-			_prime_post_caches( array_map( 'intval', wp_list_pluck( $results, 'ID' ) ), false );
+			$page_ids = array_map( 'intval', wp_list_pluck( $results, 'ID' ) );
+			_prime_post_caches( $page_ids, false );
+			\Rondo\People\RosterPerson::prime_thumbnails( $page_ids );
 		}
+		$with_characteristics = ! $columns || in_array( 'characteristics', $columns, true );
 
 		$people = [];
 		foreach ( $results as $row ) {
@@ -2985,8 +3036,26 @@ class People extends Base {
 				'thumbnail'     => $this->sanitize_url( get_the_post_thumbnail_url( $row->ID, 'thumbnail' ) ),
 			];
 
-			$person['fields']          = \Rondo\Fields\RestFields::for_post( 'person', (int) $row->ID );
-			$person['characteristics'] = $this->get_person_characteristics( (int) $row->ID, $person['fields'] );
+			$person['fields'] = $columns
+				? \Rondo\Fields\RestFields::for_post_fields( 'person', (int) $row->ID, $list_fields )
+				: \Rondo\Fields\RestFields::for_post( 'person', (int) $row->ID );
+			// The table displays only the first current team when no primary team is set.
+			if ( in_array( 'team', $columns, true ) && ! in_array( 'work_history', $columns, true ) ) {
+				if ( ! $person['team_id'] ) {
+					foreach ( $person['fields']['work_history'] ?? [] as $job ) {
+						if ( ! empty( $job['is_current'] ) && ! empty( $job['team_id'] ) ) {
+							$person['team_id'] = (int) $job['team_id'];
+							break;
+						}
+					}
+				}
+				unset( $person['fields']['work_history'] );
+			}
+			if ( $with_characteristics ) {
+				$person['characteristics'] = $this->get_person_characteristics( (int) $row->ID, $person['fields'] );
+			} elseif ( in_array( 'type_lid', $columns, true ) ) {
+				$person['characteristics'] = [ 'sponsor' => SponsorStatus::is_sponsor( (int) $row->ID ) ];
+			}
 
 			if ( $with_shifts ) {
 				$person['shift_progress'] = $shift_progress[ (int) $row->ID ] ?? null;
@@ -2995,15 +3064,17 @@ class People extends Base {
 			$people[] = $person;
 		}
 
-		return rest_ensure_response(
-			[
-				'people'      => $people,
-				'total'       => $total,
-				'page'        => $page,
-				'total_pages' => (int) ceil( $total / $per_page ),
-				...( $with_shifts ? [ 'shift_season' => \Rondo\Fees\SeasonKey::current() ] : [] ),
-			]
-		);
+		$data = [
+			'people'      => $people,
+			'total'       => $total,
+			'page'        => $page,
+			'total_pages' => (int) ceil( $total / $per_page ),
+			...( $with_shifts ? [ 'shift_season' => \Rondo\Fees\SeasonKey::current() ] : [] ),
+		];
+		if ( $cache_page && $query_ok ) {
+			wp_cache_set_salted( $page_key, $data, 'rondo_directory_v1', $salt, MINUTE_IN_SECONDS );
+		}
+		return rest_ensure_response( $data );
 	}
 
 	/**

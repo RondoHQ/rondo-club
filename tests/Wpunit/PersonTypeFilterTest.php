@@ -43,6 +43,48 @@ class PersonTypeFilterTest extends RondoTestCase {
 		return array_column( $data['people'], 'id' );
 	}
 
+	public function test_list_columns_keep_team_fallback_and_refresh_after_edits(): void {
+		$team    = $this->createOrganization();
+		$id      = $this->createPerson(
+			[],
+			[
+				'first_name'   => 'Anna',
+				'email_1'      => 'private@example.org',
+				'work_history' => [
+					[
+						'team'       => $team,
+						'job_title'  => 'Keeper',
+						'is_current' => true,
+					],
+				],
+			]
+		);
+		$request = new \WP_REST_Request( 'GET' );
+		$request->set_query_params(
+			[
+				'page'         => 1,
+				'per_page'     => 100,
+				'ownership'    => 'all',
+				'orderby'      => 'first_name',
+				'order'        => 'asc',
+				'list_columns' => 'first_name,team',
+			]
+		);
+		$read = fn() => $this->controller->get_filtered_people( $request )->get_data()['people'][0];
+		$row  = $read();
+		$this->assertSame( $team, $row['team_id'] );
+		$this->assertArrayNotHasKey( 'work_history', $row['fields'] );
+		$this->assertArrayNotHasKey( 'email_1', $row['fields'] );
+		$this->assertArrayNotHasKey( 'characteristics', $row );
+		$this->assertSame( $row, $read() );
+		update_post_meta( $id, 'first_name', 'Anne' );
+		$this->assertSame( 'Anne', $read()['first_name'] );
+		$request->set_param( 'list_columns', 'email' );
+		$this->assertSame( 'private@example.org', $read()['fields']['email_1'] );
+		$request->set_param( 'list_columns', '' );
+		$this->assertArrayHasKey( 'work_history', $read()['fields'] );
+	}
+
 	public function test_contact_filter_only_returns_explicit_contacts(): void {
 		$member_id  = $this->createPerson( [ 'post_title' => 'Bestaand lid' ], [ 'first_name' => 'Bestaand' ] );
 		$contact_id = $this->createPerson(

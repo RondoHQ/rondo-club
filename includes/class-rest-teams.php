@@ -173,6 +173,7 @@ class Teams extends Base {
 		$current = [];
 		$former  = [];
 
+		\Rondo\People\RosterPerson::prime_thumbnails( wp_list_pluck( $people, 'ID' ) );
 		// Check the already primed flag instead of joining all former-member rows.
 		foreach ( $people as $person ) {
 			if ( Fields::get_for_post( $person->ID, 'former_member' ) ) {
@@ -180,6 +181,7 @@ class Teams extends Base {
 			}
 			$work_history = \Rondo\Fields\Fields::get_for_post( $person->ID, 'work_history' ) ?: [];
 			$former_match = null;
+			$summary      = null;
 
 			if ( empty( $work_history ) ) {
 				continue;
@@ -191,7 +193,8 @@ class Teams extends Base {
 				$job_team_id = isset( $job['team'] ) ? (int) $job['team'] : 0;
 
 				if ( $job_team_id === $team_id ) {
-					$person_data               = $this->format_person_summary( $person );
+					$summary                 ??= $this->format_person_summary( $person );
+					$person_data               = $summary;
 					$person_data['job_title']  = $job['job_title'] ?? '';
 					$person_data['start_date'] = $job['start_date'] ?? '';
 					$person_data['end_date']   = $job['end_date'] ?? '';

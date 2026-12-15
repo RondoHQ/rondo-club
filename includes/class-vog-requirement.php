@@ -20,10 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 class VOGRequirement {
 
 	/** Cached list of people for the filtered VOG overviews. */
-	private const CACHE_KEY = 'rondo_vog_required_people_v2';
-
-	/** Request-local copy of the cached person IDs. */
-	private static ?array $required_person_ids = null;
+	private const CACHE_GROUP = 'rondo_vog_required';
 
 	/**
 	 * Return all current volunteers who need a VOG for at least one active role.
@@ -31,14 +28,12 @@ class VOGRequirement {
 	 * @return int[] Person post IDs.
 	 */
 	public static function get_required_person_ids(): array {
-		if ( self::$required_person_ids !== null ) {
-			return self::$required_person_ids;
-		}
-
-		$cached = get_transient( self::CACHE_KEY );
+		$key      = 'ids_' . get_current_user_id();
+		$salt     = [ wp_cache_get_last_changed( self::CACHE_GROUP ), current_time( 'Ymd' ) ];
+		$filtered = has_filter( 'get_post_metadata' );
+		$cached   = $filtered ? false : wp_cache_get_salted( $key, self::CACHE_GROUP, $salt );
 		if ( is_array( $cached ) ) {
-			self::$required_person_ids = array_values( array_map( 'intval', $cached ) );
-			return self::$required_person_ids;
+			return $cached;
 		}
 
 		$person_ids = get_posts(
@@ -53,32 +48,46 @@ class VOGRequirement {
 		);
 
 		$required = [];
+		$rules    = self::rules();
+		if ( $person_ids ) {
+			_prime_post_caches( $person_ids, false );
+		}
 		foreach ( $person_ids as $person_id ) {
-			if ( self::is_required( (int) $person_id ) ) {
+			if ( self::matches_rules( (int) $person_id, $rules ) ) {
 				$required[] = (int) $person_id;
 			}
 		}
 
-		self::$required_person_ids = $required;
-		set_transient( self::CACHE_KEY, $required, HOUR_IN_SECONDS );
+		if ( ! $filtered ) {
+			wp_cache_set_salted( $key, $required, self::CACHE_GROUP, $salt, HOUR_IN_SECONDS );
+		}
 
-		return self::$required_person_ids;
+		return $required;
 	}
 
 	/**
 	 * Check whether one person needs a VOG for an active volunteer role.
 	 */
 	public static function is_required( int $person_id ): bool {
-		$work_history = Fields::get_for_post( $person_id, 'work_history' );
-		if ( ! is_array( $work_history ) || empty( $work_history ) ) {
-			return false;
-		}
+		return self::matches_rules( $person_id, self::rules() );
+	}
 
+	private static function rules(): array {
 		$exempt_roles      = array_map( 'strval', VOGEmail::get_exempt_roles() );
 		$exempt_commissies = array_map( 'intval', ( new VOGEmail() )->get_exempt_commissies() );
 		$excluded_roles    = array_map( 'strval', VolunteerStatus::get_excluded_roles() );
 		$player_roles      = array_map( 'strval', VolunteerStatus::get_player_roles() );
 
+		return [ $exempt_roles, $exempt_commissies, $excluded_roles, $player_roles ];
+	}
+
+	private static function matches_rules( int $person_id, array $rules ): bool {
+		$work_history = Fields::get_for_post( $person_id, 'work_history' );
+		if ( ! is_array( $work_history ) || empty( $work_history ) ) {
+			return false;
+		}
+
+		[ $exempt_roles, $exempt_commissies, $excluded_roles, $player_roles ] = $rules;
 		foreach ( $work_history as $position ) {
 			if ( ! is_array( $position ) || ! VolunteerStatus::is_position_current( $position ) ) {
 				continue;
@@ -112,8 +121,7 @@ class VOGRequirement {
 	 * Remove cached requirement results after person or VOG-setting changes.
 	 */
 	public static function invalidate_cache(): void {
-		self::$required_person_ids = null;
-		delete_transient( self::CACHE_KEY );
+		wp_cache_set_last_changed( self::CACHE_GROUP );
 	}
 
 	/**

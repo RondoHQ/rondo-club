@@ -72,6 +72,33 @@ final class RosterIndex {
 		}
 	}
 
+	/** Exclude expired positions before loading profiles. This never grants roster access. */
+	public static function current_candidates( array $ids, array $teams ): array {
+		$meta = NativeFieldStorage::post_meta_snapshot( $ids, [ self::KEY, 'former_member' ] );
+		if ( $meta === null ) {
+			return $ids;
+		}
+		$today   = current_time( 'Ymd' );
+		$matches = [];
+		foreach ( $ids as $id ) {
+			if ( ! empty( $meta[ $id ]['former_member'][0] ) ) {
+				continue;
+			}
+			$rows = maybe_unserialize( $meta[ $id ][ self::KEY ][0] ?? null );
+			if ( ! is_array( $rows ) ) {
+				$matches[] = $id;
+				continue;
+			}
+			foreach ( $rows as [ $team, , $end ] ) {
+				if ( in_array( $team, $teams, true ) && ( $end === '' || $end >= $today ) ) {
+					$matches[] = $id;
+					break;
+				}
+			}
+		}
+		return $matches;
+	}
+
 	/** Only read the caller's already scoped active people. */
 	public static function for_people( array $ids ): \Generator {
 		$meta    = NativeFieldStorage::post_meta_snapshot( $ids, [ self::KEY ] );

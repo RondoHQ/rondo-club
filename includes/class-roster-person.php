@@ -30,6 +30,14 @@ final class RosterPerson {
 		return $person_id > 0 && get_post_type( $person_id ) === 'person' && get_post_status( $person_id ) === 'publish';
 	}
 
+	/** Bulk-prime the attachments used by roster summaries. */
+	public static function prime_thumbnails( array $ids ): void {
+		$photos = array_unique( array_filter( array_map( 'get_post_thumbnail_id', $ids ) ) );
+		if ( $photos ) {
+			_prime_post_caches( $photos, false );
+		}
+	}
+
 	/** Minimal roster identity only; never read contact fields for player-only access. */
 	public static function identity( int $person_id ): array {
 		$parts = [];

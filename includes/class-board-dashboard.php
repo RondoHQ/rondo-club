@@ -4,8 +4,8 @@
 namespace Rondo\Dashboard;
 
 use Rondo\Core\AccessControl;
+use Rondo\People\PersonAggregates;
 use Rondo\Fees\SeasonKey;
-use Rondo\Fields\Fields;
 use Rondo\Fields\Formatter;
 use Rondo\Fields\NativeFieldStorage;
 use Rondo\Volunteer\VolunteerStatistics;
@@ -49,6 +49,12 @@ final class BoardDashboard {
 		if ( AccessControl::visible_person_ids_or_null() !== null ) {
 			$ids = array_values( array_filter( $ids, [ AccessControl::class, 'can_view_person' ] ) );
 		}
+		return PersonAggregates::remember( 'membership', $ids, [ $season, $today ], static fn() => self::membership_counts( $ids, $data ) );
+	}
+
+	private static function membership_counts( array $ids, array $data ): array {
+		$start  = $data['from'];
+		$today  = $data['to'];
 		$people = NativeFieldStorage::read_post_columns( 'person', $ids, [ 'type_lid', 'spelactiviteit', 'lid_sinds', 'lid_tot', 'former_member' ] );
 		foreach ( $people as $person ) {
 			$type     = strtolower( trim( (string) $person['type_lid'] ) );
@@ -100,14 +106,23 @@ final class BoardDashboard {
 		$cutoff = gmdate( 'Y-m-d', strtotime( '-3 years' ) );
 		$soon   = gmdate( 'Y-m-d', strtotime( '+30 days -3 years' ) );
 		$ids    = VOGRequirement::get_required_person_ids();
-		update_meta_cache( 'post', $ids );
-		foreach ( $ids as $id ) {
-			if ( ! AccessControl::can_view_person( $id ) || Fields::get_for_post( $id, 'former_member' ) ) {
+		if ( AccessControl::visible_person_ids_or_null() !== null ) {
+			$ids = array_values( array_filter( $ids, [ AccessControl::class, 'can_view_person' ] ) );
+		}
+		return PersonAggregates::remember( 'vog', $ids, [ $cutoff, $soon ], static fn() => self::count_vog_statuses( $ids, $counts, $cutoff, $soon ) );
+	}
+
+	private static function count_vog_statuses( array $ids, array $counts, string $cutoff, string $soon ): array {
+		$columns   = NativeFieldStorage::read_post_columns( 'person', $ids, [ 'former_member', 'datum_vog' ] );
+		$submitted = NativeFieldStorage::post_meta_snapshot( $ids, [ 'vog_justis_submitted_date' ] );
+		foreach ( $columns as $id => $person ) {
+			if ( $person['former_member'] ) {
 				continue;
 			}
-			$date = Formatter::for_wire( 'person', [ 'datum_vog' => Fields::get_for_post( $id, 'datum_vog' ) ] )['datum_vog'];
+			$date = Formatter::for_wire( 'person', [ 'datum_vog' => $person['datum_vog'] ] )['datum_vog'];
 			if ( ! $date || $date <= $cutoff ) {
-				$key = get_post_meta( $id, 'vog_justis_submitted_date', true ) ? 'submitted_to_justis' : 'not_submitted_to_justis';
+				$sent = $submitted === null ? get_post_meta( $id, 'vog_justis_submitted_date', true ) : maybe_unserialize( $submitted[ $id ]['vog_justis_submitted_date'][0] ?? '' );
+				$key  = $sent ? 'submitted_to_justis' : 'not_submitted_to_justis';
 				++$counts[ $key ];
 			} elseif ( $date <= $soon ) {
 				++$counts['expiring_soon'];

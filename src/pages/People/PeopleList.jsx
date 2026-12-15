@@ -797,7 +797,39 @@ export default function PeopleList() {
     Boolean(shiftStatus) || preferences?.visible_columns?.some(id => SHIFT_COLUMNS.includes(id))
   );
 
+  // Get visible columns in the user's chosen order.
+  // When a season-based membership filter is active, force the relevant date columns
+  // to appear first so the matching reason is visible without fiddling with Column
+  // Settings. User's stored preferences are unchanged.
+  //   lid_tot_season   → lid-sinds, lid-tot
+  //   lid_sinds_season → lid-sinds, type-lid
+  const visibleColumns = useMemo(() => {
+    let forced = [];
+    if (shiftStatus) forced = ['first_name', 'last_name', ...SHIFT_COLUMNS];
+    else if (lidTotSeason === '1') forced = ['lid_sinds', 'lid_tot'];
+    else if (lidSindsSeason === '1') forced = ['lid_sinds', 'type_lid'];
+
+    if (!preferences?.visible_columns || !preferences?.column_order) {
+      // Fallback to default columns if preferences not loaded
+      const fallback = ['first_name', 'last_name', 'company_name', 'team'];
+      return forced.length > 0 ? [...forced, ...fallback] : fallback;
+    }
+
+    // Filter column_order to only visible columns.
+    const visibleSet = new Set(preferences.visible_columns);
+    const cols = preferences.column_order.filter(colId =>
+      visibleSet.has(colId) && (canViewShiftProgress || !SHIFT_COLUMNS.includes(colId))
+    );
+
+    if (forced.length > 0) {
+      return [...forced, ...cols.filter(colId => !forced.includes(colId))];
+    }
+
+    return cols;
+  }, [preferences?.visible_columns, preferences?.column_order, lidTotSeason, lidSindsSeason, shiftStatus, canViewShiftProgress]);
+
   const { data, isLoading, isFetching, error } = useFilteredPeople({
+    listColumns: visibleColumns.join(','),
     excludeCompanies: true,
     page,
     perPage: 100,
@@ -833,7 +865,7 @@ export default function PeopleList() {
     wachtOverschrijving: wachtOverschrijving || null,
     shiftStatus: shiftStatus || null,
     includeShiftProgress,
-  });
+  }, { enabled: !prefsLoading });
 
   // Extract data from response
   const people = useMemo(() => data?.people || [], [data]);
@@ -896,37 +928,6 @@ export default function PeopleList() {
     }
     return map;
   }, [preferences?.available_columns]);
-
-  // Get visible columns in the user's chosen order.
-  // When a season-based membership filter is active, force the relevant date columns
-  // to appear first so the matching reason is visible without fiddling with Column
-  // Settings. User's stored preferences are unchanged.
-  //   lid_tot_season   → lid-sinds, lid-tot
-  //   lid_sinds_season → lid-sinds, type-lid
-  const visibleColumns = useMemo(() => {
-    let forced = [];
-    if (shiftStatus) forced = ['first_name', 'last_name', ...SHIFT_COLUMNS];
-    else if (lidTotSeason === '1') forced = ['lid_sinds', 'lid_tot'];
-    else if (lidSindsSeason === '1') forced = ['lid_sinds', 'type_lid'];
-
-    if (!preferences?.visible_columns || !preferences?.column_order) {
-      // Fallback to default columns if preferences not loaded
-      const fallback = ['first_name', 'last_name', 'company_name', 'team'];
-      return forced.length > 0 ? [...forced, ...fallback] : fallback;
-    }
-
-    // Filter column_order to only visible columns.
-    const visibleSet = new Set(preferences.visible_columns);
-    const cols = preferences.column_order.filter(colId =>
-      visibleSet.has(colId) && (canViewShiftProgress || !SHIFT_COLUMNS.includes(colId))
-    );
-
-    if (forced.length > 0) {
-      return [...forced, ...cols.filter(colId => !forced.includes(colId))];
-    }
-
-    return cols;
-  }, [preferences?.visible_columns, preferences?.column_order, lidTotSeason, lidSindsSeason, shiftStatus, canViewShiftProgress]);
 
   // Get column widths from preferences
   const columnWidths = preferences?.column_widths || {};
@@ -1266,13 +1267,13 @@ export default function PeopleList() {
 
   // Collect all team IDs
   const teamIds = useMemo(() => {
-    if (!people) return [];
+    if (!people || !visibleColumns.includes('team')) return [];
     const ids = people
       .map(person => getCurrentTeamId(person))
       .filter(Boolean);
     // Remove duplicates
     return [...new Set(ids)];
-  }, [people]);
+  }, [people, visibleColumns]);
 
   // Batch fetch all teams at once instead of individual queries
   const { data: teamsData } = useQuery({

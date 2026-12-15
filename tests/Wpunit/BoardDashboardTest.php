@@ -30,6 +30,27 @@ class BoardDashboardTest extends RondoTestCase {
 		return $response->get_data();
 	}
 
+	public function test_membership_and_milestones_follow_metadata_edits_without_changing_visible_ids(): void {
+		\Rondo\People\PersonAggregates::register_hooks();
+		$id     = $this->createPerson(
+			[],
+			[
+				'type_lid'       => 'Bondslid',
+				'spelactiviteit' => 'Veldvoetbal',
+				'lid_sinds'      => current_datetime()->modify( '-25 years' )->format( 'Y-m-d' ),
+			]
+		);
+		$before = $this->workspace();
+		$this->assertSame( 1, $before['membership']['active'] );
+		$this->assertCount( 1, $before['anniversaries'] );
+		$this->assertSame( $before['membership'], $this->workspace()['membership'] );
+		update_post_meta( $id, 'spelactiviteit', '-' );
+		update_post_meta( $id, 'lid-sinds', current_time( 'Ymd' ) );
+		$after = $this->workspace();
+		$this->assertSame( 0, $after['membership']['active'] );
+		$this->assertSame( [], $after['anniversaries'] );
+	}
+
 	public function test_board_has_six_blocks_and_membership_anniversaries_only_in_ninety_day_window(): void {
 		$today = current_datetime();
 		$ids   = [];

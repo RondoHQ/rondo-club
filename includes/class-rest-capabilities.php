@@ -330,6 +330,11 @@ class Capabilities extends Base {
 			]
 		);
 
+		$titles = \Rondo\People\PersonAggregates::remember( 'job_titles', $people, [], static fn() => self::job_titles( $people ) );
+		return rest_ensure_response( $titles );
+	}
+
+	private static function job_titles( array $people ): array {
 		$all_werkfuncties = [];
 		foreach ( \Rondo\Core\WorkHistory::positions_by_person( $people, [ 'job_title' ] ) as $work_history ) {
 			foreach ( $work_history as $position ) {
@@ -345,7 +350,7 @@ class Capabilities extends Base {
 		$unique = array_keys( $all_werkfuncties );
 		sort( $unique );
 
-		return rest_ensure_response( $unique );
+		return $unique;
 	}
 
 	/**

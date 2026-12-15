@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.185.0] - 2026-12-15
+
+### Added
+
+- The people directory can request a compact response with list_columns. Requests without it and CSV exports keep the full field set.
+
+### Changed
+
+- The directory reuses common pages for up to one minute within the same user, query and field permissions. Post and term edits invalidate the cached pages.
+- Dashboard membership, VOG and anniversary summaries and available job titles reuse scoped results. Volunteer anniversaries load just the stored dates before looking up missing history.
+- Mijn team skips expired assignments before loading profiles. Roster photos are loaded in batches.
+
 ## [35.184.3] - 2026-12-15
 
 ### Changed

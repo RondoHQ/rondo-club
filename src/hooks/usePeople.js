@@ -173,6 +173,7 @@ export function buildFilteredPeopleParams(filters = {}) {
     type_lid: filters.typeLid || null,
     person_type: filters.personType || null,
     exclude_companies: filters.excludeCompanies || null,
+    ...(filters.listColumns && { list_columns: filters.listColumns }),
     is_sponsor: filters.isSponsor || null,
     knvb_bekend: filters.knvbBekend || null,
     is_parent: filters.isParent || null,

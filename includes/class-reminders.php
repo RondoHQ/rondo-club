@@ -295,6 +295,52 @@ class Reminders {
 		$end_date_str = $end_date->format( 'Y-m-d' );
 		$current_year = (int) $today->format( 'Y' );
 
+		// Cache the date selection only. Contact visibility and photos stay live.
+		$key                   = 'window_' . get_current_user_id() . '_' . (int) $days_ahead;
+		$salt                  = [ wp_cache_get_last_changed( 'posts' ), $today_str, $end_date_str ];
+		$people_with_birthdays = wp_cache_get_salted( $key, 'rondo_birthdays', $salt );
+		if ( ! is_array( $people_with_birthdays ) ) {
+			$people_with_birthdays = $this->birthday_rows( $today_str, $end_date_str, $current_year );
+			if ( ! $wpdb->last_error ) {
+				wp_cache_set_salted( $key, $people_with_birthdays, 'rondo_birthdays', $salt, 5 * MINUTE_IN_SECONDS );
+			}
+		}
+
+		// Batch-load thumbnails for matched people
+		$person_ids = wp_list_pluck( $people_with_birthdays, 'ID' );
+		if ( ! empty( $person_ids ) ) {
+			_prime_post_caches( $person_ids, false );
+			\Rondo\People\RosterPerson::prime_thumbnails( $person_ids );
+		}
+
+		$upcoming = [];
+		foreach ( $people_with_birthdays as $person ) {
+			$next_occ = new \DateTime( $person->next_occurrence, wp_timezone() );
+			$name     = html_entity_decode( $person->post_title, ENT_QUOTES, 'UTF-8' );
+
+			$upcoming[] = [
+				'id'              => $person->ID,
+				'title'           => $name,
+				'date_value'      => $this->canonical_date_value( $person->birthdate ),
+				'next_occurrence' => $person->next_occurrence,
+				'days_until'      => (int) $today->diff( $next_occ )->days,
+				'is_recurring'    => true,
+				'year_unknown'    => false,
+				'related_people'  => [
+					[
+						'id'        => $person->ID,
+						'name'      => $name,
+						'thumbnail' => get_the_post_thumbnail_url( $person->ID, 'thumbnail' ),
+					],
+				],
+			];
+		}
+
+		return $upcoming;
+	}
+
+	private function birthday_rows( string $today_str, string $end_date_str, int $current_year ): array {
+		global $wpdb;
 		// Use SQL date math to filter birthdays within the window, avoiding full table scan.
 		// Calculates next birthday occurrence (this year or next) and filters in the DB.
 		//
@@ -307,7 +353,7 @@ class Reminders {
 		// overflows 29 February into 1 March. The fallback is deliberately scoped to '0229' only,
 		// so a genuinely malformed MMDD stays NULL and drops out instead of becoming a 1 March
 		// birthday.
-		$people_with_birthdays = $wpdb->get_results(
+		return $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT ID, post_title, birthdate,
 					CASE WHEN this_year >= %s THEN this_year ELSE next_year END AS next_occurrence
@@ -352,37 +398,6 @@ class Reminders {
 				$end_date_str
 			)
 		);
-
-		// Batch-load thumbnails for matched people
-		$person_ids = wp_list_pluck( $people_with_birthdays, 'ID' );
-		if ( ! empty( $person_ids ) ) {
-			update_meta_cache( 'post', $person_ids );
-		}
-
-		$upcoming = [];
-		foreach ( $people_with_birthdays as $person ) {
-			$next_occ = new \DateTime( $person->next_occurrence, wp_timezone() );
-			$name     = html_entity_decode( $person->post_title, ENT_QUOTES, 'UTF-8' );
-
-			$upcoming[] = [
-				'id'              => $person->ID,
-				'title'           => $name,
-				'date_value'      => $this->canonical_date_value( $person->birthdate ),
-				'next_occurrence' => $person->next_occurrence,
-				'days_until'      => (int) $today->diff( $next_occ )->days,
-				'is_recurring'    => true,
-				'year_unknown'    => false,
-				'related_people'  => [
-					[
-						'id'        => $person->ID,
-						'name'      => $name,
-						'thumbnail' => get_the_post_thumbnail_url( $person->ID, 'thumbnail' ),
-					],
-				],
-			];
-		}
-
-		return $upcoming;
 	}
 
 	/**
