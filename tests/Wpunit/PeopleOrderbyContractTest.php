@@ -35,6 +35,36 @@ class PeopleOrderbyContractTest extends RondoTestCase {
 		return array_map( 'intval', array_column( $data['people'], 'id' ) );
 	}
 
+	public function test_filtered_totals_retain_name_and_company_joins_before_pagination(): void {
+		foreach ( [ 'Eva', 'Evi', 'Anne' ] as $name ) {
+			$this->createPerson(
+				[],
+				[
+					'first_name' => $name,
+					'infix'      => 'van',
+					'last_name'  => 'Dijk',
+				]
+				);
+		}
+		$this->createPerson( [], [ 'company_name' => 'Example' ] );
+
+		$request = new \WP_REST_Request( 'GET' );
+		$request->set_param( 'page', 1 );
+		$request->set_param( 'per_page', 1 );
+		$request->set_param( 'orderby', 'first_name' );
+		$request->set_param( 'order', 'asc' );
+		$request->set_param( 'exclude_companies', true );
+		$this->assertSame( 3, $this->controller->get_filtered_people( $request )->get_data()['total'] );
+
+		$request->set_param( 'exclude_companies', false );
+		$request->set_param( 'first_name', 'Ev' );
+		$request->set_param( 'last_name', 'van Dijk' );
+		$data = $this->controller->get_filtered_people( $request )->get_data();
+		$this->assertCount( 1, $data['people'] );
+		$this->assertSame( 2, $data['total'] );
+		$this->assertSame( 2, $data['total_pages'] );
+	}
+
 	public function test_canonical_and_legacy_static_sort_identifiers_are_accepted(): void {
 		$this->assertTrue( $this->controller->validate_orderby_param( 'field_knvb_id' ) );
 		$this->assertTrue( $this->controller->validate_orderby_param( 'custom_knvb-id' ) );

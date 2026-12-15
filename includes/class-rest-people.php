@@ -2315,12 +2315,12 @@ class People extends Base {
 		$select_fields .= ', deceased.meta_value AS date_of_death';
 
 		// Always JOIN meta for first_name, infix, and last_name (needed for display and sorting)
-		$join_clauses[] = "LEFT JOIN {$wpdb->postmeta} fn ON p.ID = fn.post_id AND fn.meta_key = 'first_name'";
-		$join_clauses[] = "LEFT JOIN {$wpdb->postmeta} ix ON p.ID = ix.post_id AND ix.meta_key = 'infix'";
-		$join_clauses[] = "LEFT JOIN {$wpdb->postmeta} ln ON p.ID = ln.post_id AND ln.meta_key = 'last_name'";
-		$join_clauses[] = "LEFT JOIN {$wpdb->postmeta} tm ON p.ID = tm.post_id AND tm.meta_key = 'team'";
-		$select_fields .= ', fn.meta_value AS first_name, ix.meta_value AS infix, ln.meta_value AS last_name';
-		$select_fields .= ', tm.meta_value AS team_id';
+		$join_clauses['fn'] = "LEFT JOIN {$wpdb->postmeta} fn ON p.ID = fn.post_id AND fn.meta_key = 'first_name'";
+		$join_clauses['ix'] = "LEFT JOIN {$wpdb->postmeta} ix ON p.ID = ix.post_id AND ix.meta_key = 'infix'";
+		$join_clauses['ln'] = "LEFT JOIN {$wpdb->postmeta} ln ON p.ID = ln.post_id AND ln.meta_key = 'last_name'";
+		$join_clauses['tm'] = "LEFT JOIN {$wpdb->postmeta} tm ON p.ID = tm.post_id AND tm.meta_key = 'team'";
+		$select_fields     .= ', fn.meta_value AS first_name, ix.meta_value AS infix, ln.meta_value AS last_name';
+		$select_fields     .= ', tm.meta_value AS team_id';
 
 		// Legacy company-only contacts remain available by ID, but do not belong
 		// in the people directory or its CSV export. Apply this before pagination
@@ -2910,21 +2910,6 @@ class People extends Base {
 		$prepared_sql = $wpdb->prepare( $paginated_sql, $prepare_values );
 		$results      = $wpdb->get_results( $prepared_sql );
 
-		// Count query (same joins/where, no order/limit)
-		// Need to rebuild prepare_values without the pagination values
-		$count_prepare_values = array_slice( $prepare_values, 0, -2 );
-		$count_sql            = "SELECT COUNT(DISTINCT p.ID)
-								 FROM {$wpdb->posts} p
-								 $join_sql
-								 WHERE $where_sql";
-
-		if ( ! empty( $count_prepare_values ) ) {
-			$prepared_count_sql = $wpdb->prepare( $count_sql, $count_prepare_values );
-		} else {
-			$prepared_count_sql = $count_sql;
-		}
-		$total = (int) $wpdb->get_var( $prepared_count_sql );
-
 		if ( $shift_status !== '' ) {
 			// Preserve the existing query's access rules and ordering, including
 			// wpdb placeholder escaping, then filter before paging/enrichment.
@@ -2936,6 +2921,27 @@ class People extends Base {
 			);
 			$total   = count( $results );
 			$results = array_slice( $results, $offset, $per_page );
+		} else {
+			// Display-only LEFT JOINs cannot change the distinct person count.
+			$count_joins = $join_clauses;
+			foreach ( [ 'fn', 'ix', 'ln', 'tm' ] as $alias ) {
+				if ( ! str_contains( $where_sql, $alias . '.' ) ) {
+					unset( $count_joins[ $alias ] );
+				}
+			}
+			$count_join_sql       = implode( ' ', $count_joins );
+			$count_prepare_values = array_slice( $prepare_values, 0, -2 );
+			$count_sql            = "SELECT COUNT(DISTINCT p.ID)
+									 FROM {$wpdb->posts} p
+									 $count_join_sql
+									 WHERE $where_sql";
+
+			if ( ! empty( $count_prepare_values ) ) {
+				$prepared_count_sql = $wpdb->prepare( $count_sql, $count_prepare_values );
+			} else {
+				$prepared_count_sql = $count_sql;
+			}
+			$total = (int) $wpdb->get_var( $prepared_count_sql );
 		}
 
 		// The custom SQL bypasses WP_Query's post and meta cache priming.

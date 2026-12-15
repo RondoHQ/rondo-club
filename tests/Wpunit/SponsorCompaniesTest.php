@@ -25,6 +25,31 @@ class SponsorCompaniesTest extends RondoTestCase {
 		wp_set_current_user( $user_id );
 	}
 
+	public function test_status_checks_skip_logos_but_relationship_details_include_them(): void {
+		$person_id  = $this->createPerson();
+		$sponsor_id = $this->createSponsor( 'Example', 'businessclub', [ [ 'person_id' => $person_id ] ] );
+		$reads      = 0;
+		$track      = static function ( $thumbnail_id, $post ) use ( $sponsor_id, &$reads ) {
+			if ( $post->ID === $sponsor_id ) {
+				++$reads;
+			}
+			return $thumbnail_id;
+		};
+
+		Relations::flush_cache();
+		add_filter( 'post_thumbnail_id', $track, 10, 2 );
+		try {
+			$this->assertTrue( Relations::is_sponsor_contact( $person_id ) );
+			$this->assertSame( 0, $reads );
+			$rows = Relations::for_person( $person_id );
+			$this->assertSame( 'Example', $rows[0]['sponsor_name'] );
+			$this->assertArrayHasKey( 'logo_url', $rows[0] );
+			$this->assertGreaterThan( 0, $reads );
+		} finally {
+			remove_filter( 'post_thumbnail_id', $track );
+		}
+	}
+
 	public function test_manager_creates_company_with_contact_and_pass_right(): void {
 		$person_id = $this->createPerson(
 			[ 'post_title' => 'Jan Jansen' ],

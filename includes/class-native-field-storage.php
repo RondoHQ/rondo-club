@@ -19,6 +19,25 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class NativeFieldStorage {
 
+	/**
+	 * Read a REST payload from one WordPress metadata snapshot. Plugins can
+	 * override individual keys, so keep keyed reads when those hooks are active.
+	 */
+	public static function read_fields( string $kind, int $object_id, array $definitions ): array {
+		$meta = null;
+		if ( $kind === 'post' && ! has_filter( 'get_post_metadata' ) && count( $definitions ) > 1 ) {
+			$meta = get_post_meta( $object_id ) ?: [];
+		}
+
+		$values = [];
+		foreach ( $definitions as $definition ) {
+			if ( $definition['storage_name'] !== null ) {
+				$values[ $definition['storage_name'] ] = self::read( $kind, $object_id, $definition, $meta );
+			}
+		}
+		return $values;
+	}
+
 	/** @return mixed */
 	public static function read_post( int $post_id, array $definition ) {
 		return self::read( 'post', $post_id, $definition );
@@ -130,16 +149,16 @@ final class NativeFieldStorage {
 	}
 
 	/** @return mixed */
-	private static function read( string $kind, int $object_id, array $definition ) {
+	private static function read( string $kind, int $object_id, array $definition, ?array $meta = null ) {
 		$name = (string) $definition['storage_name'];
 		if ( $definition['type'] !== 'repeater' ) {
-			if ( ! self::exists( $kind, $object_id, $name ) ) {
+			if ( ! self::exists( $kind, $object_id, $name, $meta ) ) {
 				return self::default_value( $definition );
 			}
-			return self::normalize_read_value( $definition, self::get( $kind, $object_id, $name ) );
+			return self::normalize_read_value( $definition, self::get( $kind, $object_id, $name, $meta ) );
 		}
 
-		$count = self::get( $kind, $object_id, $name );
+		$count = self::get( $kind, $object_id, $name, $meta );
 		// Support fixtures or transitional writes that stored complete rows.
 		if ( is_array( $count ) ) {
 			return $count;
@@ -153,8 +172,8 @@ final class NativeFieldStorage {
 					continue;
 				}
 				$child_name                    = $name . '_' . $index . '_' . $child['storage_name'];
-				$row[ $child['storage_name'] ] = self::exists( $kind, $object_id, $child_name )
-					? self::normalize_read_value( $child, self::get( $kind, $object_id, $child_name ) )
+				$row[ $child['storage_name'] ] = self::exists( $kind, $object_id, $child_name, $meta )
+					? self::normalize_read_value( $child, self::get( $kind, $object_id, $child_name, $meta ) )
 					: self::default_value( $child );
 			}
 			$rows[] = $row;
@@ -293,7 +312,11 @@ final class NativeFieldStorage {
 	}
 
 	/** @return mixed */
-	private static function get( string $kind, int $object_id, string $key ) {
+	private static function get( string $kind, int $object_id, string $key, ?array $meta = null ) {
+		if ( isset( $meta[ $key ][0] ) ) {
+			return maybe_unserialize( $meta[ $key ][0] );
+		}
+		// Missing repeater counts can have a registered WordPress default.
 		return $kind === 'term' ? get_term_meta( $object_id, $key, true ) : get_post_meta( $object_id, $key, true );
 	}
 
@@ -310,7 +333,10 @@ final class NativeFieldStorage {
 		return $kind === 'term' ? delete_term_meta( $object_id, $key ) : delete_post_meta( $object_id, $key );
 	}
 
-	private static function exists( string $kind, int $object_id, string $key ): bool {
+	private static function exists( string $kind, int $object_id, string $key, ?array $meta = null ): bool {
+		if ( $meta !== null ) {
+			return isset( $meta[ $key ] );
+		}
 		return metadata_exists( $kind, $object_id, $key );
 	}
 }

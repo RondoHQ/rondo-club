@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.182.4] - 2026-12-15
+
+### Changed
+
+- Speed up the people directory by reading metadata once per record, skipping unnecessary joins when counting people and loading sponsor logos only for relationship details.
+
 ## [35.182.3] - 2026-12-15
 
 ### Changed

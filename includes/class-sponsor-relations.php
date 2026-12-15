@@ -6,6 +6,8 @@
 namespace Rondo\Sponsors;
 
 use Rondo\Fields\Fields;
+use Rondo\Fields\NativeFieldStorage;
+use Rondo\Fields\Registry;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -18,6 +20,17 @@ final class Relations {
 
 	/** Return every sponsor relationship for one person. */
 	public static function for_person( int $person_id, bool $active_only = false ): array {
+		$rows = self::indexed_rows( $person_id, $active_only );
+		foreach ( $rows as &$row ) {
+			$row['sponsor_name'] = get_the_title( $row['sponsor_id'] );
+			$row['logo_url']     = get_the_post_thumbnail_url( $row['sponsor_id'], 'medium' ) ?: null;
+		}
+		unset( $row );
+		return $rows;
+	}
+
+	/** Status checks need no titles or media for unrelated companies. */
+	private static function indexed_rows( int $person_id, bool $active_only ): array {
 		self::build_index();
 		$rows = self::$person_index[ $person_id ] ?? [];
 		if ( ! $active_only ) {
@@ -34,7 +47,7 @@ final class Relations {
 
 	/** Whether a person has at least one active sponsor-company relationship. */
 	public static function is_sponsor_contact( int $person_id ): bool {
-		return self::for_person( $person_id, true ) !== [];
+		return self::indexed_rows( $person_id, true ) !== [];
 	}
 
 	/**
@@ -210,9 +223,15 @@ final class Relations {
 			]
 		);
 
+		if ( ! $sponsor_ids ) {
+			return;
+		}
+
+		_prime_post_caches( $sponsor_ids, false );
+		$definitions = array_intersect_key( Registry::fields_for( 'rondo_sponsor' ), array_flip( [ 'contacts', 'sponsor_role' ] ) );
 		foreach ( $sponsor_ids as $sponsor_id ) {
 			$post     = get_post( $sponsor_id );
-			$fields   = Fields::all_for_post( (int) $sponsor_id );
+			$fields   = Registry::canonicalize( 'rondo_sponsor', NativeFieldStorage::read_fields( 'post', (int) $sponsor_id, $definitions ) );
 			$contacts = is_array( $fields['contacts'] ?? null ) ? $fields['contacts'] : [];
 			foreach ( $contacts as $contact ) {
 				$person_id = absint( $contact['person_id'] ?? 0 );
@@ -221,10 +240,8 @@ final class Relations {
 				}
 				self::$person_index[ $person_id ][] = [
 					'sponsor_id'        => (int) $sponsor_id,
-					'sponsor_name'      => get_the_title( $sponsor_id ),
 					'sponsor_status'    => $post ? $post->post_status : 'draft',
 					'sponsor_role'      => (string) ( $fields['sponsor_role'] ?? '' ),
-					'logo_url'          => get_the_post_thumbnail_url( $sponsor_id, 'medium' ) ?: null,
 					'contact_role'      => (string) ( $contact['contact_role'] ?? 'Contactpersoon' ),
 					'is_primary'        => ! empty( $contact['is_primary'] ),
 					'receives_pass'     => ! empty( $contact['receives_pass'] ),

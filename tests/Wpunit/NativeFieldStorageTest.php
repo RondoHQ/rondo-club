@@ -4,10 +4,39 @@ namespace Tests\Wpunit;
 
 use Rondo\Fields\Fields;
 use Rondo\Fields\Formatter;
+use Rondo\Fields\NativeFieldStorage;
 use Rondo\Fields\Registry;
 use Tests\Support\RondoTestCase;
 
 class NativeFieldStorageTest extends RondoTestCase {
+
+	public function test_bulk_read_matches_single_fields_and_respects_metadata_filters(): void {
+		$id = $this->createPerson(
+			[],
+			[
+				'first_name' => 'Eva',
+				'addresses'  => [ [ 'city' => 'Utrecht' ] ],
+			]
+		);
+		update_post_meta( $id, 'relationships', [ [ 'related_person' => 42 ] ] );
+		$definitions = Registry::fields_for( 'person' );
+		$expected    = [];
+		foreach ( $definitions as $definition ) {
+			if ( $definition['storage_name'] !== null ) {
+				$expected[ $definition['storage_name'] ] = NativeFieldStorage::read_post( $id, $definition );
+			}
+		}
+		$this->assertSame( $expected, NativeFieldStorage::read_fields( 'post', $id, $definitions ) );
+
+		$filter = static fn( $value, $post_id, $key ) => $post_id === $id && $key === 'first_name' ? 'Override' : $value;
+		add_filter( 'get_post_metadata', $filter, 10, 3 );
+		try {
+			$expected['first_name'] = 'Override';
+			$this->assertSame( $expected, NativeFieldStorage::read_fields( 'post', $id, $definitions ) );
+		} finally {
+			remove_filter( 'get_post_metadata', $filter );
+		}
+	}
 
 	public function test_scalar_write_preserves_legacy_storage_and_reference_rows(): void {
 		$person_id = $this->createPerson();

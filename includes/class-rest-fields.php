@@ -160,15 +160,7 @@ final class RestFields {
 			$definitions = array_intersect_key( $definitions, array_flip( $field_names ) );
 		}
 
-		$legacy = [];
-		foreach ( $definitions as $definition ) {
-			if ( $definition['storage_name'] === null ) {
-				continue;
-			}
-			$legacy[ $definition['storage_name'] ] = Registry::context_kind( $context ) === 'term'
-				? NativeFieldStorage::read_term( $object_id, $definition )
-				: NativeFieldStorage::read_post( $object_id, $definition );
-		}
+		$legacy = NativeFieldStorage::read_fields( Registry::context_kind( $context ), $object_id, $definitions );
 
 		if ( $context === 'person' ) {
 			if ( AccessControl::is_scoped_member() ) {
