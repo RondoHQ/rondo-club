@@ -599,6 +599,10 @@ final class Sponsors extends Base {
 	}
 
 	public function add_sponsor_relationships_to_person( $response, $post, $request ) {
+		$requested = wp_parse_list( $request->get_param( '_fields' ) ?? [] );
+		if ( $requested && ! rest_is_field_included( 'sponsor_relationships', $requested ) && ! rest_is_field_included( 'is_sponsor_contact', $requested ) ) {
+			return $response;
+		}
 		if ( ! AccessControl::can_manage_sponsors() || ! $response instanceof \WP_REST_Response ) {
 			return $response;
 		}

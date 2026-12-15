@@ -5,6 +5,7 @@
 
 namespace Rondo\REST;
 
+use Rondo\Fields\RepeaterKeys;
 use Rondo\Notifications\EmailTemplate;
 use Rondo\Dashboard\DashboardPeople;
 
@@ -229,12 +230,13 @@ class Api extends Base {
 
 		$role_placeholders = implode( ', ', array_fill( 0, count( $player_roles ), '%s' ) );
 
-		$sql = $wpdb->prepare(
+		$job_titles = RepeaterKeys::job_title_sql();
+		$sql        = $wpdb->prepare(
 			"SELECT DISTINCT p.ID
 			 FROM {$wpdb->posts} p
 			 JOIN {$wpdb->postmeta} wh_jt
 			   ON wh_jt.post_id = p.ID
-			   AND wh_jt.meta_key REGEXP '^work_history_[0-9]+_job_title$'
+			   AND wh_jt.meta_key {$job_titles}
 			   AND wh_jt.meta_value <> ''
 			   AND wh_jt.meta_value NOT IN ($role_placeholders)
 			 LEFT JOIN {$wpdb->postmeta} wh_ed
@@ -288,12 +290,13 @@ class Api extends Base {
 		$ag_placeholders   = implode( ', ', array_fill( 0, count( $age_groups ), '%s' ) );
 		$role_placeholders = implode( ', ', array_fill( 0, count( $player_roles ), '%s' ) );
 
-		$sql = $wpdb->prepare(
+		$job_titles = RepeaterKeys::job_title_sql();
+		$sql        = $wpdb->prepare(
 			"SELECT DISTINCT wh_tm.meta_value AS team_id
 			 FROM {$wpdb->postmeta} lg
 			 JOIN {$wpdb->postmeta} wh_jt
 			   ON wh_jt.post_id = lg.post_id
-			   AND wh_jt.meta_key REGEXP '^work_history_[0-9]+_job_title$'
+			   AND wh_jt.meta_key {$job_titles}
 			   AND wh_jt.meta_value IN ($role_placeholders)
 			 JOIN {$wpdb->postmeta} wh_ic
 			   ON wh_ic.post_id = lg.post_id

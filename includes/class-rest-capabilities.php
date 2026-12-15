@@ -9,6 +9,8 @@
 
 namespace Rondo\REST;
 
+use Rondo\Fields\RepeaterKeys;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -235,9 +237,10 @@ class Capabilities extends Base {
 	public function get_available_volunteer_roles( $request ) {
 		global $wpdb;
 
-		$results = $wpdb->get_col(
+		$job_titles = RepeaterKeys::job_title_sql();
+		$results    = $wpdb->get_col(
 			"SELECT DISTINCT meta_value FROM {$wpdb->postmeta}
-			 WHERE meta_key LIKE 'work_history_%_job_title'
+			 WHERE meta_key {$job_titles}
 			 AND meta_value != ''
 			 ORDER BY meta_value ASC"
 		);

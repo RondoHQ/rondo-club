@@ -2,6 +2,7 @@
 /** Private match registrations and immutable monthly settlement snapshots. */
 namespace Rondo\Matches;
 
+use Rondo\Fields\RepeaterKeys;
 use Rondo\Core\AccessControl;
 use Rondo\Core\UserRoles;
 use Rondo\Core\VolunteerStatus;
@@ -386,11 +387,7 @@ final class CompensationService {
 		];
 		if ( $search === null ) {
 			$args['meta_query'] = [
-				[
-					'key'         => '^work_history_[0-9]+_team$',
-					'compare_key' => 'REGEXP',
-					'value'       => $team,
-				],
+				RepeaterKeys::clause( 'work_history', 'team', [ 'value' => $team ] ),
 			];
 		} else {
 			$search = trim( sanitize_text_field( $search ) );

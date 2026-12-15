@@ -8,6 +8,7 @@
 namespace Rondo\REST;
 
 use Rondo\Fields\Fields;
+use Rondo\Fields\RepeaterKeys;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -157,48 +158,25 @@ class Teams extends Base {
 			);
 		}
 
-		// Query people who have work_history data
-		// We filter at database level by checking for work_history count > 0
-		// This reduces the dataset before PHP filtering
-		// Also exclude former members from team rosters
+		// Narrow to this team's history before reading complete positions.
 		$people = get_posts(
 			[
-				'post_type'      => 'person',
-				'posts_per_page' => -1,
-				'post_status'    => 'publish',
-				'meta_query'     => [
-					'relation' => 'AND',
-					[
-						'key'     => 'work_history',
-						'value'   => 0,
-						'compare' => '>',
-						'type'    => 'NUMERIC',
-					],
-					[
-						'relation' => 'OR',
-						[
-							'key'     => 'former_member',
-							'compare' => 'NOT EXISTS',
-						],
-						[
-							'key'     => 'former_member',
-							'value'   => '1',
-							'compare' => '!=',
-						],
-					],
-				],
-				'fields'         => 'ids', // Only get IDs first for efficiency
+				'post_type'              => 'person',
+				'posts_per_page'         => -1,
+				'post_status'            => 'publish',
+				'meta_query'             => [ RepeaterKeys::teams( [ $team_id ] ) ],
+				'update_post_term_cache' => false,
 			]
 		);
-
-		// Convert IDs back to post objects for processing
-		$people = array_map( 'get_post', $people );
 
 		$current = [];
 		$former  = [];
 
-		// Loop through all people and check their work history
+		// Check the already primed flag instead of joining all former-member rows.
 		foreach ( $people as $person ) {
+			if ( Fields::get_for_post( $person->ID, 'former_member' ) ) {
+				continue;
+			}
 			$work_history = \Rondo\Fields\Fields::get_for_post( $person->ID, 'work_history' ) ?: [];
 			$former_match = null;
 

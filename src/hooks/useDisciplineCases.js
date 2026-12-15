@@ -23,7 +23,7 @@ export function useDisciplineCases({ seizoen = null, enabled = true } = {}) {
     queryFn: async () => {
       const params = {
         per_page: 100,
-        _embed: true, // Include person data
+        _fields: 'id,fields',
         orderby: 'date',
         order: 'desc',
       };
@@ -52,7 +52,7 @@ export function usePersonDisciplineCases(personId, { enabled = true } = {}) {
     queryFn: async () => {
       const params = {
         per_page: 100,
-        _embed: true,
+        _fields: 'id,fields',
         orderby: 'date',
         order: 'desc',
       };
@@ -109,6 +109,7 @@ export function useDisciplineCasesCount() {
     queryFn: async () => {
       const params = {
         per_page: 1,
+        _fields: 'id',
       };
 
       if (currentSeason?.id) {

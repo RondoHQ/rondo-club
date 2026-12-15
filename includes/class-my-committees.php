@@ -3,6 +3,7 @@
 
 namespace Rondo\Commissies;
 
+use Rondo\Fields\RepeaterKeys;
 use Rondo\Fields\Fields;
 use Rondo\People\RosterPerson;
 
@@ -84,19 +85,15 @@ final class MyCommittees {
 				'suppress_filters' => true,
 				'meta_query'       => [
 					'relation' => 'OR',
-					[
-						'key'         => '^work_history_[0-9]+_team$',
-						'compare_key' => 'REGEXP',
-						'value'       => array_keys( $by_committee ),
-						'compare'     => 'IN',
-						'type'        => 'NUMERIC',
-					],
-					[
-						'key'         => '^work_history_[0-9]+_job_title$',
-						'compare_key' => 'REGEXP',
-						'value'       => \Rondo\Tournaments\TournamentAccess::MANAGER_ROLE,
-						'compare'     => '=',
-					],
+					RepeaterKeys::teams( array_keys( $by_committee ) ),
+					RepeaterKeys::clause(
+						'work_history',
+						'job_title',
+						[
+							'value'   => \Rondo\Tournaments\TournamentAccess::MANAGER_ROLE,
+							'compare' => '=',
+						]
+						),
 				],
 			]
 		);

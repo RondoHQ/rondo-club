@@ -1348,6 +1348,22 @@ class People extends Base {
 
 		$data = $response->get_data();
 
+		// Opt-in for compact tables. The standard people controller still scopes
+		// which posts are readable and RestFields applies the field permissions.
+		$requested = wp_parse_list( $request->get_param( '_fields' ) ?? [] );
+		if ( in_array( 'person_summary', $requested, true ) ) {
+			$data['person_summary']              = \Rondo\Fields\RestFields::for_post_fields(
+				'person',
+				(int) $post->ID,
+				[ 'first_name', 'infix', 'last_name' ]
+			);
+			$data['person_summary']['thumbnail'] = get_the_post_thumbnail_url( $post->ID, 'thumbnail' ) ?: null;
+			if ( ! array_diff( $requested, [ 'id', 'title', 'title.rendered', 'person_summary' ] ) ) {
+				$response->set_data( $data );
+				return $response;
+			}
+		}
+
 		if ( isset( $data['fields']['work_history'] ) && \Rondo\People\RoleEngagements::can_view() ) {
 			$data['role_engagements'] = \Rondo\People\RoleEngagements::for_person( (int) $post->ID );
 		}

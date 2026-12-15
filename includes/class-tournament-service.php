@@ -7,6 +7,7 @@
 
 namespace Rondo\Tournaments;
 
+use Rondo\Fields\RepeaterKeys;
 use DateTimeImmutable;
 use Rondo\Core\VolunteerStatus;
 use Rondo\Fields\Fields;
@@ -412,12 +413,14 @@ final class TournamentService {
 				'posts_per_page'   => -1,
 				'fields'           => 'ids',
 				'meta_query'       => [
-					[
-						'key'         => '^work_history_[0-9]+_job_title$',
-						'compare_key' => 'REGEXP',
-						'value'       => TournamentAccess::MANAGER_ROLE,
-						'compare'     => 'LIKE',
-					],
+					RepeaterKeys::clause(
+						'work_history',
+						'job_title',
+						[
+							'value'   => TournamentAccess::MANAGER_ROLE,
+							'compare' => 'LIKE',
+						]
+						),
 				],
 				'no_found_rows'    => true,
 				'suppress_filters' => true,

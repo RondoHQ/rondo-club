@@ -3,6 +3,7 @@
 
 namespace Rondo\Dashboard;
 
+use Rondo\Fields\RepeaterKeys;
 use Rondo\Core\AccessControl;
 use Rondo\Core\UserRoles;
 use Rondo\Core\VolunteerStatus;
@@ -61,13 +62,7 @@ final class RoleDashboard {
 					'suppress_filters' => false,
 					'no_found_rows'    => true,
 					'meta_query'       => [
-						[
-							'key'         => '^work_history_[0-9]+_team$',
-							'compare_key' => 'REGEXP',
-							'value'       => $ids,
-							'compare'     => 'IN',
-							'type'        => 'NUMERIC',
-						],
+						RepeaterKeys::teams( $ids ),
 					],
 				]
 				);

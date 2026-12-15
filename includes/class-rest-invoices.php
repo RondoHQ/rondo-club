@@ -19,6 +19,9 @@ use Rondo\Finance\RabobankPayment;
 use Rondo\Finance\MolliePayment;
 use Rondo\Finance\FinanceServices;
 use Rondo\Config\FinanceConfig;
+use Rondo\Fields\NativeFieldStorage;
+use Rondo\Fields\Registry;
+use Rondo\Fields\RepeaterKeys;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -580,26 +583,7 @@ class Invoices extends Base {
 			],
 		];
 
-		$query    = new \WP_Query( $args );
-		$case_ids = [];
-
-		// Extract discipline case IDs from line items
-		foreach ( $query->posts as $invoice ) {
-			$line_items = \Rondo\Fields\Fields::get_for_post( $invoice->ID, 'line_items' );
-
-			if ( $line_items && is_array( $line_items ) ) {
-				foreach ( $line_items as $item ) {
-					if ( ! empty( $item['discipline_case'] ) ) {
-						$case_ids[] = (int) $item['discipline_case'];
-					}
-				}
-			}
-		}
-
-		// Return unique case IDs
-		$case_ids = array_values( array_unique( $case_ids ) );
-
-		return rest_ensure_response( [ 'case_ids' => $case_ids ] );
+		return $this->invoiced_case_ids( $args );
 	}
 
 	/**
@@ -615,18 +599,31 @@ class Invoices extends Base {
 			'posts_per_page' => -1,
 		];
 
-		$query    = new \WP_Query( $args );
-		$case_ids = [];
+		return $this->invoiced_case_ids( $args );
+	}
 
-		// Extract discipline case IDs from line items across all invoices
-		foreach ( $query->posts as $invoice ) {
-			$line_items = \Rondo\Fields\Fields::get_for_post( $invoice->ID, 'line_items' );
-
-			if ( $line_items && is_array( $line_items ) ) {
-				foreach ( $line_items as $item ) {
-					if ( ! empty( $item['discipline_case'] ) ) {
-						$case_ids[] = (int) $item['discipline_case'];
-					}
+	/** Read only the line counts and case references for the selected invoices. */
+	private function invoiced_case_ids( array $args ): \WP_REST_Response {
+		$query = new \WP_Query(
+			$args + [
+				'fields'        => 'ids',
+				'no_found_rows' => true,
+			]
+			);
+		$ids   = $query->posts;
+		$keys  = RepeaterKeys::keys( 'line_items', 'discipline_case' );
+		$meta  = $keys ? NativeFieldStorage::post_meta_snapshot( $ids, array_merge( [ 'line_items' ], $keys ) ) : null;
+		if ( $meta === null && $ids ) {
+			_prime_post_caches( $ids, false );
+		}
+		$definition = Registry::resolve( 'rondo_invoice', 'line_items' );
+		$case_ids   = [];
+		foreach ( $ids as $id ) {
+			$snapshot   = $meta === null ? null : ( $meta[ $id ] ?? [ 'line_items' => [ 0 ] ] );
+			$line_items = NativeFieldStorage::read_post( $id, $definition, $snapshot );
+			foreach ( $line_items as $item ) {
+				if ( ! empty( $item['discipline_case'] ) ) {
+					$case_ids[] = (int) $item['discipline_case'];
 				}
 			}
 		}

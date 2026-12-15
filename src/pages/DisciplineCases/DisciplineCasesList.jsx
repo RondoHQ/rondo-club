@@ -93,13 +93,13 @@ export default function DisciplineCasesList() {
   }, [cases]);
 
   const { data: personsData } = useQuery({
-    queryKey: ['people', 'batch', personIds.sort().join(',')],
+    queryKey: ['people', 'discipline-names', currentUser?.id, personIds.join(',')],
     queryFn: async () => {
       if (personIds.length === 0) return [];
       const response = await wpApi.getPeople({
         per_page: 100,
         include: personIds.join(','),
-        _embed: true,
+        _fields: 'id,title.rendered,person_summary',
       });
       return response.data;
     },
@@ -110,21 +110,13 @@ export default function DisciplineCasesList() {
     const map = new Map();
     if (personsData) {
       personsData.forEach((person) => {
-        const firstName = person.fields?.first_name || '';
-        const infix = person.fields?.infix || '';
-        const lastName = person.fields?.last_name || '';
-        const fullName = person.title?.rendered || [firstName, infix, lastName].filter(Boolean).join(' ');
-
-        const thumbnail = person._embedded?.['wp:featuredmedia']?.[0]?.source_url ||
-                         person._embedded?.['wp:featuredmedia']?.[0]?.media_details?.sizes?.thumbnail?.source_url ||
-                         null;
-
+        const { first_name = '', infix = '', last_name = '', thumbnail = null } = person.person_summary || {};
         map.set(person.id, {
           id: person.id,
-          first_name: firstName,
+          first_name,
           infix,
-          last_name: lastName,
-          name: fullName,
+          last_name,
+          name: person.title?.rendered || [first_name, infix, last_name].filter(Boolean).join(' '),
           thumbnail,
         });
       });
@@ -134,9 +126,9 @@ export default function DisciplineCasesList() {
 
   // Fetch all teams for speeldag lookup
   const { data: teamsData } = useQuery({
-    queryKey: ['teams', 'all'],
+    queryKey: ['teams', 'discipline-activities', currentUser?.id],
     queryFn: async () => {
-      const response = await wpApi.getTeams({ per_page: 100 });
+      const response = await wpApi.getTeams({ per_page: 100, _fields: 'id,fields.activiteit' });
       return response.data;
     },
   });

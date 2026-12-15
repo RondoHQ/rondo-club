@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.184.0] - 2026-12-15
+
+### Added
+
+- People REST requests can opt into `person_summary` with `_fields` for name parts and a thumbnail.
+
+### Changed
+
+- Tuchtzaken requests only the case fields, person summaries and team activities it displays. Invoice checks read only the case references from invoice lines.
+- Team, committee, volunteer role and parent lookups share indexed queries for numbered fields. The existing pattern lookup remains available for unusually long histories.
+
 ## [35.183.3] - 2026-12-15
 
 ### Changed

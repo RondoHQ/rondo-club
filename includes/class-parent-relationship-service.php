@@ -5,6 +5,7 @@
 
 namespace Rondo\People;
 
+use Rondo\Fields\RepeaterKeys;
 use Rondo\Fields\Fields;
 use Rondo\Core\AccessControl;
 use Rondo\Core\PostTitle;
@@ -146,7 +147,7 @@ final class ParentRelationshipService {
 		if ( ! in_array( $team_id, array_column( $this->get_child_team_options(), 'id' ), true ) ) {
 			return [];
 		}
-		$players   = $this->relationship_candidates( '^work_history_[0-9]+_team$', [ $team_id ] );
+		$players   = $this->relationship_candidates( RepeaterKeys::teams( [ $team_id ] ) );
 		$child_ids = [];
 		foreach ( $players as $player ) {
 			if ( in_array( $team_id, array_column( $this->get_player_teams( $player->ID ), 'id' ), true ) ) {
@@ -157,7 +158,16 @@ final class ParentRelationshipService {
 			return [];
 		}
 		$parents = [];
-		foreach ( $this->relationship_candidates( '^relationships_[0-9]+_related_person$', $child_ids ) as $parent ) {
+		$clause  = RepeaterKeys::clause(
+			'relationships',
+			'related_person',
+			[
+				'value'   => $child_ids,
+				'compare' => 'IN',
+				'type'    => 'NUMERIC',
+			]
+		);
+		foreach ( $this->relationship_candidates( $clause ) as $parent ) {
 			if ( AccessControl::can_view_person( $parent->ID ) && array_intersect( $child_ids, $this->get_current_child_ids( $parent->ID ) ) ) {
 				$parents[] = $parent->ID;
 			}
@@ -166,22 +176,14 @@ final class ParentRelationshipService {
 	}
 
 	/** Use native metadata queries and prime post/meta caches for candidate records. */
-	private function relationship_candidates( string $key_pattern, array $ids ): array {
+	private function relationship_candidates( array $clause ): array {
 		return get_posts(
 			[
 				'post_type'        => 'person',
 				'post_status'      => 'publish',
 				'posts_per_page'   => -1,
 				'suppress_filters' => false,
-				'meta_query'       => [
-					[
-						'key'         => $key_pattern,
-						'compare_key' => 'REGEXP',
-						'value'       => $ids,
-						'compare'     => 'IN',
-						'type'        => 'NUMERIC',
-					],
-				],
+				'meta_query'       => [ $clause ],
 			]
 			);
 	}

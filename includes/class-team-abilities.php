@@ -3,6 +3,7 @@
 
 namespace Rondo\Abilities;
 
+use Rondo\Fields\RepeaterKeys;
 use Rondo\Core\AccessControl;
 use Rondo\Core\PostTitle;
 use Rondo\Core\VolunteerStatus;
@@ -146,13 +147,7 @@ final class TeamAbilities {
 				'posts_per_page'   => -1,
 				'suppress_filters' => false,
 				'meta_query'       => [
-					[
-						'key'         => '^work_history_[0-9]+_team$',
-						'compare_key' => 'REGEXP',
-						'value'       => array_keys( $teams ),
-						'compare'     => 'IN',
-						'type'        => 'NUMERIC',
-					],
+					RepeaterKeys::teams( array_keys( $teams ) ),
 				],
 			]
 			);
