@@ -38,6 +38,37 @@ class NativeFieldStorageTest extends RondoTestCase {
 		}
 	}
 
+	public function test_selected_columns_match_single_reads_without_poisoning_the_meta_cache(): void {
+		$id    = $this->createPerson(
+			[],
+			[
+				'first_name' => 'Eva',
+				'lid_sinds'  => '2024-07-01',
+			]
+			);
+		$other = $this->createPerson();
+		add_post_meta( $id, 'first_name', 'Duplicate' );
+		$names    = [ 'first_name', 'lid_sinds', 'former_member' ];
+		$expected = [];
+		foreach ( [ $id, $other ] as $person ) {
+			foreach ( $names as $name ) {
+				$expected[ $person ][ $name ] = Fields::get_for_post( $person, $name );
+			}
+		}
+		update_post_meta( $id, 'unrelated', 'preserved' );
+		$this->assertSame( $expected, NativeFieldStorage::read_post_columns( 'person', [ $id, $other ], $names ) );
+		$this->assertSame( 'preserved', get_post_meta( $id, 'unrelated', true ) );
+
+		$filter = static fn( $value, $post_id, $key ) => $post_id === $id && $key === 'first_name' ? 'Override' : $value;
+		add_filter( 'get_post_metadata', $filter, 10, 3 );
+		try {
+			$expected[ $id ]['first_name'] = 'Override';
+			$this->assertSame( $expected, NativeFieldStorage::read_post_columns( 'person', [ $id, $other ], $names ) );
+		} finally {
+			remove_filter( 'get_post_metadata', $filter );
+		}
+	}
+
 	public function test_scalar_write_preserves_legacy_storage_and_reference_rows(): void {
 		$person_id = $this->createPerson();
 

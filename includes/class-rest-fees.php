@@ -574,6 +574,30 @@ class Fees extends Base {
 			]
 		);
 
+		// Resolve access on every request. Only reuse the aggregate for the same
+		// visible people, fee rules and day (work history can expire overnight).
+		if ( $count_only && $query->posts ) {
+			$count_key = 'paying_' . get_current_user_id();
+			$settings  = FeeServices::settings();
+			$rules     = [
+				$settings->get_categories_for_season( $season ),
+				$settings->get_family_discount_config( $season ),
+				$settings->get_entry_discount_config( $season ),
+			];
+			$salt      = [
+				wp_cache_get_last_changed( 'posts' ),
+				$season,
+				current_datetime()->format( 'Y-m-d' ),
+				gmdate( 'Y-m-d' ),
+				md5( implode( ',', $query->posts ) ),
+				md5( wp_json_encode( $rules ) ),
+			];
+			$cached    = wp_cache_get_salted( $count_key, 'rondo_fee_counts', $salt );
+			if ( is_int( $cached ) ) {
+				return rest_ensure_response( [ 'count' => $cached ] );
+			}
+		}
+
 		// Fee eligibility reads post types as well as metadata for every person.
 		if ( $query->posts ) {
 			_prime_post_caches( $query->posts, false );
@@ -646,6 +670,9 @@ class Fees extends Base {
 		}
 
 		if ( $count_only ) {
+			if ( isset( $salt ) ) {
+				wp_cache_set_salted( $count_key, $paying, 'rondo_fee_counts', $salt, 5 * MINUTE_IN_SECONDS );
+			}
 			return rest_ensure_response( [ 'count' => $paying ] );
 		}
 

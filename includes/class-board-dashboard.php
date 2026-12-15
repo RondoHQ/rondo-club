@@ -7,6 +7,7 @@ use Rondo\Core\AccessControl;
 use Rondo\Fees\SeasonKey;
 use Rondo\Fields\Fields;
 use Rondo\Fields\Formatter;
+use Rondo\Fields\NativeFieldStorage;
 use Rondo\Volunteer\VolunteerStatistics;
 use Rondo\VOG\VOGRequirement;
 
@@ -30,24 +31,6 @@ final class BoardDashboard {
 		return $data;
 	}
 
-	/** Query through WordPress and check record visibility again before aggregating. */
-	private static function people( array $meta_query = [] ): array {
-		$people = get_posts(
-			[
-				'post_type'              => 'person',
-				'post_status'            => 'publish',
-				'posts_per_page'         => -1,
-				'no_found_rows'          => true,
-				'suppress_filters'       => false,
-				'update_post_term_cache' => false,
-				'meta_query'             => $meta_query,
-			]
-		);
-		$ids    = array_values( array_filter( wp_list_pluck( $people, 'ID' ), static fn( $id ): bool => AccessControl::can_view_person( (int) $id ) ) );
-		update_meta_cache( 'post', $ids );
-		return $ids;
-	}
-
 	/** Membership dates describe the current season to today, not historical snapshots. */
 	private static function membership(): array {
 		$season = SeasonKey::current();
@@ -62,9 +45,14 @@ final class BoardDashboard {
 			'left'         => 0,
 			'left_unknown' => 0,
 		];
-		foreach ( self::people() as $id ) {
-			$type     = strtolower( trim( (string) Fields::get_for_post( $id, 'type_lid' ) ) );
-			$activity = trim( (string) Fields::get_for_post( $id, 'spelactiviteit' ) );
+		$ids    = DashboardPeople::ids();
+		if ( AccessControl::visible_person_ids_or_null() !== null ) {
+			$ids = array_values( array_filter( $ids, [ AccessControl::class, 'can_view_person' ] ) );
+		}
+		$people = NativeFieldStorage::read_post_columns( 'person', $ids, [ 'type_lid', 'spelactiviteit', 'lid_sinds', 'lid_tot', 'former_member' ] );
+		foreach ( $people as $person ) {
+			$type     = strtolower( trim( (string) $person['type_lid'] ) );
+			$activity = trim( (string) $person['spelactiviteit'] );
 			// Retain former playing association members for season departures.
 			if ( ! in_array( $type, [ 'bondslid', 'oud bondslid' ], true ) ) {
 				continue;
@@ -72,8 +60,8 @@ final class BoardDashboard {
 			$dates = Formatter::for_wire(
 				'person',
 				[
-					'lid_sinds' => Fields::get_for_post( $id, 'lid_sinds' ),
-					'lid_tot'   => Fields::get_for_post( $id, 'lid_tot' ),
+					'lid_sinds' => $person['lid_sinds'],
+					'lid_tot'   => $person['lid_tot'],
 				]
 				);
 			if ( $activity === '' || $activity === '-' ) {
@@ -83,7 +71,7 @@ final class BoardDashboard {
 				}
 				continue;
 			}
-			if ( $type === 'bondslid' && ! Fields::get_for_post( $id, 'former_member' ) && ( ! $dates['lid_sinds'] || $dates['lid_sinds'] <= $today ) && ( ! $dates['lid_tot'] || $dates['lid_tot'] >= $today ) ) {
+			if ( $type === 'bondslid' && ! $person['former_member'] && ( ! $dates['lid_sinds'] || $dates['lid_sinds'] <= $today ) && ( ! $dates['lid_tot'] || $dates['lid_tot'] >= $today ) ) {
 				++$data['active'];
 			}
 			foreach ( [

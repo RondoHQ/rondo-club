@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.183.1] - 2026-12-15
+
+### Changed
+
+- The board dashboard reads only five fields for membership totals and skips volunteer anniversaries it does not display.
+- The paying-member badge reuses counts for up to five minutes per user and visible member set. Post changes, fee rules and date changes invalidate the count.
+
 ## [35.183.0] - 2026-12-15
 
 ### Added

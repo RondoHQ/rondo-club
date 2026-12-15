@@ -38,6 +38,52 @@ final class NativeFieldStorage {
 		return $values;
 	}
 
+	/** Read selected non-repeating fields for already authorized posts without filling the full meta cache. */
+	public static function read_post_columns( string $context, array $ids, array $names ): array {
+		global $wpdb;
+		if ( ! $ids || ! $names ) {
+			return [];
+		}
+		$definitions = [];
+		foreach ( $names as $name ) {
+			$definition = Registry::resolve( $context, $name );
+			if ( $definition['type'] === 'repeater' || $definition['storage_name'] === null ) {
+				throw new \InvalidArgumentException( 'Only stored, non-repeating fields can be read as columns.' );
+			}
+			$definitions[ $name ] = $definition;
+		}
+
+		$filtered = has_filter( 'get_post_metadata' );
+		$meta     = [];
+		if ( $filtered ) {
+			update_meta_cache( 'post', $ids );
+		} else {
+			$keys      = array_column( $definitions, 'storage_name' );
+			$id_slots  = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+			$key_slots = implode( ',', array_fill( 0, count( $keys ), '%s' ) );
+			// Match WordPress's first value when duplicate keys exist.
+			// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$rows = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT post_id, meta_key, meta_value FROM {$wpdb->postmeta}
+					WHERE post_id IN ($id_slots) AND meta_key IN ($key_slots) ORDER BY meta_id",
+					array_merge( $ids, $keys )
+				)
+			);
+			// phpcs:enable
+			foreach ( $rows as $row ) {
+				$meta[ $row->post_id ][ $row->meta_key ][] = $row->meta_value;
+			}
+		}
+		$result = [];
+		foreach ( $ids as $id ) {
+			foreach ( $definitions as $name => $definition ) {
+				$result[ $id ][ $name ] = self::read( 'post', $id, $definition, $filtered ? null : ( $meta[ $id ] ?? [] ) );
+			}
+		}
+		return $result;
+	}
+
 	/** @return mixed */
 	public static function read_post( int $post_id, array $definition ) {
 		// Numbered repeaters can involve dozens of keys for a single field.

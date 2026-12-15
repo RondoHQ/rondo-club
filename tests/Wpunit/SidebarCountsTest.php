@@ -43,6 +43,41 @@ class SidebarCountsTest extends RondoTestCase {
 		$this->assertSame( [ 'count' => 2 ], $this->get( 'invoices/open-count' )->get_data() );
 	}
 
+	public function test_zero_count_is_reused_and_fee_rules_and_metadata_invalidate_it(): void {
+		$id  = $this->createPerson();
+		$fee = [
+			'category'  => 'senioren',
+			'base_fee'  => 50,
+			'final_fee' => 0,
+		];
+		FeeServices::fee_cache()->save_fee_cache( $id, $fee );
+		$reads   = 0;
+		$observe = static function ( $value, $post_id, $key ) use ( $id, &$reads ) {
+			if ( $post_id === $id && $key === 'former_member' ) {
+				++$reads;
+			}
+			return $value;
+		};
+		add_filter( 'get_post_metadata', $observe, 10, 3 );
+		try {
+			$this->assertSame( [ 'count' => 0 ], $this->get( 'fees/paying-count' )->get_data() );
+			$this->assertGreaterThan( 0, $reads );
+			$reads = 0;
+			$this->assertSame( [ 'count' => 0 ], $this->get( 'fees/paying-count' )->get_data() );
+			$this->assertSame( 0, $reads );
+
+			update_option( 'rondo_family_discount_' . \Rondo\Fees\SeasonKey::current(), [ 'second_child_percent' => 17 ] );
+			$this->assertSame( [ 'count' => 0 ], $this->get( 'fees/paying-count' )->get_data() );
+			$this->assertGreaterThan( 0, $reads );
+
+			$fee['final_fee'] = 50;
+			FeeServices::fee_cache()->save_fee_cache( $id, $fee );
+			$this->assertSame( [ 'count' => 1 ], $this->get( 'fees/paying-count' )->get_data() );
+		} finally {
+			remove_filter( 'get_post_metadata', $observe );
+		}
+	}
+
 	public function test_fee_count_matches_positive_current_fees_and_ignores_forecast_parameters(): void {
 		foreach ( [ 0, 25.5, 120 ] as $amount ) {
 			$id = $this->createPerson();

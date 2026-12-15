@@ -353,9 +353,10 @@ class Reminders extends Base {
 	 * @param int $days_ahead Number of days ahead to include.
 	 * @param int $limit      Maximum results.
 	 * @param int $days_back  Number of days back to include.
+	 * @param bool $members_only Skip volunteer milestones for the board dashboard.
 	 * @return array
 	 */
-	public function get_upcoming_anniversaries_data( int $days_ahead, int $limit, int $days_back = 0 ): array {
+	public function get_upcoming_anniversaries_data( int $days_ahead, int $limit, int $days_back = 0, bool $members_only = false ): array {
 		$today        = new \DateTimeImmutable( 'today', wp_timezone() );
 		$window_start = $today->modify( '-' . max( 0, $days_back ) . ' days' );
 		$cutoff       = $today->modify( '+' . max( 0, $days_ahead ) . ' days' );
@@ -394,7 +395,7 @@ class Reminders extends Base {
 
 		$volunteer_ids = [];
 		foreach ( $person_ids as $person_id ) {
-			if ( ! empty( $meta_map[ $person_id ]['huidig-vrijwilliger'] ) ) {
+			if ( ! $members_only && ! empty( $meta_map[ $person_id ]['huidig-vrijwilliger'] ) ) {
 				$volunteer_ids[] = $person_id;
 			}
 		}
@@ -424,7 +425,7 @@ class Reminders extends Base {
 				}
 			}
 
-			if ( ! empty( $meta_map[ $person_id ]['huidig-vrijwilliger'] ) ) {
+			if ( ! $members_only && ! empty( $meta_map[ $person_id ]['huidig-vrijwilliger'] ) ) {
 				$vol_start = $volunteer_start_dates[ $person_id ] ?? '';
 				if ( ! empty( $vol_start ) ) {
 					$volunteer_start_date = \DateTimeImmutable::createFromFormat( '!Y-m-d', $vol_start, wp_timezone() );
