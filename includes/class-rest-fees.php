@@ -950,69 +950,83 @@ class Fees extends Base {
 		return $data;
 	}
 
-	/** Current fees reuse the member list. Historical and forecast reads use saved season records. */
+	/** The standalone report covers published people with a saved fee for the requested season. */
+	private function saved_members( string $season ): array {
+		global $wpdb;
+		$key = FeeServices::fee_cache()->get_fee_cache_meta_key( $season );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT pm.post_id
+				FROM {$wpdb->postmeta} pm
+				INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+				WHERE pm.meta_key = %s AND p.post_type = 'person' AND p.post_status = 'publish'",
+				$key
+			)
+		);
+		if ( ! $ids ) {
+			return [];
+		}
+
+		$members       = [];
+		[ , $pending ] = PayingMemberCount::screen(
+			array_map( 'intval', $ids ),
+			$season,
+			function ( $id, $fee ) use ( &$members ) {
+				if ( ! empty( $fee['category'] ) ) {
+					$members[] = $this->contribution_row( $id, $fee );
+				}
+			}
+		);
+		if ( $pending ) {
+			_prime_post_caches( $pending, false );
+		}
+		foreach ( $pending as $id ) {
+			if ( get_post_meta( $id, 'former_member', true ) && ! FeeServices::person_context()->is_former_member_in_season( $id, $season ) ) {
+				continue;
+			}
+			$fee = FeeServices::fee_cache()->get_fee_for_person_cached( $id, $season );
+			if ( ! empty( $fee['category'] ) ) {
+				$members[] = $this->contribution_row( $id, $fee );
+			}
+		}
+		return $members;
+	}
+
+	/** The dashboard reuses its own rows. Independent reports read saved fees once per person. */
 	public function get_fee_summary( $request ) {
 		global $wpdb;
-		$forecast = (bool) $request->get_param( 'forecast' );
-		$season   = $forecast ? SeasonKey::next() : ( $request->get_param( 'season' ) ?? SeasonKey::current() );
-		if ( ! $forecast && $season === SeasonKey::current() ) {
-			$data = $this->fee_list_response( $season, false, false, true )->get_data();
+		if ( ! $request->get_param( 'forecast' ) ) {
+			$season = $request->get_param( 'season' ) ?? SeasonKey::current();
+			$data   = $this->format_fee_list( $season, false, $this->saved_members( $season ) )->get_data();
 			return rest_ensure_response( $this->summarize_members( $data )['summary'] );
 		}
 
-		// Single SQL query to read only the fee cache meta values.
-		// For forecast, we use the current season's cache but treat fee_after_discount
-		// as final_fee (100% pro-rata) and exclude former members.
-		$cache_season  = $forecast ? SeasonKey::current() : $season;
-		$fee_cache_key = FeeServices::fee_cache()->get_fee_cache_meta_key( $cache_season );
+		$season        = SeasonKey::next();
+		$fee_cache_key = FeeServices::fee_cache()->get_fee_cache_meta_key( SeasonKey::current() );
+		// Forecast: exclude members leaving before next season starts (lid-tot < July 1).
+		$next_season_start = substr( $season, 0, 4 ) . '-07-01';
 
-		if ( $forecast ) {
-			// Forecast: exclude members leaving before next season starts (lid-tot < July 1).
-			$next_season_start = substr( $season, 0, 4 ) . '-07-01';
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT pm.post_id, pm.meta_value
+				FROM {$wpdb->postmeta} pm
+				INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+				LEFT JOIN {$wpdb->postmeta} lt ON lt.post_id = p.ID AND lt.meta_key = 'lid-tot'
+				WHERE pm.meta_key = %s
+				AND p.post_type = 'person'
+				AND p.post_status = 'publish'
+				AND (lt.meta_value IS NULL OR lt.meta_value = '' OR lt.meta_value >= %s)",
+				$fee_cache_key,
+				$next_season_start
+			)
+		);
 
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$rows = $wpdb->get_results(
-				$wpdb->prepare(
-					"SELECT pm.post_id, pm.meta_value
-					FROM {$wpdb->postmeta} pm
-					INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
-					LEFT JOIN {$wpdb->postmeta} lt ON lt.post_id = p.ID AND lt.meta_key = 'lid-tot'
-					WHERE pm.meta_key = %s
-					AND p.post_type = 'person'
-					AND p.post_status = 'publish'
-					AND (lt.meta_value IS NULL OR lt.meta_value = '' OR lt.meta_value >= %s)",
-					$fee_cache_key,
-					$next_season_start
-				)
-			);
-		} else {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$rows = $wpdb->get_results(
-				$wpdb->prepare(
-					"SELECT pm.post_id, pm.meta_value
-					FROM {$wpdb->postmeta} pm
-					INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
-					WHERE pm.meta_key = %s
-					AND p.post_type = 'person'
-					AND p.post_status = 'publish'",
-					$fee_cache_key
-				)
-			);
-		}
-
-		// Aggregate in PHP (unserialize each cached fee record)
 		$aggregates           = [];
 		$total_members        = 0;
 		$processed_person_ids = [];
-		$members              = [];
-
-		if ( ! $forecast && ! empty( $rows ) ) {
-			update_meta_cache( 'post', array_map( 'intval', wp_list_pluck( $rows, 'post_id' ) ) );
-		}
-
-		// Pre-load youth slugs for forecast reclassification (only youth members age up)
-		$current_youth_slugs = $forecast ? FeeServices::settings()->get_youth_category_slugs( SeasonKey::current() ) : [];
-
+		$current_youth_slugs  = FeeServices::settings()->get_youth_category_slugs( SeasonKey::current() );
 		foreach ( $rows as $row ) {
 			$person_id = (int) $row->post_id;
 			if ( isset( $processed_person_ids[ $person_id ] ) ) {
@@ -1020,76 +1034,54 @@ class Fees extends Base {
 			}
 			$processed_person_ids[ $person_id ] = true;
 
-			if ( $forecast ) {
-				$fee_data = maybe_unserialize( $row->meta_value );
-			} else {
-				$is_former = (bool) \Rondo\Fields\Fields::get_for_post( $person_id, 'former_member' );
-				if ( $is_former && ! FeeServices::person_context()->is_former_member_in_season( $person_id, $season ) ) {
-					continue;
-				}
-
-				$fee_data = FeeServices::fee_cache()->get_fee_for_person_cached( $person_id, $season );
-			}
-
-			if ( ! is_array( $fee_data ) || empty( $fee_data['category'] ) ) {
+			$fee_data = maybe_unserialize( $row->meta_value );
+			if ( ! is_array( $fee_data ) || empty( $fee_data['category'] ) || ! empty( $fee_data['is_former_member'] ) ) {
 				continue;
 			}
 
-			// Forecast: skip former members (they won't be members next season)
-			if ( $forecast && ! empty( $fee_data['is_former_member'] ) ) {
-				continue;
-			}
+			$current_cat = $fee_data['category'];
 
-			if ( $forecast ) {
-				$current_cat = $fee_data['category'];
-
-				// Only reclassify youth category members (non-youth are matched by team/werkfunctie)
-				if ( in_array( $current_cat, $current_youth_slugs, true ) ) {
-					$leeftijdsgroep = $fee_data['leeftijdsgroep'] ?? '';
-					if ( ! empty( $leeftijdsgroep ) ) {
-						$category_resolver = FeeServices::category_resolver();
-						$next_age_class    = $category_resolver->predict_next_season_age_class( $leeftijdsgroep );
-						$next_cat          = $category_resolver->get_category_by_age_class( $next_age_class, $season );
-					} else {
-						$next_cat = null;
-					}
-					$cat = $next_cat ?? $current_cat;
+			// Only reclassify youth category members (non-youth are matched by team/werkfunctie)
+			if ( in_array( $current_cat, $current_youth_slugs, true ) ) {
+				$leeftijdsgroep = $fee_data['leeftijdsgroep'] ?? '';
+				if ( ! empty( $leeftijdsgroep ) ) {
+					$category_resolver = FeeServices::category_resolver();
+					$next_age_class    = $category_resolver->predict_next_season_age_class( $leeftijdsgroep );
+					$next_cat          = $category_resolver->get_category_by_age_class( $next_age_class, $season );
 				} else {
-					$cat = $current_cat;
+					$next_cat = null;
 				}
-				$base_fee = FeeServices::settings()->get_fee( $cat, $season );
-
-				// Recalculate family discount with new base fee but same rate
-				$discount_rate   = $fee_data['family_discount_rate'] ?? 0;
-				$discount_amount = round( $base_fee * $discount_rate, 2 );
-				$final_fee       = $base_fee - $discount_amount;
-
-				if ( ! isset( $aggregates[ $cat ] ) ) {
-					$aggregates[ $cat ] = [
-						'count'              => 0,
-						'base_fee'           => 0,
-						'family_discount'    => 0,
-						'fee_after_discount' => 0,
-						'prorata_amount'     => 0,
-						'final_fee'          => 0,
-					];
-				}
-				++$aggregates[ $cat ]['count'];
-				$aggregates[ $cat ]['base_fee']           += $base_fee;
-				$aggregates[ $cat ]['family_discount']    += $discount_amount;
-				$aggregates[ $cat ]['fee_after_discount'] += $final_fee; // Forecast assumes full season
-				$aggregates[ $cat ]['prorata_amount']     += 0; // No pro-rata in forecast
-				$aggregates[ $cat ]['final_fee']          += $final_fee;
+				$cat = $next_cat ?? $current_cat;
 			} else {
-				$members[] = $this->contribution_row( $person_id, $fee_data );
+				$cat = $current_cat;
 			}
+			$base_fee = FeeServices::settings()->get_fee( $cat, $season );
+
+			// Recalculate family discount with new base fee but same rate
+			$discount_rate   = $fee_data['family_discount_rate'] ?? 0;
+			$discount_amount = round( $base_fee * $discount_rate, 2 );
+			$final_fee       = $base_fee - $discount_amount;
+
+			if ( ! isset( $aggregates[ $cat ] ) ) {
+				$aggregates[ $cat ] = [
+					'count'              => 0,
+					'base_fee'           => 0,
+					'family_discount'    => 0,
+					'fee_after_discount' => 0,
+					'prorata_amount'     => 0,
+					'final_fee'          => 0,
+				];
+			}
+			++$aggregates[ $cat ]['count'];
+			$aggregates[ $cat ]['base_fee']           += $base_fee;
+			$aggregates[ $cat ]['family_discount']    += $discount_amount;
+			$aggregates[ $cat ]['fee_after_discount'] += $final_fee; // Forecast assumes full season
+			$aggregates[ $cat ]['prorata_amount']     += 0; // No pro-rata in forecast
+			$aggregates[ $cat ]['final_fee']          += $final_fee;
 			++$total_members;
 		}
 
-		$data = $this->format_fee_list( $season, false, $members )->get_data();
-		if ( ! $forecast ) {
-			return rest_ensure_response( $this->summarize_members( $data )['summary'] );
-		}
+		$data = $this->format_fee_list( $season, false, [] )->get_data();
 		unset( $data['members'] );
 		$data['total'] = $total_members;
 		return rest_ensure_response( $this->finish_summary( $data, $aggregates, [] ) );
