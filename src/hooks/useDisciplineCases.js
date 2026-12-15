@@ -12,13 +12,13 @@ export const disciplineCaseKeys = {
   currentSeason: ['current-season'],
 };
 
-export function disciplineCasesQuery(seizoen = null) {
+export function disciplineCasesQuery(seizoen = null, viewerId = null) {
   return {
-    queryKey: disciplineCaseKeys.list({ seizoen }),
+    queryKey: disciplineCaseKeys.list({ seizoen, viewerId }),
     queryFn: async () => {
       const params = {
         per_page: 100,
-        _fields: 'id,fields',
+        _fields: viewerId ? 'id,fields,discipline_person' : 'id,fields',
         orderby: 'date',
         order: 'desc',
       };
@@ -31,23 +31,6 @@ export function disciplineCasesQuery(seizoen = null) {
       const response = await wpApi.getDisciplineCases(params);
       return response.data;
     },
-  };
-}
-
-export function disciplineNamesQuery(userId, cases = []) {
-  const personIds = [...new Set(cases.map(dc => dc.fields?.person).filter(Boolean))];
-  return {
-    queryKey: ['people', 'discipline-names', userId, personIds.join(',')],
-    queryFn: async () => {
-      if (personIds.length === 0) return [];
-      const response = await wpApi.getPeople({
-        per_page: 100,
-        include: personIds.join(','),
-        _fields: 'id,title.rendered,person_summary',
-      });
-      return response.data;
-    },
-    enabled: personIds.length > 0,
   };
 }
 
@@ -65,11 +48,12 @@ export function disciplineTeamsQuery(userId) {
  * Hook to fetch discipline cases with optional season filter
  * @param {Object} options
  * @param {number|null} options.seizoen - Season term ID to filter by (null for all seasons)
+ * @param {number|null} options.viewerId - Scope embedded names to the Fairplay viewer
  * @param {boolean} options.enabled - Whether to enable the query
  */
-export function useDisciplineCases({ seizoen = null, enabled = true } = {}) {
+export function useDisciplineCases({ seizoen = null, viewerId = null, enabled = true } = {}) {
   return useQuery({
-    ...disciplineCasesQuery(seizoen),
+    ...disciplineCasesQuery(seizoen, viewerId),
     enabled,
   });
 }

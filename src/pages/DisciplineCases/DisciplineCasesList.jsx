@@ -6,7 +6,6 @@ import {
   useDisciplineCases,
   useSeasons,
   useCurrentSeasonId,
-  disciplineNamesQuery,
   disciplineTeamsQuery,
 } from '@/hooks/useDisciplineCases';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
@@ -74,28 +73,26 @@ export default function DisciplineCasesList() {
     error: casesError,
   } = useDisciplineCases({
     seizoen: selectedSeasonId,
+    viewerId: currentUser?.id,
     enabled: !isCurrentSeasonLoading,
   });
 
-  const { data: personsData } = useQuery(disciplineNamesQuery(currentUser?.id, cases));
-
   const personMap = useMemo(() => {
     const map = new Map();
-    if (personsData) {
-      personsData.forEach((person) => {
-        const { first_name = '', infix = '', last_name = '', thumbnail = null } = person.person_summary || {};
-        map.set(person.id, {
-          id: person.id,
-          first_name,
-          infix,
-          last_name,
-          name: person.title?.rendered || [first_name, infix, last_name].filter(Boolean).join(' '),
-          thumbnail,
-        });
+    for (const { discipline_person: person } of cases ?? []) {
+      if (!person || map.has(person.id)) continue;
+      const { first_name = '', infix = '', last_name = '', thumbnail = null } = person.person_summary || {};
+      map.set(person.id, {
+        id: person.id,
+        first_name,
+        infix,
+        last_name,
+        name: person.title?.rendered || [first_name, infix, last_name].filter(Boolean).join(' '),
+        thumbnail,
       });
     }
     return map;
-  }, [personsData]);
+  }, [cases]);
 
   // Fetch all teams for speeldag lookup
   const { data: teamsData } = useQuery(disciplineTeamsQuery(currentUser?.id));

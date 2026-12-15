@@ -14,6 +14,54 @@ class DisciplineListTest extends RondoTestCase {
 		$this->bootRestControllers( [ People::class, Invoices::class ] );
 	}
 
+	public function test_discipline_people_are_scoped_compact_and_opt_in(): void {
+		$user = wp_get_current_user();
+		$user->add_cap( 'fairplay' );
+		$person = $this->createPerson(
+			[],
+			[
+				'first_name' => 'Sam',
+				'email_1'    => 'private@example.org',
+			]
+			);
+		$ids    = [];
+		for ( $i = 0; $i < 2; ++$i ) {
+			$id = self::factory()->post->create(
+				[
+					'post_type'   => 'discipline_case',
+					'post_status' => 'publish',
+				]
+				);
+			\Rondo\Fields\Fields::update_for_post( $id, 'person', $person );
+			$ids[] = $id;
+		}
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/discipline-cases' );
+		$request->set_query_params(
+			[
+				'include' => $ids,
+				'_fields' => 'id,fields',
+			]
+			);
+		$plain = rest_do_request( $request )->get_data();
+		$this->assertCount( 2, $plain );
+		$this->assertArrayNotHasKey( 'discipline_person', $plain[0] );
+
+		$request['_fields'] = 'id,fields,discipline_person';
+		$rows               = rest_do_request( $request )->get_data();
+		$this->assertCount( 2, $rows );
+		$embedded = $rows[0]['discipline_person'];
+		$this->assertSame( $embedded, $rows[1]['discipline_person'] );
+		$this->assertSame( $person, $embedded['id'] );
+		$this->assertSame( 'Sam', $embedded['person_summary']['first_name'] );
+		$this->assertArrayNotHasKey( 'email_1', $embedded['person_summary'] );
+		$this->assertArrayNotHasKey( 'fields', $embedded );
+		$this->assertArrayNotHasKey( '_links', $embedded );
+
+		$user->add_cap( 'fairplay', false );
+		$this->assertArrayNotHasKey( 'discipline_person', rest_do_request( $request )->get_data()[0] );
+	}
+
 	public function test_compact_references_skip_account_fields(): void {
 		$id = $this->createPerson( [], [ 'birthdate' => '2002-03-04' ] );
 		foreach ( [ 'id,title', 'id,title,birth_year,is_deceased' ] as $fields ) {

@@ -38,6 +38,7 @@ class People extends Base {
 
 		// Add computed fields (is_deceased) to person REST responses
 		add_filter( 'rest_prepare_person', [ $this, 'add_person_computed_fields' ], 20, 3 );
+		add_filter( 'rest_request_after_callbacks', [ $this, 'attach_discipline_people' ], 10, 3 );
 
 		// Reject native field edits on persons marked former_member=true. Sportlink
 		// rejects writes to their historical member profile, but a former member
@@ -1342,6 +1343,49 @@ class People extends Base {
 	public function update_role_engagement( $request ) {
 		$result = \Rondo\People\RoleEngagements::update( (int) $request['person_id'], $request['role_key'], $request['engagement_type'], $request['version'] );
 		return is_wp_error( $result ) ? $result : rest_ensure_response( $result );
+	}
+
+	/**
+	 * Resolve only the people on this page, through the same scoped collection
+	 * as the people picker. Leave other consumers (including finance) unchanged.
+	 */
+	public function attach_discipline_people( $response, $handler, $request ) {
+		if ( untrailingslashit( $request->get_route() ) !== '/wp/v2/discipline-cases'
+			|| $request->get_method() !== 'GET'
+			|| ! ( $response instanceof \WP_REST_Response ) || $response->is_error()
+			|| ! in_array( 'discipline_person', wp_parse_list( $request['_fields'] ?? [] ), true )
+			|| ! current_user_can( 'fairplay' ) ) {
+			return $response;
+		}
+
+		$cases = $response->get_data();
+		$ids   = wp_parse_id_list( array_filter( array_column( array_column( $cases, 'fields' ), 'person' ) ) );
+		if ( ! $ids ) {
+			return $response;
+		}
+
+		$people = new \WP_REST_Request( 'GET', '/wp/v2/people' );
+		$people->set_query_params(
+			[
+				'include'  => array_values( $ids ),
+				'per_page' => 100,
+				'_fields'  => 'id,title.rendered,person_summary',
+			]
+		);
+		$result = rest_do_request( $people );
+		if ( $result->is_error() ) {
+			return $response;
+		}
+
+		// Nested REST dispatch does not run WordPress's final _fields filter.
+		$rows  = rest_filter_response_fields( $result, rest_get_server(), $people )->get_data();
+		$by_id = array_column( $rows, null, 'id' );
+		foreach ( $cases as $index => $case ) {
+			$cases[ $index ]['discipline_person'] = $by_id[ $case['fields']['person'] ?? 0 ] ?? null;
+		}
+		$response->set_data( $cases );
+		$response->header( 'Cache-Control', 'private, no-store' );
+		return $response;
 	}
 
 	public function add_person_computed_fields( $response, $post, $request ) {
