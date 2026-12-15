@@ -622,6 +622,24 @@ class MyTeamTest extends RondoTestCase {
 		$this->assertSame( 403, $this->request()->get_status() );
 	}
 
+	public function test_roster_finds_new_positions_beyond_the_previous_longest_history(): void {
+		$other  = $this->createOrganization( [ 'post_title' => 'Other team' ] );
+		$player = $this->createPerson( [], [ 'work_history' => [ $this->position( $other ) ] ] );
+		$this->assertSame( [], $this->request()->get_data()[0]['players'] );
+
+		// A later sync adds a new highest row number. Also exercise the fallback
+		// for histories too large to expand into individual keys.
+		foreach ( [ 51, 257 ] as $index ) {
+			update_post_meta( $player, 'work_history', $index + 1 );
+			update_post_meta( $player, "work_history_{$index}_team", $this->team_id );
+			update_post_meta( $player, "work_history_{$index}_job_title", 'Teamspeler' );
+			update_post_meta( $player, "work_history_{$index}_is_current", '1' );
+			$this->assertSame( [ $player ], array_column( $this->request()->get_data()[0]['players'], 'id' ) );
+			delete_post_meta( $player, "work_history_{$index}_team" );
+			$this->assertSame( [], $this->request()->get_data()[0]['players'] );
+		}
+	}
+
 	public function test_multiple_teams_are_unique_and_request_parameters_cannot_expand_scope(): void {
 		$second = $this->createOrganization( [ 'post_title' => 'JO13-2' ] );
 		$other  = $this->createOrganization( [ 'post_title' => 'JO13-3' ] );

@@ -92,20 +92,13 @@ final class MyTeam {
 		}
 		$people       = get_posts(
 			[
-				'post_type'        => 'person',
-				'post_status'      => 'publish',
-				'posts_per_page'   => -1,
-				'no_found_rows'    => true,
-				'suppress_filters' => true,
-				'meta_query'       => [
-					[
-						'key'         => '^work_history_[0-9]+_team$',
-						'compare_key' => 'REGEXP',
-						'value'       => array_keys( $by_team ),
-						'compare'     => 'IN',
-						'type'        => 'NUMERIC',
-					],
-				],
+				'post_type'              => 'person',
+				'post_status'            => 'publish',
+				'posts_per_page'         => -1,
+				'no_found_rows'          => true,
+				'suppress_filters'       => true,
+				'update_post_term_cache' => false,
+				'meta_query'             => [ self::team_clause( array_keys( $by_team ) ) ],
 			]
 		);
 		$player_roles = array_map( [ self::class, 'normalize_role' ], VolunteerStatus::get_player_roles() );
@@ -161,6 +154,39 @@ final class MyTeam {
 		}
 		unset( $team );
 		return array_values( $by_team );
+	}
+
+	/**
+	 * Use indexed keys for the numbered work history rows. A full pattern scan
+	 * is only needed if the largest repeater cannot safely be expanded.
+	 */
+	private static function team_clause( array $team_ids ): array {
+		global $wpdb;
+		$salt = wp_cache_get_last_changed( 'posts' );
+		$max  = wp_cache_get_salted( 'work_history_max', 'rondo_rosters', $salt );
+		if ( $max === false ) {
+			$max = (int) $wpdb->get_var(
+				"SELECT MAX(CAST(meta_value AS UNSIGNED)) FROM {$wpdb->postmeta}
+				WHERE meta_key = 'work_history' AND meta_value REGEXP '^[0-9]+$'"
+			);
+			if ( $max > 0 ) {
+				wp_cache_set_salted( 'work_history_max', $max, 'rondo_rosters', $salt );
+			}
+		}
+
+		$keys = [];
+		if ( $max > 0 && $max <= 256 ) {
+			for ( $i = 0; $i < $max; ++$i ) {
+				$keys[] = "work_history_{$i}_team";
+			}
+		}
+		return [
+			'key'         => $keys ?: '^work_history_[0-9]+_team$',
+			'compare_key' => $keys ? 'IN' : 'REGEXP',
+			'value'       => $team_ids,
+			'compare'     => 'IN',
+			'type'        => 'NUMERIC',
+		];
 	}
 
 	private static function normalize_role( string $role ): string {
