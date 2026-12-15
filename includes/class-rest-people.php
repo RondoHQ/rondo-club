@@ -3020,7 +3020,8 @@ class People extends Base {
 		}
 		$with_characteristics = ! $columns || in_array( 'characteristics', $columns, true );
 
-		$people = [];
+		$children_by_parent = $with_characteristics && $results ? ( new ParentRelationshipService() )->current_children_by_parent( $page_ids ) : [];
+		$people             = [];
 		foreach ( $results as $row ) {
 			$person = [
 				'id'            => (int) $row->ID,
@@ -3052,7 +3053,7 @@ class People extends Base {
 				unset( $person['fields']['work_history'] );
 			}
 			if ( $with_characteristics ) {
-				$person['characteristics'] = $this->get_person_characteristics( (int) $row->ID, $person['fields'] );
+				$person['characteristics'] = $this->get_person_characteristics( (int) $row->ID, $person['fields'], isset( $children_by_parent[ $row->ID ] ) );
 			} elseif ( in_array( 'type_lid', $columns, true ) ) {
 				$person['characteristics'] = [ 'sponsor' => SponsorStatus::is_sponsor( (int) $row->ID ) ];
 			}
@@ -3174,17 +3175,13 @@ class People extends Base {
 			]
 		);
 
-		// Relationship checks read the post type and numbered metadata for every candidate.
+		$parents = [];
+		$service = new ParentRelationshipService();
 		foreach ( array_chunk( $candidate_ids, 200 ) as $batch ) {
 			_prime_post_caches( $batch, false );
+			array_push( $parents, ...array_keys( $service->current_children_by_parent( $batch ) ) );
 		}
-
-		return array_values(
-			array_filter(
-				array_map( 'intval', $candidate_ids ),
-				fn( int $person_id ): bool => $this->has_current_child_relationship( $person_id )
-			)
-		);
+		return $parents;
 	}
 
 	/**
@@ -3192,15 +3189,16 @@ class People extends Base {
 	 *
 	 * @param int   $person_id Person post ID.
 	 * @param array $fields    REST-formatted native fields.
+	 * @param bool $is_parent Whether the person has a current child.
 	 * @return array<string,bool>
 	 */
-	private function get_person_characteristics( int $person_id, array $fields ): array {
+	private function get_person_characteristics( int $person_id, array $fields, bool $is_parent ): array {
 		$spelactiviteit = trim( (string) ( $fields['spelactiviteit'] ?? '' ) );
 
 		return [
 			'playing_member' => $spelactiviteit !== '' && $spelactiviteit !== '-',
 			'knvb_known'     => trim( (string) ( $fields['knvb_id'] ?? '' ) ) !== '',
-			'parent'         => $this->has_current_child_relationship( $person_id ),
+			'parent'         => $is_parent,
 			'volunteer'      => (bool) ( $fields['huidig_vrijwilliger'] ?? false ),
 			'sponsor'        => SponsorStatus::is_sponsor( $person_id ),
 			'contact'        => ( $fields['person_type'] ?? '' ) === 'contact',

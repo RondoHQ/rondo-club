@@ -47,13 +47,27 @@ class VOGRequirement {
 			]
 		);
 
-		$required = [];
-		$rules    = self::rules();
-		if ( $person_ids ) {
-			_prime_post_caches( $person_ids, false );
+		$required   = [];
+		$rules      = self::rules();
+		$histories  = [];
+		$legacy_ids = [];
+		$columns    = [ 'team', 'entity_type', 'start_date', 'end_date', 'is_current', 'job_title' ];
+		foreach ( \Rondo\Core\WorkHistory::positions_by_person( $person_ids, $columns ) as $person_id => $history ) {
+			if ( ! is_array( $history ) || ! $history ) {
+				continue;
+			}
+			$histories[ $person_id ] = $history;
+			foreach ( $history as $position ) {
+				if ( ! empty( $position['team'] ) && ! in_array( $position['entity_type'] ?? '', [ 'team', 'commissie' ], true ) ) {
+					$legacy_ids[] = (int) $position['team'];
+				}
+			}
 		}
-		foreach ( $person_ids as $person_id ) {
-			if ( self::matches_rules( (int) $person_id, $rules ) ) {
+		if ( $legacy_ids ) {
+			_prime_post_caches( array_unique( $legacy_ids ), false, false );
+		}
+		foreach ( $histories as $person_id => $history ) {
+			if ( self::matches_rules( $history, $rules ) ) {
 				$required[] = (int) $person_id;
 			}
 		}
@@ -69,7 +83,8 @@ class VOGRequirement {
 	 * Check whether one person needs a VOG for an active volunteer role.
 	 */
 	public static function is_required( int $person_id ): bool {
-		return self::matches_rules( $person_id, self::rules() );
+		$history = Fields::get_for_post( $person_id, 'work_history' );
+		return is_array( $history ) && self::matches_rules( $history, self::rules() );
 	}
 
 	private static function rules(): array {
@@ -81,12 +96,7 @@ class VOGRequirement {
 		return [ $exempt_roles, $exempt_commissies, $excluded_roles, $player_roles ];
 	}
 
-	private static function matches_rules( int $person_id, array $rules ): bool {
-		$work_history = Fields::get_for_post( $person_id, 'work_history' );
-		if ( ! is_array( $work_history ) || empty( $work_history ) ) {
-			return false;
-		}
-
+	private static function matches_rules( array $work_history, array $rules ): bool {
 		[ $exempt_roles, $exempt_commissies, $excluded_roles, $player_roles ] = $rules;
 		foreach ( $work_history as $position ) {
 			if ( ! is_array( $position ) || ! VolunteerStatus::is_position_current( $position ) ) {

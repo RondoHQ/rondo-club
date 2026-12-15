@@ -109,6 +109,7 @@ final class MyTeam {
 		}
 		$player_roles = array_map( [ self::class, 'normalize_role' ], VolunteerStatus::get_player_roles() );
 		$parents      = new VolunteerEligibilityService();
+		$parent_ids   = [];
 		foreach ( $people as $person_id ) {
 			if ( Fields::get_for_post( $person_id, 'former_member' ) ) {
 				continue;
@@ -144,17 +145,35 @@ final class MyTeam {
 				if ( $player_contact === null ) {
 					$player_contact              = RosterPerson::contact( $person_id );
 					$player_contact['thumbnail'] = $player['thumbnail'];
-					$player_contact['parents']   = [];
-					foreach ( $parents->find_parents( $person_id ) as $parent_id ) {
-						if ( RosterPerson::is_published_person( $parent_id ) ) {
-							$player_contact['parents'][] = RosterPerson::contact( $parent_id );
-						}
-					}
+					$parent_ids[ $person_id ]    = $parents->find_parents( $person_id );
 				}
 				$by_team[ $team_id ]['players'][ $person_id ] = $player_contact;
 			}
 		}
+		// Only coach-authorized players have parent IDs. Never add contacts
+		// to a second team where the same player is visible by name only.
+		$contacts = [];
+		$ids      = array_unique( array_merge( ...array_values( $parent_ids ) ) );
+		if ( $ids ) {
+			_prime_post_caches( $ids, false );
+			foreach ( $ids as $id ) {
+				if ( RosterPerson::is_published_person( $id ) ) {
+					$contacts[ $id ] = RosterPerson::contact( $id );
+				}
+			}
+		}
 		foreach ( $by_team as &$team ) {
+			if ( $team['can_view_contacts'] ) {
+				foreach ( $team['players'] as $id => &$entry ) {
+					$entry['parents'] = [];
+					foreach ( $parent_ids[ $id ] ?? [] as $parent_id ) {
+						if ( isset( $contacts[ $parent_id ] ) ) {
+							$entry['parents'][] = $contacts[ $parent_id ];
+						}
+					}
+				}
+				unset( $entry );
+			}
 			usort( $team['players'], static fn( array $a, array $b ): int => strnatcasecmp( $a['name'], $b['name'] ) );
 			usort( $team['staff'], static fn( array $a, array $b ): int => strnatcasecmp( $a['name'], $b['name'] ) );
 		}

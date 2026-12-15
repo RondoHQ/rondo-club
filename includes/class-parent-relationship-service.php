@@ -31,12 +31,41 @@ final class ParentRelationshipService {
 
 	/** @return int[] Published, non-former children, without changing relationship semantics. */
 	public function get_current_child_ids( int $person_id ): array {
-		$child_ids  = [];
+		return $this->current_children_by_parent( [ $person_id ] )[ $person_id ] ?? [];
+	}
+
+	/** Resolve a directory page together without re-reading shared children. */
+	public function current_children_by_parent( array $person_ids ): array {
 		$child_term = get_term_by( 'slug', 'child', 'relationship_type' );
-		if ( ! $child_term || is_wp_error( $child_term ) ) {
+		if ( ! $person_ids || ! $child_term || is_wp_error( $child_term ) ) {
 			return [];
 		}
+		$links = [];
+		foreach ( $person_ids as $id ) {
+			$children = $this->linked_children( (int) $id, (int) $child_term->term_id );
+			if ( $children ) {
+				$links[ $id ] = $children;
+			}
+		}
+		if ( ! $links ) {
+			return [];
+		}
+		$ids = array_unique( array_merge( ...array_values( $links ) ) );
+		_prime_post_caches( $ids, false );
+		$current = [];
+		foreach ( $ids as $id ) {
+			if ( get_post_status( $id ) === 'publish' && ! Fields::get_for_post( $id, 'former_member' ) ) {
+				$current[ $id ] = true;
+			}
+		}
+		foreach ( $links as $parent => $children ) {
+			$links[ $parent ] = array_values( array_filter( $children, static fn( $id ) => isset( $current[ $id ] ) ) );
+		}
+		return array_filter( $links );
+	}
 
+	private function linked_children( int $person_id, int $child_term_id ): array {
+		$child_ids     = [];
 		$relationships = Fields::get_for_post( $person_id, 'relationships' ) ?: [];
 		foreach ( $relationships as $relationship ) {
 			$type_values = $relationship['relationship_type'] ?? [];
@@ -52,16 +81,12 @@ final class ParentRelationshipService {
 					$type_id = (int) $type_value;
 				}
 
-				if ( $type_id !== (int) $child_term->term_id ) {
+				if ( $type_id !== $child_term_id ) {
 					continue;
 				}
 
 				$child_id = $this->relationship_person_id( $relationship );
-				if (
-					$child_id > 0 &&
-					get_post_status( $child_id ) === 'publish' &&
-					! (bool) Fields::get_for_post( $child_id, 'former_member' )
-				) {
+				if ( $child_id > 0 ) {
 					$child_ids[] = $child_id;
 				}
 			}

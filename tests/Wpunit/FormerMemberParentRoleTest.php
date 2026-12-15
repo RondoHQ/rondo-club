@@ -26,6 +26,38 @@ class FormerMemberParentRoleTest extends RondoTestCase {
 		$this->child_relationship_type = (int) ( is_array( $term ) ? $term['term_id'] : $term );
 	}
 
+	public function test_shared_children_are_resolved_once_and_keep_each_parent_link(): void {
+		$child     = $this->createPerson();
+		$former    = $this->createPerson( [], [ 'former_member' => true ] );
+		$first     = $this->createPerson();
+		$second    = $this->createPerson();
+		$unrelated = $this->createPerson();
+		foreach ( [ $first, $second ] as $parent ) {
+			\Rondo\Fields\Fields::update_for_post(
+				$parent,
+				'relationships',
+				[
+					[
+						'related_person'    => $child,
+						'relationship_type' => $this->child_relationship_type,
+					],
+					[
+						'related_person'    => $former,
+						'relationship_type' => $this->child_relationship_type,
+					],
+				]
+			);
+		}
+		$service = new \Rondo\People\ParentRelationshipService();
+		$this->assertSame(
+			[
+				$first  => [ $child ],
+				$second => [ $child ],
+			],
+			$service->current_children_by_parent( [ $first, $second, $unrelated ] )
+		);
+	}
+
 	public function test_former_member_with_current_child_has_current_parent_role(): void {
 		$parent_id = $this->createPerson(
 			[ 'post_title' => 'Former member parent' ],

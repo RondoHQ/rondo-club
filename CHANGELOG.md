@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.185.1] - 2026-12-15
+
+### Changed
+
+- Dashboard tasks load related people after sorting and limiting the list. VOG checks and shift counts load referenced posts in batches.
+- The directory resolves shared children together. Mijn team batches parent contacts for players whose contacts the viewer may see.
+
 ## [35.185.0] - 2026-12-15
 
 ### Added

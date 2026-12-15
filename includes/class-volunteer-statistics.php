@@ -165,6 +165,18 @@ final class VolunteerStatistics {
 		);
 		$ids    = wp_list_pluck( $shifts, 'ID' );
 		update_meta_cache( 'post', $ids );
+		// Resolve shift types and assignees in one post query. Only titles,
+		// types and publication states are needed, not all person metadata.
+		$assignments = [];
+		$related     = [];
+		foreach ( $ids as $id ) {
+			$assignments[ $id ] = ShiftAssignments::person_ids( $id );
+			$related[]          = (int) get_post_meta( $id, 'dienst_type_id', true );
+			array_push( $related, ...$assignments[ $id ] );
+		}
+		if ( $related ) {
+			_prime_post_caches( array_unique( array_filter( $related ) ), false, false );
+		}
 		$rows = [];
 		foreach ( $ids as $id ) {
 			$status = (string) get_post_meta( $id, 'status', true );
@@ -174,7 +186,7 @@ final class VolunteerStatistics {
 				$status ?: 'open',
 				$this->parse_datetime( (string) get_post_meta( $id, 'start_datetime', true ) ),
 				max( 1, (int) get_post_meta( $id, 'capacity', true ) ),
-				count( $this->valid_person_ids( ShiftAssignments::person_ids( $id ) ) ),
+				count( $this->valid_person_ids( $assignments[ $id ] ) ),
 				$now
 			);
 			if ( $row !== null ) {

@@ -1848,23 +1848,6 @@ class Api extends Base {
 				continue;
 			}
 
-			$person_ids = \Rondo\Fields\Fields::get_for_post( $todo->ID, 'related_persons' ) ?: [];
-			if ( ! is_array( $person_ids ) ) {
-				$person_ids = $person_ids ? [ $person_ids ] : [];
-			}
-
-			$persons = [];
-			foreach ( $person_ids as $pid ) {
-				if ( ! \Rondo\Core\AccessControl::can_view_person( (int) $pid ) ) {
-					continue;
-				}
-				$persons[] = [
-					'id'        => (int) $pid,
-					'name'      => html_entity_decode( get_the_title( $pid ), ENT_QUOTES, 'UTF-8' ),
-					'thumbnail' => get_the_post_thumbnail_url( $pid, 'thumbnail' ) ?: '',
-				];
-			}
-
 			$status_map = [
 				'rondo_open'      => 'open',
 				'rondo_awaiting'  => 'awaiting',
@@ -1883,10 +1866,10 @@ class Api extends Base {
 				'id'               => $todo->ID,
 				'type'             => 'todo',
 				'content'          => html_entity_decode( $todo->post_title, ENT_QUOTES, 'UTF-8' ),
-				'person_id'        => $persons[0]['id'] ?? null,
-				'person_name'      => $persons[0]['name'] ?? '',
-				'person_thumbnail' => $persons[0]['thumbnail'] ?? '',
-				'persons'          => $persons,
+				'person_id'        => null,
+				'person_name'      => '',
+				'person_thumbnail' => '',
+				'persons'          => [],
 				'author_id'        => (int) $todo->post_author,
 				'assigned_user_id' => $assigned_user > 0 ? $assigned_user : null,
 				'created'          => $todo->post_date,
@@ -1914,7 +1897,38 @@ class Api extends Base {
 			}
 		);
 
-		return array_slice( $formatted, 0, $limit );
+		$selected = array_slice( $formatted, 0, $limit );
+		$visible  = [];
+		foreach ( $selected as $todo ) {
+			$ids = \Rondo\Fields\Fields::get_for_post( $todo['id'], 'related_persons' ) ?: [];
+			foreach ( (array) $ids as $id ) {
+				$id = (int) $id;
+				if ( $id > 0 && \Rondo\Core\AccessControl::can_view_person( $id ) ) {
+					$visible[ $todo['id'] ][] = $id;
+				}
+			}
+		}
+		if ( $visible ) {
+			$ids = array_unique( array_merge( ...array_values( $visible ) ) );
+			_prime_post_caches( $ids, false );
+			\Rondo\People\RosterPerson::prime_thumbnails( $ids );
+		}
+		foreach ( $selected as &$todo ) {
+			$persons = [];
+			foreach ( $visible[ $todo['id'] ] ?? [] as $id ) {
+				$persons[] = [
+					'id'        => $id,
+					'name'      => html_entity_decode( get_the_title( $id ), ENT_QUOTES, 'UTF-8' ),
+					'thumbnail' => get_the_post_thumbnail_url( $id, 'thumbnail' ) ?: '',
+				];
+			}
+			$todo['person_id']        = $persons[0]['id'] ?? null;
+			$todo['person_name']      = $persons[0]['name'] ?? '';
+			$todo['person_thumbnail'] = $persons[0]['thumbnail'] ?? '';
+			$todo['persons']          = $persons;
+		}
+		unset( $todo );
+		return $selected;
 	}
 
 	/**
