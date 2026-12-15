@@ -14,13 +14,13 @@ import CustomFieldsEditModal from './CustomFieldsEditModal';
 function RelationshipItem({ itemId, allowedPostTypes }) {
   // Fetch the item details
   const { data: itemData, isLoading } = useQuery({
-    queryKey: ['relationship-item', itemId],
+    queryKey: ['relationship-item', itemId, allowedPostTypes, 'photo'],
     queryFn: async () => {
       // Try person first if allowed
       if (allowedPostTypes.includes('person')) {
         try {
-          const response = await wpApi.getPerson(itemId, { _embed: true });
-          const thumbnail = response.data._embedded?.['wp:featuredmedia']?.[0]?.source_url || null;
+          const response = await wpApi.getPerson(itemId, { _fields: 'id,title,person_summary' });
+          const thumbnail = response.data.person_summary?.thumbnail || null;
           return {
             id: response.data.id,
             type: 'person',
@@ -35,7 +35,7 @@ function RelationshipItem({ itemId, allowedPostTypes }) {
       // Try team if allowed
       if (allowedPostTypes.includes('team')) {
         try {
-          const response = await wpApi.getTeam(itemId, { _embed: true });
+          const response = await wpApi.getTeam(itemId, { _embed: 'wp:featuredmedia', _fields: 'id,title,featured_media,_links,_embedded' });
           const thumbnail = response.data._embedded?.['wp:featuredmedia']?.[0]?.source_url || null;
           return {
             id: response.data.id,

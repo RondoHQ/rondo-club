@@ -728,24 +728,7 @@ class AccessControl {
 		);
 		$players = [];
 		if ( $teams ) {
-			$candidates = get_posts(
-				[
-					'post_type'        => 'person',
-					'post_status'      => 'publish',
-					'posts_per_page'   => -1,
-					'fields'           => 'ids',
-					'suppress_filters' => true,
-					'meta_query'       => [
-						[
-							'key'     => 'work_history',
-							'value'   => 0,
-							'compare' => '>',
-							'type'    => 'NUMERIC',
-						],
-					],
-				]
-			);
-			update_meta_cache( 'post', $candidates );
+			$candidates = WorkHistory::candidates_for_teams( $teams );
 			foreach ( $candidates as $person_id ) {
 				foreach ( \Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' ) ?: [] as $job ) {
 					if ( is_array( $job )

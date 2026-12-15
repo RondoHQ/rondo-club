@@ -1358,33 +1358,36 @@ class People extends Base {
 				[ 'first_name', 'infix', 'last_name' ]
 			);
 			$data['person_summary']['thumbnail'] = get_the_post_thumbnail_url( $post->ID, 'thumbnail' ) ?: null;
-			if ( ! array_diff( $requested, [ 'id', 'title', 'title.rendered', 'person_summary' ] ) ) {
-				$response->set_data( $data );
-				return $response;
+		}
+		if ( ! $requested || in_array( 'is_deceased', $requested, true ) ) {
+			$data['is_deceased'] = \Rondo\People\CommunicationPolicy::is_deceased( (int) $post->ID );
+		}
+		if ( ! $requested || in_array( 'birth_year', $requested, true ) ) {
+			// Get birth year from birthdate field on person
+			$data['birth_year'] = null;
+			$birthdate          = \Rondo\Fields\Fields::get_for_post( $post->ID, 'birthdate' );
+			if ( $birthdate ) {
+				$year = (int) gmdate( 'Y', strtotime( $birthdate ) );
+				if ( $year > 0 ) {
+					$data['birth_year'] = $year;
+				}
 			}
+		}
+		if ( $requested && ! array_diff( $requested, [ 'id', 'title', 'title.rendered', 'person_summary', 'birth_year', 'is_deceased', '_links', '_embedded' ] ) ) {
+			$response->set_data( $data );
+			return $response;
 		}
 
 		if ( isset( $data['fields']['work_history'] ) && \Rondo\People\RoleEngagements::can_view() ) {
 			$data['role_engagements'] = \Rondo\People\RoleEngagements::for_person( (int) $post->ID );
 		}
 
-		$data['is_deceased']       = \Rondo\People\CommunicationPolicy::is_deceased( (int) $post->ID );
 		$is_former_member          = (bool) \Rondo\Fields\Fields::get_for_post( $post->ID, 'former_member' );
 		$data['is_current_parent'] = $is_former_member && $this->has_current_child_relationship( $post->ID );
 
 		// Computed data stays outside the editable domain-field payload.
 		if ( isset( $data['fields']['relationships'] ) ) {
 			$data['children_teams'] = ( new ParentRelationshipService() )->get_children_teams( (int) $post->ID );
-		}
-
-		// Get birth year from birthdate field on person
-		$data['birth_year'] = null;
-		$birthdate          = \Rondo\Fields\Fields::get_for_post( $post->ID, 'birthdate' );
-		if ( $birthdate ) {
-			$year = (int) gmdate( 'Y', strtotime( $birthdate ) );
-			if ( $year > 0 ) {
-				$data['birth_year'] = $year;
-			}
 		}
 
 		// Expose contributie exclusion flag only to users who may view finance data.

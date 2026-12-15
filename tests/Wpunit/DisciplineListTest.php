@@ -14,6 +14,28 @@ class DisciplineListTest extends RondoTestCase {
 		$this->bootRestControllers( [ People::class, Invoices::class ] );
 	}
 
+	public function test_compact_references_skip_account_fields(): void {
+		$id = $this->createPerson( [], [ 'birthdate' => '2002-03-04' ] );
+		foreach ( [ 'id,title', 'id,title,birth_year,is_deceased' ] as $fields ) {
+			$request = new WP_REST_Request( 'GET', '/wp/v2/people' );
+			$request->set_query_params(
+				[
+					'include' => [ $id ],
+					'_fields' => $fields,
+				]
+				);
+			$response = rest_do_request( $request );
+			$this->assertSame( 200, $response->get_status() );
+			$row = $response->get_data()[0];
+			$this->assertSame( $id, $row['id'] );
+			$this->assertArrayNotHasKey( 'linked_user_id', $row );
+			if ( $fields !== 'id,title' ) {
+				$this->assertSame( 2002, $row['birth_year'] );
+				$this->assertFalse( $row['is_deceased'] );
+			}
+		}
+	}
+
 	public function test_person_summary_contains_only_name_parts_and_thumbnail(): void {
 		$id      = $this->createPerson(
 			[],

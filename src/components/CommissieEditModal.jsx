@@ -27,7 +27,7 @@ export default function CommissieEditModal({
   const { data: allCommissies = [], isLoading: isLoadingCommissies } = useQuery({
     queryKey: ['commissies', 'all'],
     queryFn: async () => {
-      const response = await wpApi.getCommissies({ per_page: 100, _embed: true });
+      const response = await wpApi.getCommissies({ per_page: 100, _embed: 'wp:featuredmedia', _fields: 'id,title,parent,featured_media,_links,_embedded' });
       return response.data;
     },
     enabled: isOpen,

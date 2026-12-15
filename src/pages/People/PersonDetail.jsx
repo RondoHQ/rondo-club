@@ -1,3 +1,4 @@
+import { fetchReferences } from '@/api/fetchReferences';
 import { RoleEngagementBadges, RoleEngagementControl } from '@/components/RoleEngagements';
 import BankAccountCard from '@/components/finance/BankAccountCard';
 import { lazy, Suspense, useState, useMemo, useRef, useEffect } from 'react';
@@ -806,30 +807,35 @@ export default function PersonDetail() {
     return [...new Set(ids)];
   }, [person?.fields?.work_history]);
 
+  const entityTypes = ['team', 'commissie'];
   const entityQueries = useQueries({
-    queries: entityIds.map(entityId => ({
-      queryKey: ['work-history-entity', entityId],
-      queryFn: async () => {
-        // Check if we know the entity type from the work history data
-        const knownType = entityTypeMap.get(entityId);
-
-        // If we know the entity type, fetch directly from the correct endpoint
-        if (knownType === 'team') {
-          const response = await wpApi.getTeam(entityId, { _embed: true });
-          return { ...response.data, _entityType: 'team' };
-        }
-        if (knownType === 'commissie') {
-          const response = await wpApi.getCommissie(entityId, { _embed: true });
-          return { ...response.data, _entityType: 'commissie' };
-        }
-        // Legacy data without entity_type: use unified endpoint
-        const response = await wpApi.getEntity(entityId);
-        return { ...response.data, _entityType: response.data._entity_type || response.data.type };
-      },
-      enabled: !!entityId,
-      retry: false, // Don't retry 404s
-      staleTime: 5 * 60 * 1000, // Cache for 5 minutes
-    })),
+    queries: [
+      ...entityTypes.map(type => {
+        const ids = entityIds.filter(id => entityTypeMap.get(id) === type);
+        return {
+          queryKey: ['work-history-entity', type, ids],
+          queryFn: async () => {
+            const entities = await fetchReferences(
+              type === 'team' ? wpApi.getTeams : wpApi.getCommissies,
+              ids, 'id,title,featured_media,_links,_embedded', 'wp:featuredmedia'
+            );
+            return entities.map(entity => ({ ...entity, _entityType: type }));
+          },
+          enabled: ids.length > 0,
+          staleTime: 5 * 60 * 1000,
+        };
+      }),
+      // Legacy rows without a known type still need the unified endpoint.
+      ...entityIds.filter(id => !entityTypes.includes(entityTypeMap.get(id))).map(id => ({
+        queryKey: ['work-history-entity', 'legacy', id],
+        queryFn: async () => {
+          const { data } = await wpApi.getEntity(id);
+          return [{ ...data, id, _entityType: data._entity_type || data.type }];
+        },
+        retry: false,
+        staleTime: 5 * 60 * 1000,
+      })),
+    ],
   });
 
   const referencedPersonIds = useMemo(() => {
@@ -902,18 +908,14 @@ export default function PersonDetail() {
 
   // Create a map of entity ID to entity data (name, logo, type)
   const entityMap = {};
-  entityQueries.forEach((query, index) => {
-    if (query.data) {
-      const entityId = entityIds[index];
-      entityMap[entityId] = {
-        name: getTeamName(query.data),
-        logo: query.data._embedded?.['wp:featuredmedia']?.[0]?.source_url ||
-              query.data._embedded?.['wp:featuredmedia']?.[0]?.media_details?.sizes?.thumbnail?.source_url ||
-              null,
-        type: query.data._entityType || 'team',
-      };
-    }
-  });
+  for (const entity of entityQueries.flatMap(query => query.data || [])) {
+    const media = entity._embedded?.['wp:featuredmedia']?.[0];
+    entityMap[entity.id] = {
+      name: getTeamName(entity),
+      logo: media?.source_url || media?.media_details?.sizes?.thumbnail?.source_url || null,
+      type: entity._entityType || 'team',
+    };
+  }
 
   // Keep teamMap for backward compatibility (references old teamMap in other parts of code)
   const teamMap = entityMap;

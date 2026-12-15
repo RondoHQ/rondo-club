@@ -36,18 +36,20 @@ export default function WorkHistoryEditModal({
 
   // Fetch teams for the selector
   const { data: teamsData = [], isLoading: isTeamsLoading } = useQuery({
-    queryKey: ['teams', 'all'],
+    queryKey: ['teams', 'options'],
+    enabled: isOpen,
     queryFn: async () => {
-      const response = await wpApi.getTeams({ per_page: 100 });
+      const response = await wpApi.getTeams({ per_page: 100, _fields: 'id,title' });
       return response.data;
     },
   });
 
   // Fetch commissies for the selector
   const { data: commissiesData = [], isLoading: isCommissiesLoading } = useQuery({
-    queryKey: ['commissies', 'all'],
+    queryKey: ['commissies', 'options'],
+    enabled: isOpen,
     queryFn: async () => {
-      const response = await wpApi.getCommissies({ per_page: 100 });
+      const response = await wpApi.getCommissies({ per_page: 100, _fields: 'id,title' });
       return response.data;
     },
   });

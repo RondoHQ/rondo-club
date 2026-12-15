@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.184.1] - 2026-12-15
+
+### Changed
+
+- Task dialogs search members on demand in pages of 25. Relationship and work history references are fetched in batches.
+- Team and committee selectors request only displayed fields. Compact person responses skip account lookups.
+- Team access and room booking narrow candidates by team. Member counts and role lists read selected work history fields, with short-lived counts scoped to the user and post updates.
+
 ## [35.184.0] - 2026-12-15
 
 ### Added

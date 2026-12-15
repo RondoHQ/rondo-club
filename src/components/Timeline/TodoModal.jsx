@@ -1,8 +1,9 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { X, User, ChevronDown, Search, Plus, Pencil } from 'lucide-react';
 import RichTextEditor from '@/components/RichTextEditor';
-import { usePeople } from '@/hooks/usePeople';
+import TodoPersonOptions from './TodoPersonOptions';
+import { usePeopleByIds } from '@/hooks/usePeople';
 import { useUserSearch } from '@/hooks/useSharing';
 import { format } from '@/utils/dateFormat';
 
@@ -19,33 +20,8 @@ export default function TodoModal({ isOpen, onClose, onSubmit, isLoading, todo =
   const [isAssigneeDropdownOpen, setIsAssigneeDropdownOpen] = useState(false);
   const [assigneeSearchQuery, setAssigneeSearchQuery] = useState('');
 
-  const { data: people = [], isLoading: isPeopleLoading } = usePeople({}, { enabled: isOpen });
+  const selectedPersons = usePeopleByIds(selectedPersonIds, { enabled: isOpen, withPhoto: true });
   const { data: assigneeOptions = [], isLoading: isAssigneeLoading } = useUserSearch(assigneeSearchQuery);
-
-  // Filter and sort people based on search query
-  const filteredPeople = useMemo(() => {
-    const query = personSearchQuery.toLowerCase().trim();
-    let filtered = people;
-
-    if (query) {
-      filtered = people.filter(person =>
-        person.name?.toLowerCase().includes(query) ||
-        person.first_name?.toLowerCase().includes(query) ||
-        person.last_name?.toLowerCase().includes(query)
-      );
-    }
-
-    // Sort alphabetically by name
-    return [...filtered].sort((a, b) =>
-      (a.name || '').localeCompare(b.name || '')
-    );
-  }, [people, personSearchQuery]);
-
-  // Get selected persons details
-  const selectedPersons = useMemo(() =>
-    people.filter(p => selectedPersonIds.includes(p.id)),
-    [people, selectedPersonIds]
-  );
 
   // Get tomorrow's date in YYYY-MM-DD format (default for new todos)
   const getTomorrowDate = () => {
@@ -530,42 +506,7 @@ export default function TodoModal({ isOpen, onClose, onSubmit, isLoading, todo =
                   </div>
                 </div>
 
-                {/* People list */}
-                <div className="overflow-y-auto max-h-48">
-                  {isPeopleLoading ? (
-                    <div className="p-3 text-center text-gray-500 dark:text-gray-400 text-sm">
-                      Laden...
-                    </div>
-                  ) : filteredPeople.length > 0 ? (
-                    filteredPeople
-                      .filter(person => !selectedPersonIds.includes(person.id))
-                      .map(person => (
-                        <button
-                          key={person.id}
-                          type="button"
-                          onClick={() => handleAddPerson(person.id)}
-                          className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
-                        >
-                          {person.thumbnail ? (
-                            <img
-                              src={person.thumbnail}
-                              alt={person.name}
-                              className="w-6 h-6 rounded-full object-cover"
-                            />
-                          ) : (
-                            <div className="w-6 h-6 bg-gray-200 dark:bg-gray-600 rounded-full flex items-center justify-center">
-                              <User className="w-4 h-4 text-gray-500 dark:text-gray-400" />
-                            </div>
-                          )}
-                          <span className="text-sm text-gray-900 dark:text-gray-50 truncate">{person.name}</span>
-                        </button>
-                      ))
-                  ) : (
-                    <div className="p-3 text-center text-gray-500 dark:text-gray-400 text-sm">
-                      Geen leden gevonden
-                    </div>
-                  )}
-                </div>
+                <TodoPersonOptions query={personSearchQuery} selectedIds={selectedPersonIds} onSelect={handleAddPerson} />
               </div>
             )}
           </div>

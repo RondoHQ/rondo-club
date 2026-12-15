@@ -938,9 +938,10 @@ export default function PeopleList() {
 
   // Fetch all teams for bulk organization modal (sorted alphabetically)
   const { data: allTeamsData } = useQuery({
-    queryKey: ['teams', 'all'],
+    queryKey: ['teams', 'bulk-organization-options'],
+    enabled: showBulkOrganizationModal,
     queryFn: async () => {
-      const response = await wpApi.getTeams({ per_page: 100 });
+      const response = await wpApi.getTeams({ per_page: 100, _fields: 'id,title' });
       return response.data
         .map(team => ({
           id: team.id,
@@ -1281,6 +1282,7 @@ export default function PeopleList() {
       // Fetch all teams in one request
       const response = await wpApi.getTeams({
         per_page: 100,
+        _fields: 'id,title',
         include: teamIds.join(','),
       });
       return response.data;
@@ -1370,7 +1372,7 @@ export default function PeopleList() {
       const exportTeamMap = {};
       for (let i = 0; i < allTeamIds.length; i += 100) {
         const chunk = allTeamIds.slice(i, i + 100);
-        const response = await wpApi.getTeams({ per_page: 100, include: chunk.join(',') });
+        const response = await wpApi.getTeams({ per_page: 100, _fields: 'id,title', include: chunk.join(',') });
         (response.data || []).forEach(team => {
           exportTeamMap[team.id] = getTeamName(team);
         });

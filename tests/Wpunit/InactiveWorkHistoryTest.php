@@ -12,6 +12,33 @@ use Tests\Support\RondoTestCase;
 
 class InactiveWorkHistoryTest extends RondoTestCase {
 
+	public function test_roster_counts_follow_role_and_membership_changes(): void {
+		wp_set_current_user( 1 );
+		$team   = $this->createOrganization();
+		$id     = $this->createPerson();
+		$staff  = [
+			'team'       => $team,
+			'job_title'  => 'Trainer',
+			'is_current' => true,
+		];
+		$player = [
+			'team'       => $team,
+			'job_title'  => 'Keeper',
+			'is_current' => true,
+		];
+		Fields::update_for_post( $id, 'work_history', [ $staff ] );
+		$this->assertSame( 1, Teams::get_all_member_counts()[ $team ]['staff'] );
+		Fields::update_for_post( $id, 'work_history', [ $staff, $player ] );
+		$counts = Teams::get_all_member_counts()[ $team ];
+		$this->assertSame( 1, $counts['total'] );
+		$this->assertSame( 1, $counts['players'] );
+		$this->assertSame( 0, $counts['staff'] );
+		update_post_meta( $id, 'former_member', '1' );
+		$this->assertArrayNotHasKey( $team, Teams::get_all_member_counts() );
+		delete_post_meta( $id, 'former_member' );
+		$this->assertSame( 1, Teams::get_all_member_counts()[ $team ]['players'] );
+	}
+
 	public function test_inactive_undated_player_remains_in_history_and_not_current_membership(): void {
 		wp_set_current_user( 1 );
 		$this->bootRestControllers( [ Teams::class ] );

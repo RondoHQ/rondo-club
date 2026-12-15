@@ -17,12 +17,12 @@ function decodeHtmlEntities(text) {
  */
 function RelationshipItemCompact({ itemId, allowedPostTypes }) {
   const { data: itemData, isLoading } = useQuery({
-    queryKey: ['relationship-item', itemId],
+    queryKey: ['relationship-item', itemId, allowedPostTypes, 'title'],
     queryFn: async () => {
       // Try person first if allowed
       if (allowedPostTypes.includes('person')) {
         try {
-          const response = await wpApi.getPerson(itemId);
+          const response = await wpApi.getPerson(itemId, { _fields: 'id,title' });
           return { name: getPersonName(response.data) };
         } catch {
           // Not a person, try team
@@ -32,7 +32,7 @@ function RelationshipItemCompact({ itemId, allowedPostTypes }) {
       // Try team if allowed
       if (allowedPostTypes.includes('team')) {
         try {
-          const response = await wpApi.getTeam(itemId);
+          const response = await wpApi.getTeam(itemId, { _fields: 'id,title' });
           return { name: getTeamName(response.data) };
         } catch {
           // Not found
