@@ -1228,7 +1228,7 @@ class UserSettings extends Base {
 			}
 		}
 
-		return [
+		$data = [
 			'id'                             => $user_id,
 			'name'                           => $user->display_name,
 			'email'                          => \Rondo\Users\UserProvisioning::contact_email( $user_id ) ?: $user->user_email,
@@ -1294,6 +1294,12 @@ class UserSettings extends Base {
 			'can_switch_accounts'            => \Rondo\Users\AccountSwitcher::available(),
 			'feedback_intro_seen'            => get_user_meta( $user_id, self::FEEDBACK_INTRO_SEEN_META, true ) !== '',
 		];
+
+		if ( $data['can_access_fairplay'] || $data['can_access_financieel'] ) {
+			$data['current_discipline_season_id'] = \Rondo\Core\Taxonomies::get_current_season()->term_id ?? null;
+		}
+
+		return $data;
 	}
 
 	/**

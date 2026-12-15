@@ -1,10 +1,40 @@
-import { lazy } from 'react';
+import { createElement, lazy, useEffect, useState } from 'react';
+import { ContentLoadingSpinner } from '@/components/LoadingSpinner';
 
-// Use the very same import for navigation intent and React.lazy.
+// Render preloaded modules synchronously. Passing an already resolved import
+// through React.lazy can still suspend and throttle the first page commit.
 const loaders = new Map();
 function page(path, load) {
-  loaders.set(path, load);
-  return lazy(load);
+  let loaded;
+  let pending;
+  function start() {
+    pending ??= load().then(module => {
+      loaded = module;
+      return module;
+    }).catch(error => {
+      pending = undefined;
+      throw error;
+    });
+    return pending;
+  }
+  loaders.set(path, start);
+
+  return function Page(props) {
+    const [module, setModule] = useState(() => loaded);
+    const [error, setError] = useState(null);
+    useEffect(() => {
+      if (module) return;
+      let active = true;
+      start().then(
+        result => { if (active) setModule(result); },
+        reason => { if (active) setError(reason); },
+      );
+      return () => { active = false; };
+    }, [module]);
+
+    if (error) throw error;
+    return module ? createElement(module.default, props) : createElement(ContentLoadingSpinner);
+  };
 }
 
 export function preloadPage(path) {

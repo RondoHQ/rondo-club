@@ -1,4 +1,5 @@
-import { invoiceQuery, invoiceTableQuery, invoiceTableStatus } from '@/hooks/useInvoices';
+import { disciplineCasesQuery, disciplineNamesQuery, disciplineTeamsQuery } from '@/hooks/useDisciplineCases';
+import { allInvoicedCaseIdsQuery, invoiceQuery, invoiceTableQuery, invoiceTableStatus } from '@/hooks/useInvoices';
 import { feeListQuery } from '@/hooks/useFees';
 import api, { wpApi } from './client';
 
@@ -22,7 +23,24 @@ export const financeInvoices = invoiceQuery({ view: 'dashboard' });
 export const financeFees = feeListQuery({ view: 'dashboard' });
 
 export function preloadPageData(client, path, user, rawStatus = null) {
-  if (path === '/financien' && user?.can_access_financieel) {
+  const finance = path === '/financien' && user?.can_access_financieel;
+  const fairplay = path === '/tuchtzaken' && user?.can_access_fairplay;
+  if (finance || (fairplay && user.can_edit_financieel)) {
+    void client.prefetchQuery(allInvoicedCaseIdsQuery);
+  }
+  if ((finance || fairplay) && user.current_discipline_season_id !== undefined) {
+    const query = disciplineCasesQuery(user.current_discipline_season_id);
+    if (fairplay) {
+      void client.prefetchQuery(disciplineTeamsQuery(user.id));
+      void client.fetchQuery(query).then(cases => {
+        const names = disciplineNamesQuery(user.id, cases);
+        if (names.enabled) return client.prefetchQuery(names);
+      }).catch(() => {}); // The mounted query handles errors.
+    } else {
+      void client.prefetchQuery(query);
+    }
+  }
+  if (finance) {
     void client.prefetchQuery(financeInvoices);
     void client.prefetchQuery(financeFees);
   }

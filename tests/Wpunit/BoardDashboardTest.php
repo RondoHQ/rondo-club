@@ -23,6 +23,20 @@ class BoardDashboardTest extends RondoTestCase {
 		add_filter( 'pre_wp_mail', '__return_true' );
 	}
 
+	public function test_fairplay_user_receives_the_discipline_season_including_when_unset(): void {
+		wp_get_current_user()->add_cap( 'fairplay' );
+		$me = static fn() => rest_do_request( new \WP_REST_Request( 'GET', '/rondo/v1/user/me' ) )->get_data();
+
+		$data = $me();
+		$this->assertArrayHasKey( 'current_discipline_season_id', $data );
+		$this->assertNull( $data['current_discipline_season_id'] );
+
+		$season = wp_insert_term( 'Test season', 'seizoen' );
+		$this->assertNotWPError( $season );
+		update_term_meta( $season['term_id'], 'is_current_season', '1' );
+		$this->assertSame( $season['term_id'], $me()['current_discipline_season_id'] );
+	}
+
 	private function workspace(): array {
 		$response = rest_do_request( new \WP_REST_Request( 'GET', '/rondo/v1/dashboard/workspace' ) );
 		$this->assertSame( 200, $response->get_status() );

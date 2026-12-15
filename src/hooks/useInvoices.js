@@ -330,14 +330,18 @@ export function useResetPaymentState() {
  * @param {object} options - TanStack Query options
  * @returns {object} Query result with array of invoiced case IDs
  */
+export const allInvoicedCaseIdsQuery = {
+  queryKey: ['invoiced-case-ids', 'all'],
+  queryFn: async () => {
+    const response = await prmApi.getAllInvoicedCaseIds();
+    return response.data.case_ids;
+  },
+  staleTime: 30000, // 30 seconds
+};
+
 export function useAllInvoicedCaseIds(options = {}) {
   return useQuery({
-    queryKey: ['invoiced-case-ids', 'all'],
-    queryFn: async () => {
-      const response = await prmApi.getAllInvoicedCaseIds();
-      return response.data.case_ids;
-    },
-    staleTime: 30000, // 30 seconds
+    ...allInvoicedCaseIdsQuery,
     ...options,
   });
 }

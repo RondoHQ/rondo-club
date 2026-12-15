@@ -5,7 +5,7 @@ import PullToRefreshWrapper from '@/components/PullToRefreshWrapper';
 import { financeFees, financeInvoices } from '@/api/pageQueries';
 import { useAllInvoicedCaseIds } from '@/hooks/useInvoices';
 import { feeKeys } from '@/hooks/useFees';
-import { useCurrentSeason, useDisciplineCases } from '@/hooks/useDisciplineCases';
+import { useCurrentSeasonId, useDisciplineCases } from '@/hooks/useDisciplineCases';
 import { formatCurrency } from '@/utils/formatters';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { ContributieOverzicht } from '@/pages/Contributie/ContributieOverzicht';
@@ -118,9 +118,9 @@ export default function FinanceDashboard() {
   const queryClient = useQueryClient();
   const { data: invoiceTotals, error: invoicesError } = useQuery(financeInvoices);
   const { data: feeTotals, error: feesError } = useQuery(financeFees);
-  const { data: currentSeason, isLoading: isLoadingSeason } = useCurrentSeason();
+  const { data: currentSeasonId, isLoading: isLoadingSeason } = useCurrentSeasonId();
   const { data: disciplineCases = [], isLoading: loadingCases } = useDisciplineCases({
-    seizoen: currentSeason?.id || null,
+    seizoen: currentSeasonId,
     enabled: !isLoadingSeason,
   });
   const { data: invoicedCaseIds = [], isLoading: loadingCaseIds } = useAllInvoicedCaseIds();

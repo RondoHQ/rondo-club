@@ -1476,8 +1476,7 @@ class Fees extends Base {
 	 * @return \WP_REST_Response Response with current season data or null.
 	 */
 	public static function get_current_season() {
-		$taxonomies     = new \RONDO_Taxonomies();
-		$current_season = $taxonomies->get_current_season();
+		$current_season = \Rondo\Core\Taxonomies::get_current_season();
 
 		if ( ! $current_season ) {
 			return rest_ensure_response( null );

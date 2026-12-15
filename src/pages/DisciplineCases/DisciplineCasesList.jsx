@@ -1,15 +1,16 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { Download, Gavel } from 'lucide-react';
 import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
   useDisciplineCases,
   useSeasons,
-  useCurrentSeason,
+  useCurrentSeasonId,
+  disciplineNamesQuery,
+  disciplineTeamsQuery,
 } from '@/hooks/useDisciplineCases';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAllInvoicedCaseIds, useBulkCreateInvoices } from '@/hooks/useInvoices';
-import { wpApi } from '@/api/client';
 import DisciplineCaseTable from '@/components/DisciplineCaseTable';
 import { getDoorbelastLabel, isDoorbelastException, isDoorbelastNVT } from '@/utils/disciplineCases';
 import { buildCsv, downloadCsv } from '@/utils/csvExport';
@@ -37,11 +38,10 @@ export default function DisciplineCasesList() {
   const { data: invoicedCaseIds = [] } = useAllInvoicedCaseIds({ enabled: canCreateInvoice });
   const bulkCreate = useBulkCreateInvoices();
 
-  const { data: currentSeason, isLoading: isCurrentSeasonLoading } =
-    useCurrentSeason();
-
-  const [selectedSeasonId, setSelectedSeasonId] = useState(null);
-  const [hasInitialized, setHasInitialized] = useState(false);
+  const { data: currentSeasonId, isLoading: isCurrentSeasonLoading } = useCurrentSeasonId();
+  // Only undefined follows the default. null explicitly selects all seasons.
+  const [seasonOverride, setSelectedSeasonId] = useState();
+  const selectedSeasonId = seasonOverride === undefined ? currentSeasonId : seasonOverride;
 
   const [doorbelastFilter, setDoorbelastFilter] = useState('');
   const [sanctieFilter, setSanctieFilter] = useState('');
@@ -66,15 +66,6 @@ export default function DisciplineCasesList() {
     { id: 'boete', label: 'Boete', isVisible: isVisible('boete') },
   ];
 
-  useEffect(() => {
-    if (currentSeason && !hasInitialized) {
-      setSelectedSeasonId(currentSeason.id);
-      setHasInitialized(true);
-    } else if (!currentSeason && !isCurrentSeasonLoading && !hasInitialized) {
-      setHasInitialized(true);
-    }
-  }, [currentSeason, isCurrentSeasonLoading, hasInitialized]);
-
   const { data: seasons = [] } = useSeasons();
 
   const {
@@ -83,28 +74,10 @@ export default function DisciplineCasesList() {
     error: casesError,
   } = useDisciplineCases({
     seizoen: selectedSeasonId,
-    enabled: hasInitialized,
+    enabled: !isCurrentSeasonLoading,
   });
 
-  const personIds = useMemo(() => {
-    if (!cases) return [];
-    const ids = cases.map((dc) => dc.fields?.person).filter(Boolean);
-    return [...new Set(ids)];
-  }, [cases]);
-
-  const { data: personsData } = useQuery({
-    queryKey: ['people', 'discipline-names', currentUser?.id, personIds.join(',')],
-    queryFn: async () => {
-      if (personIds.length === 0) return [];
-      const response = await wpApi.getPeople({
-        per_page: 100,
-        include: personIds.join(','),
-        _fields: 'id,title.rendered,person_summary',
-      });
-      return response.data;
-    },
-    enabled: personIds.length > 0,
-  });
+  const { data: personsData } = useQuery(disciplineNamesQuery(currentUser?.id, cases));
 
   const personMap = useMemo(() => {
     const map = new Map();
@@ -125,13 +98,7 @@ export default function DisciplineCasesList() {
   }, [personsData]);
 
   // Fetch all teams for speeldag lookup
-  const { data: teamsData } = useQuery({
-    queryKey: ['teams', 'discipline-activities', currentUser?.id],
-    queryFn: async () => {
-      const response = await wpApi.getTeams({ per_page: 100, _fields: 'id,fields.activiteit' });
-      return response.data;
-    },
-  });
+  const { data: teamsData } = useQuery(disciplineTeamsQuery(currentUser?.id));
 
   // Build team ID → speeldag map for resolving numeric team names
   const teamSpeeldagMap = useMemo(() => {
@@ -390,8 +357,7 @@ export default function DisciplineCasesList() {
     downloadCsv(csv, `tuchtzaken-${format(new Date(), 'yyyy-MM-dd')}.csv`);
   };
 
-  const isLoading =
-    isCurrentSeasonLoading || (hasInitialized && isCasesLoading);
+  const isLoading = isCurrentSeasonLoading || isCasesLoading;
 
   return (
     <PullToRefreshWrapper onRefresh={handleRefresh}>
