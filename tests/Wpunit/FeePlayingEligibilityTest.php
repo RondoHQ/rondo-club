@@ -66,6 +66,52 @@ class FeePlayingEligibilityTest extends RondoTestCase {
 		);
 	}
 
+	public function test_badge_retains_uncached_players_and_donors_for_full_calculation(): void {
+		$team = $this->createOrganization( [ 'post_title' => 'Walking Football' ] );
+		$this->calculator( [ $team ] );
+		\Rondo\Fees\FeeServices::reset();
+		try {
+			$player = $this->createPerson(
+				[],
+				[
+					'work_history' => [
+						[
+							'team_id'    => $team,
+							'job_title'  => 'Teamspeler',
+							'is_current' => true,
+						],
+					],
+				]
+				);
+			$donor  = $this->createPerson();
+			update_post_meta(
+				$donor,
+				'work_history',
+				[
+					[
+						'job_title'  => 'Donateur',
+						'is_current' => true,
+					],
+				]
+				);
+			$excluded = $this->createPerson(
+				[],
+				[
+					'spelactiviteit' => 'Voetbal',
+					'leeftijdsgroep' => 'Onder 19',
+				]
+				);
+			update_post_meta( $excluded, '_exclude_from_contributie', 1 );
+			$ids = [ $player, $donor, $excluded, $this->createPerson() ];
+			foreach ( $ids as $id ) {
+				\Rondo\Fees\FeeServices::fee_cache()->clear_fee_cache( $id );
+			}
+			$this->assertSame( [ 0, [ $player, $donor ] ], \Rondo\Fees\PayingMemberCount::screen( $ids, SeasonKey::current() ) );
+		} finally {
+			\Rondo\Fees\FeeServices::reset();
+		}
+	}
+
 	public function test_non_playing_youth_with_only_a_staff_role_is_excluded(): void {
 		$team      = $this->createOrganization( [ 'post_title' => 'Onder 19' ] );
 		$person_id = $this->createPerson(

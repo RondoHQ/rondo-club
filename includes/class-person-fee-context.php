@@ -80,10 +80,11 @@ class PersonFeeContext {
 	 * fee matching.
 	 *
 	 * @param int $person_id The person post ID.
+	 * @param array|null $work_history Optional preloaded positions.
 	 * @return array<string> List of unique werkfuncties.
 	 */
-	public function get_effective_werkfuncties( int $person_id ): array {
-		$work_history = \Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' ) ?: [];
+	public function get_effective_werkfuncties( int $person_id, ?array $work_history = null ): array {
+		$work_history ??= \Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' ) ?: [];
 		if ( empty( $work_history ) ) {
 			return [];
 		}
@@ -158,11 +159,12 @@ class PersonFeeContext {
 	 * to prevent non-players from being assigned team-based fees.
 	 *
 	 * @param int $person_id The person post ID.
+	 * @param array|null $work_history Optional preloaded positions.
 	 * @return array<int> Array of unique team IDs.
 	 */
-	public function get_current_teams( int $person_id ): array {
-		$work_history = \Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' ) ?: [];
-		$team_ids     = [];
+	public function get_current_teams( int $person_id, ?array $work_history = null ): array {
+		$work_history ??= \Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' ) ?: [];
+		$team_ids       = [];
 
 		if ( empty( $work_history ) ) {
 			return [];
@@ -219,14 +221,22 @@ class PersonFeeContext {
 			return false;
 		}
 
-		$lid_sinds = $this->parse_membership_date( \Rondo\Fields\Fields::get_for_post( $person_id, 'lid_sinds' ) );
-		$lid_tot   = $this->parse_membership_date( \Rondo\Fields\Fields::get_for_post( $person_id, 'lid_tot' ) );
+		return $this->membership_overlaps_season(
+			\Rondo\Fields\Fields::get_for_post( $person_id, 'lid_sinds' ),
+			\Rondo\Fields\Fields::get_for_post( $person_id, 'lid_tot' ),
+			$season ?? SeasonKey::current()
+		);
+	}
+
+	/** Require a verified membership interval for former members. */
+	public function membership_overlaps_season( $start, $end, string $season ): bool {
+		$lid_sinds = $this->parse_membership_date( $start );
+		$lid_tot   = $this->parse_membership_date( $end );
 
 		if ( $lid_sinds === null || $lid_tot === null ) {
 			return false;
 		}
 
-		$season            = $season ?? SeasonKey::current();
 		$season_start_year = (int) substr( $season, 0, 4 );
 		$season_end_year   = (int) substr( $season, 5, 4 );
 		$season_start      = sprintf( '%04d-07-01', $season_start_year );

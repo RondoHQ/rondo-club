@@ -10,6 +10,7 @@ namespace Rondo\REST;
 
 use Rondo\Fees\FeeServices;
 use Rondo\Fees\SeasonKey;
+use Rondo\Fees\PayingMemberCount;
 use Rondo\Finance\MembershipContributionSummary;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -598,15 +599,20 @@ class Fees extends Base {
 			}
 		}
 
+		$person_ids = $query->posts;
+		if ( $count_only && $person_ids ) {
+			[ $paying, $person_ids ] = PayingMemberCount::screen( $person_ids, $season );
+		}
+
 		// Fee eligibility reads post types as well as metadata for every person.
-		if ( $query->posts ) {
-			_prime_post_caches( $query->posts, false );
+		if ( $person_ids ) {
+			_prime_post_caches( $person_ids, false );
 		}
 
 		$results      = [];
 		$uncached_ids = [];
 
-		foreach ( $query->posts as $person_id ) {
+		foreach ( $person_ids as $person_id ) {
 			$is_former = ! empty( get_post_meta( $person_id, 'former_member', true ) );
 
 			// Former members must have a verified membership interval that
@@ -631,7 +637,7 @@ class Fees extends Base {
 			}
 
 			if ( $count_only ) {
-				if ( (float) ( $fee_data['final_fee'] ?? 0 ) > 0 ) {
+				if ( PayingMemberCount::is_paying( $fee_data ) ) {
 					++$paying;
 				}
 				continue;

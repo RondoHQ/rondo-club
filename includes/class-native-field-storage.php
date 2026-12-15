@@ -40,7 +40,6 @@ final class NativeFieldStorage {
 
 	/** Read selected non-repeating fields for already authorized posts without filling the full meta cache. */
 	public static function read_post_columns( string $context, array $ids, array $names ): array {
-		global $wpdb;
 		if ( ! $ids || ! $names ) {
 			return [];
 		}
@@ -53,41 +52,57 @@ final class NativeFieldStorage {
 			$definitions[ $name ] = $definition;
 		}
 
-		$filtered = has_filter( 'get_post_metadata' );
-		$meta     = [];
-		if ( $filtered ) {
+		$meta = self::post_meta_snapshot( $ids, array_column( $definitions, 'storage_name' ) );
+		if ( $meta === null ) {
 			update_meta_cache( 'post', $ids );
-		} else {
-			$keys      = array_column( $definitions, 'storage_name' );
-			$id_slots  = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
-			$key_slots = implode( ',', array_fill( 0, count( $keys ), '%s' ) );
-			// Match WordPress's first value when duplicate keys exist.
-			// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			$rows = $wpdb->get_results(
-				$wpdb->prepare(
-					"SELECT post_id, meta_key, meta_value FROM {$wpdb->postmeta}
-					WHERE post_id IN ($id_slots) AND meta_key IN ($key_slots) ORDER BY meta_id",
-					array_merge( $ids, $keys )
-				)
-			);
-			// phpcs:enable
-			foreach ( $rows as $row ) {
-				$meta[ $row->post_id ][ $row->meta_key ][] = $row->meta_value;
-			}
 		}
 		$result = [];
 		foreach ( $ids as $id ) {
 			foreach ( $definitions as $name => $definition ) {
-				$result[ $id ][ $name ] = self::read( 'post', $id, $definition, $filtered ? null : ( $meta[ $id ] ?? [] ) );
+				$result[ $id ][ $name ] = self::read( 'post', $id, $definition, $meta === null ? null : ( $meta[ $id ] ?? [] ) );
 			}
 		}
 		return $result;
 	}
 
+	/**
+	 * Read selected raw rows in WordPress cache format without publishing a partial cache.
+	 * Null means the caller must use normal WordPress reads (filters or query failure).
+	 */
+	public static function post_meta_snapshot( array $ids, array $keys ): ?array {
+		global $wpdb;
+		if ( has_filter( 'get_post_metadata' ) ) {
+			return null;
+		}
+		if ( ! $ids || ! $keys ) {
+			return [];
+		}
+		$meta      = [];
+		$id_slots  = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+		$key_slots = implode( ',', array_fill( 0, count( $keys ), '%s' ) );
+		// Match WordPress's first value when duplicate keys exist.
+		// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT post_id, meta_key, meta_value FROM {$wpdb->postmeta}
+				WHERE post_id IN ($id_slots) AND meta_key IN ($key_slots) ORDER BY meta_id",
+				array_merge( $ids, $keys )
+			)
+		);
+		// phpcs:enable
+		if ( $wpdb->last_error || ! is_array( $rows ) ) {
+			return null;
+		}
+		foreach ( $rows as $row ) {
+			$meta[ $row->post_id ][ $row->meta_key ][] = $row->meta_value;
+		}
+		return $meta;
+	}
+
 	/** @return mixed */
-	public static function read_post( int $post_id, array $definition ) {
+	public static function read_post( int $post_id, array $definition, ?array $meta = null ) {
 		// Numbered repeaters can involve dozens of keys for a single field.
-		$meta = $definition['type'] === 'repeater' && ! has_filter( 'get_post_metadata' )
+		$meta ??= $definition['type'] === 'repeater' && ! has_filter( 'get_post_metadata' )
 			? ( get_post_meta( $post_id ) ?: [] )
 			: null;
 		return self::read( 'post', $post_id, $definition, $meta );

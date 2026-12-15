@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.183.2] - 2026-12-15
+
+### Changed
+
+- The paying-member badge now reads selected membership and work history fields on a cache miss. Expired fees and new matches still go through the full fee calculation.
+
 ## [35.183.1] - 2026-12-15
 
 ### Changed

@@ -78,6 +78,39 @@ class SidebarCountsTest extends RondoTestCase {
 		}
 	}
 
+	public function test_badge_checks_former_membership_and_overnight_role_expiry(): void {
+		$cache  = FeeServices::fee_cache();
+		$fee    = [
+			'category'  => 'donateur',
+			'final_fee' => 57,
+		];
+		$season = \Rondo\Fees\SeasonKey::current();
+		$start  = substr( $season, 0, 4 ) . '-07-01';
+		foreach ( [ $start, '2000-06-30', '' ] as $end ) {
+			$id = $this->createPerson(
+				[],
+				[
+					'former_member' => true,
+					'lid_sinds'     => '1999-01-01',
+					'lid_tot'       => $end,
+				]
+				);
+			$cache->save_fee_cache( $id, $fee );
+		}
+		$key = $cache->get_fee_cache_meta_key( $season );
+		foreach ( [ '-1 day', '+1 day' ] as $offset ) {
+			$id = $this->createPerson();
+			update_post_meta( $id, 'work_history', 1 );
+			update_post_meta( $id, 'work_history_0_end_date', current_datetime()->modify( $offset )->format( 'Ymd' ) );
+			$cache->save_fee_cache( $id, $fee );
+			$stored                  = get_post_meta( $id, $key, true );
+			$stored['calculated_at'] = current_datetime()->modify( '-2 days' )->format( 'Y-m-d H:i:s' );
+			update_post_meta( $id, $key, $stored );
+		}
+		// Only the member who left on July 1 and the role ending tomorrow remain.
+		$this->assertSame( [ 'count' => 2 ], $this->get( 'fees/paying-count' )->get_data() );
+	}
+
 	public function test_fee_count_matches_positive_current_fees_and_ignores_forecast_parameters(): void {
 		foreach ( [ 0, 25.5, 120 ] as $amount ) {
 			$id = $this->createPerson();

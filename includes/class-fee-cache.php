@@ -251,9 +251,10 @@ class FeeCache {
 	 *
 	 * @param int   $person_id Person post ID.
 	 * @param array $cached    Cached fee payload.
+	 * @param array|null $work_history Optional preloaded position end dates.
 	 * @return bool True when the cached calculation must be replaced.
 	 */
-	private function is_cache_stale( int $person_id, array $cached ): bool {
+	public function is_cache_stale( int $person_id, array $cached, ?array $work_history = null ): bool {
 		if ( (int) ( $cached['cache_version'] ?? 0 ) !== self::CACHE_VERSION ) {
 			return true;
 		}
@@ -269,7 +270,7 @@ class FeeCache {
 			return false;
 		}
 
-		$work_history = \Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' );
+		$work_history ??= \Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' );
 		if ( ! is_array( $work_history ) ) {
 			return false;
 		}

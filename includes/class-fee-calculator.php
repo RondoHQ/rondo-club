@@ -116,16 +116,25 @@ class FeeCalculator {
 			return null;
 		}
 
+		return $this->calculate_base_from_fields(
+			$person_id,
+			$season,
+			\Rondo\Fields\Fields::get_for_post( $person_id, 'spelactiviteit' ),
+			\Rondo\Fields\Fields::get_for_post( $person_id, 'leeftijdsgroep' ),
+			\Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' ) ?: []
+		);
+	}
+
+	/** Match a non-excluded person's fee category from a single snapshot. */
+	public function calculate_base_from_fields( int $person_id, ?string $season, $activity, $leeftijdsgroep, array $history ): ?array {
 		// Age-based fees apply only to players. Sportlink's game activity is the
 		// primary signal; a current player role is the fallback for valid cases
 		// such as recreational teams whose activity is not populated. Function-
 		// based categories (for example Donateur) remain eligible without either.
-		$spelactiviteit  = trim( (string) \Rondo\Fields\Fields::get_for_post( $person_id, 'spelactiviteit' ) );
-		$teams           = $this->person_context->get_current_teams( $person_id );
+		$spelactiviteit  = trim( (string) $activity );
+		$teams           = $this->person_context->get_current_teams( $person_id, $history );
 		$has_play_signal = ( $spelactiviteit !== '' && $spelactiviteit !== '-' ) || ! empty( $teams );
 
-		// Get leeftijdsgroep from person
-		$leeftijdsgroep     = \Rondo\Fields\Fields::get_for_post( $person_id, 'leeftijdsgroep' );
 		$age_class_category = null;
 
 		// Parse age group if available
@@ -159,7 +168,7 @@ class FeeCalculator {
 
 		// Check werkfunctie matching (config-driven)
 		$werkfuncties = $this->person_context->normalize_werkfuncties_for_fee_match(
-			$this->person_context->get_effective_werkfuncties( $person_id )
+			$this->person_context->get_effective_werkfuncties( $person_id, $history )
 		);
 		if ( ! empty( $werkfuncties ) ) {
 			$werkfunctie_matched_category = $this->category_resolver->get_category_by_werkfunctie_match( $werkfuncties, $season );
