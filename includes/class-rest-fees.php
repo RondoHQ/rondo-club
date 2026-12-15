@@ -566,7 +566,7 @@ class Fees extends Base {
 		$outstanding = 0.0;
 		foreach ( $data['members'] as $member ) {
 			if ( $member['nikki_total'] === null ) {
-				if ( (float) $member['final_fee'] > 0 ) {
+				if ( PayingMemberCount::is_paying( $member ) ) {
 					$candidates[] = $member['id'];
 				}
 				continue;
@@ -577,7 +577,7 @@ class Fees extends Base {
 		}
 		$invoiced = MembershipContributionSummary::finance_people_with_invoice( $candidates, $season );
 		return rest_ensure_response(
-			[
+			$this->summarize_members( $data ) + [
 				'billing_method' => $data['billing_method'],
 				'uninvoiced'     => count( array_diff( $candidates, $invoiced ) ),
 				'received'       => round( $received, 2 ),
@@ -627,7 +627,7 @@ class Fees extends Base {
 				md5( implode( ',', $query->posts ) ),
 				md5( wp_json_encode( $rules ) ),
 			];
-			$row_key   = 'contribution_v1_' . get_current_user_id();
+			$row_key   = 'contribution_v2_' . get_current_user_id();
 			if ( $cache_rows ) {
 				$rows = wp_cache_get_salted( $row_key, 'rondo_fee_rows', $salt );
 				if ( is_array( $rows ) ) {
@@ -864,13 +864,15 @@ class Fees extends Base {
 
 	private function contribution_row( int $id, array $fee ): array {
 		return [
-			'id'                   => $id,
-			'category'             => $fee['category'],
-			'leeftijdsgroep'       => $fee['leeftijdsgroep'] ?? null,
-			'base_fee'             => $fee['base_fee'],
-			'family_discount_rate' => $fee['family_discount_rate'] ?? 0.0,
-			'prorata_percentage'   => $fee['prorata_percentage'] ?? 1.0,
-			'final_fee'            => $fee['final_fee'],
+			'id'                     => $id,
+			'category'               => $fee['category'],
+			'leeftijdsgroep'         => $fee['leeftijdsgroep'] ?? null,
+			'base_fee'               => $fee['base_fee'],
+			'family_discount_amount' => $fee['family_discount_amount'] ?? 0,
+			'fee_after_discount'     => $fee['fee_after_discount'] ?? ( $fee['base_fee'] - ( $fee['family_discount_amount'] ?? 0 ) ),
+			'family_discount_rate'   => $fee['family_discount_rate'] ?? 0.0,
+			'prorata_percentage'     => $fee['prorata_percentage'] ?? 1.0,
+			'final_fee'              => $fee['final_fee'],
 		];
 	}
 
@@ -904,28 +906,58 @@ class Fees extends Base {
 		);
 	}
 
-	/**
-	 * Get fee summary aggregated by category.
-	 *
-	 * Lightweight endpoint for the Overzicht tab — reads fee cache rows in one
-	 * query and aggregates in PHP. Current-season rows pass through the cache and
-	 * former-member validity checks so the summary cannot disagree with the list.
-	 *
-	 * @param \WP_REST_Request $request Request object.
-	 * @return \WP_REST_Response
-	 */
+	/** Aggregate the same scoped, expiry-checked rows already used by the financial dashboard. */
+	private function summarize_members( array $data ): array {
+		$aggregates = [];
+		$eligible   = [];
+		foreach ( $data['members'] as $member ) {
+			$cat                  = $member['category'];
+			$aggregates[ $cat ] ??= [
+				'count'              => 0,
+				'base_fee'           => 0,
+				'family_discount'    => 0,
+				'fee_after_discount' => 0,
+				'prorata_amount'     => 0,
+				'final_fee'          => 0,
+			];
+			++$aggregates[ $cat ]['count'];
+			$aggregates[ $cat ]['base_fee']           += $member['base_fee'];
+			$aggregates[ $cat ]['family_discount']    += $member['family_discount_amount'];
+			$aggregates[ $cat ]['fee_after_discount'] += $member['fee_after_discount'];
+			$aggregates[ $cat ]['prorata_amount']     += $member['fee_after_discount'] - $member['final_fee'];
+			$aggregates[ $cat ]['final_fee']          += $member['final_fee'];
+			if ( PayingMemberCount::is_paying( $member ) ) {
+				$eligible[] = $member['id'];
+			}
+		}
+		unset( $data['members'] );
+		return [
+			'summary'      => $this->finish_summary( $data, $aggregates, $eligible ),
+			'paying_count' => count( $eligible ),
+		];
+	}
+
+	private function finish_summary( array $data, array $aggregates, array $eligible ): array {
+		foreach ( $aggregates as &$agg ) {
+			foreach ( [ 'base_fee', 'family_discount', 'fee_after_discount', 'prorata_amount', 'final_fee' ] as $field ) {
+				$agg[ $field ] = round( $agg[ $field ], 2 );
+			}
+		}
+		unset( $agg );
+		$data['aggregates'] = $aggregates;
+		// Invoices change independently of fee calculations. Check their presence live.
+		$data['pending_invoice_count'] = \Rondo\Finance\BulkInvoiceCreator::count_people_without_invoice( $eligible, $data['season'] );
+		return $data;
+	}
+
+	/** Current fees reuse the member list. Historical and forecast reads use saved season records. */
 	public function get_fee_summary( $request ) {
 		global $wpdb;
-
-		$forecast = $request->get_param( 'forecast' );
-
-		if ( $forecast ) {
-			$season = SeasonKey::next();
-		} else {
-			$season = $request->get_param( 'season' );
-			if ( $season === null ) {
-				$season = SeasonKey::current();
-			}
+		$forecast = (bool) $request->get_param( 'forecast' );
+		$season   = $forecast ? SeasonKey::next() : ( $request->get_param( 'season' ) ?? SeasonKey::current() );
+		if ( ! $forecast && $season === SeasonKey::current() ) {
+			$data = $this->fee_list_response( $season, false, false, true )->get_data();
+			return rest_ensure_response( $this->summarize_members( $data )['summary'] );
 		}
 
 		// Single SQL query to read only the fee cache meta values.
@@ -972,7 +1004,7 @@ class Fees extends Base {
 		$aggregates           = [];
 		$total_members        = 0;
 		$processed_person_ids = [];
-		$invoice_eligible_ids = [];
+		$members              = [];
 
 		if ( ! $forecast && ! empty( $rows ) ) {
 			update_meta_cache( 'post', array_map( 'intval', wp_list_pluck( $rows, 'post_id' ) ) );
@@ -1049,80 +1081,18 @@ class Fees extends Base {
 				$aggregates[ $cat ]['prorata_amount']     += 0; // No pro-rata in forecast
 				$aggregates[ $cat ]['final_fee']          += $final_fee;
 			} else {
-				$cat = $fee_data['category'];
-				if ( ! isset( $aggregates[ $cat ] ) ) {
-					$aggregates[ $cat ] = [
-						'count'              => 0,
-						'base_fee'           => 0,
-						'family_discount'    => 0,
-						'fee_after_discount' => 0,
-						'prorata_amount'     => 0,
-						'final_fee'          => 0,
-					];
-				}
-				++$aggregates[ $cat ]['count'];
-				$aggregates[ $cat ]['base_fee']        += $fee_data['base_fee'] ?? 0;
-				$aggregates[ $cat ]['family_discount'] += $fee_data['family_discount_amount'] ?? 0;
-
-				// fee_after_discount exists in cache since calculate_full_fee (line 1702 in class-membership-fees.php)
-				// Fallback calculation for older caches
-				$fee_after_discount                        = $fee_data['fee_after_discount'] ?? ( $fee_data['base_fee'] - $fee_data['family_discount_amount'] );
-				$aggregates[ $cat ]['fee_after_discount'] += $fee_after_discount;
-
-				// prorata_amount = fee_after_discount - final_fee
-				$final_fee                             = $fee_data['final_fee'] ?? 0;
-				$prorata_amount                        = $fee_after_discount - $final_fee;
-				$aggregates[ $cat ]['prorata_amount'] += $prorata_amount;
-
-				$aggregates[ $cat ]['final_fee'] += $final_fee;
-				if ( $final_fee > 0 ) {
-					$invoice_eligible_ids[] = $person_id;
-				}
+				$members[] = $this->contribution_row( $person_id, $fee_data );
 			}
 			++$total_members;
 		}
 
-		// Round aggregated values to avoid floating point artifacts
-		foreach ( $aggregates as &$agg ) {
-			$agg['base_fee']           = round( $agg['base_fee'], 2 );
-			$agg['family_discount']    = round( $agg['family_discount'], 2 );
-			$agg['fee_after_discount'] = round( $agg['fee_after_discount'], 2 );
-			$agg['prorata_amount']     = round( $agg['prorata_amount'], 2 );
-			$agg['final_fee']          = round( $agg['final_fee'], 2 );
+		$data = $this->format_fee_list( $season, false, $members )->get_data();
+		if ( ! $forecast ) {
+			return rest_ensure_response( $this->summarize_members( $data )['summary'] );
 		}
-		unset( $agg );
-
-		// Get category metadata for frontend
-		$categories_raw  = FeeServices::settings()->get_categories_for_season( $season );
-		$categories_meta = [];
-		foreach ( $categories_raw as $slug => $category ) {
-			$categories_meta[ $slug ] = [
-				'label'      => $category['label'] ?? $slug,
-				'sort_order' => $category['sort_order'] ?? 999,
-				'is_youth'   => $category['is_youth'] ?? false,
-			];
-		}
-
-		$billing_method             = FeeServices::settings()->get_billing_method( $season );
-		$installment_plan_3_enabled = FeeServices::settings()->get_installment_plan_3_enabled( $season );
-		$installment_plan_8_enabled = FeeServices::settings()->get_installment_plan_8_enabled( $season );
-		$pending_invoice_count      = $forecast
-			? 0
-			: \Rondo\Finance\BulkInvoiceCreator::count_people_without_invoice( $invoice_eligible_ids, $season );
-
-		return rest_ensure_response(
-			[
-				'season'                     => $season,
-				'forecast'                   => false,
-				'total'                      => $total_members,
-				'aggregates'                 => $aggregates,
-				'categories'                 => $categories_meta,
-				'billing_method'             => $billing_method,
-				'installment_plan_3_enabled' => $installment_plan_3_enabled,
-				'installment_plan_8_enabled' => $installment_plan_8_enabled,
-				'pending_invoice_count'      => $pending_invoice_count,
-			]
-		);
+		unset( $data['members'] );
+		$data['total'] = $total_members;
+		return rest_ensure_response( $this->finish_summary( $data, $aggregates, [] ) );
 	}
 
 	/**

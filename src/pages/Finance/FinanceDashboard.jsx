@@ -182,7 +182,7 @@ export default function FinanceDashboard() {
             <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Contributie overzicht</h2>
           </div>
           <div className="p-4">
-            <ContributieOverzicht />
+            <ContributieOverzicht summary={feeTotals?.summary} />
           </div>
         </section>
 

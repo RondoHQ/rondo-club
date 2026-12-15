@@ -142,6 +142,41 @@ class SidebarCountsTest extends RondoTestCase {
 		$this->assertSame( 403, $this->get( 'invoices', [ 'view' => 'table' ] )->get_status() );
 	}
 
+	public function test_dashboard_and_season_summary_share_discounts_and_positive_fee_counts(): void {
+		$cache = FeeServices::fee_cache();
+		foreach ( [ 0, 40 ] as $final ) {
+			$id = $this->createPerson();
+			$cache->save_fee_cache(
+				$id,
+				[
+					'category'               => 'junior',
+					'base_fee'               => 100,
+					'family_discount_amount' => 20,
+					'final_fee'              => $final,
+				]
+			);
+		}
+		$dashboard = $this->get( 'fees', [ 'view' => 'dashboard' ] )->get_data();
+		$summary   = $dashboard['summary'];
+		$this->assertArrayNotHasKey( 'members', $summary );
+		$this->assertSame( 1, $dashboard['paying_count'] );
+		$this->assertSame( $this->get( 'fees/paying-count' )->get_data()['count'], $dashboard['paying_count'] );
+		$this->assertSame( $summary, $this->get( 'fees/summary' )->get_data() );
+		$this->assertSame( 1, $summary['pending_invoice_count'] );
+		$this->assertSame( 2, $summary['total'] );
+		$this->assertEquals(
+			[
+				'count'              => 2,
+				'base_fee'           => 200,
+				'family_discount'    => 40,
+				'fee_after_discount' => 160,
+				'prorata_amount'     => 120,
+				'final_fee'          => 40,
+			],
+			$summary['aggregates']['junior']
+		);
+	}
+
 	public function test_badges_require_finance_read_access(): void {
 		wp_set_current_user( $this->createRondoUser() );
 		foreach ( [ 'fees/paying-count', 'invoices/open-count' ] as $path ) {

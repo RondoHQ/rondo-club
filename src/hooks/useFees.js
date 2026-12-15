@@ -1,4 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { pollInvoiceJob } from '@/utils/invoiceJob';
 import { prmApi } from '@/api/client';
 
 /**
@@ -24,15 +25,13 @@ export function useFeeList(params = {}) {
   return useQuery(feeListQuery(params));
 }
 
-export function feeSummaryQuery(params = {}) {
-  return {
+export function useFeeForecast(enabled) {
+  const params = { forecast: true };
+  return useQuery({
+    enabled,
     queryKey: feeKeys.summary(params),
     queryFn: async () => (await prmApi.getFeeSummary(params)).data,
-  };
-}
-
-export function useFeeSummary(params = {}) {
-  return useQuery(feeSummaryQuery(params));
+  });
 }
 
 /**
@@ -61,14 +60,11 @@ export function usePersonFee(personId, params = {}) {
  * @returns {Object} Query result with data (job status), isLoading, error
  */
 export function useBulkInvoiceJob(processBatches = false) {
+  const client = useQueryClient();
   return useQuery({
     queryKey: feeKeys.bulkJob,
-    queryFn: async () => {
-      const response = processBatches
-        ? await prmApi.processBulkInvoiceJob()
-        : await prmApi.getBulkInvoiceJobStatus();
-      return response.data;
-    },
+    refetchOnMount: 'always',
+    queryFn: () => pollInvoiceJob(client, feeKeys, prmApi, processBatches),
     refetchInterval: (query) => {
       return query.state.data?.status === 'running' ? 2000 : false;
     },

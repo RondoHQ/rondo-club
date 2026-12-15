@@ -58,7 +58,7 @@ import { InstallAppButton } from '@/components/InstallAppButton';
 import { useCreateFeedback } from '@/hooks/useFeedback';
 
 import { preloadPage } from '@/lazyPages';
-import { preloadPageData } from '@/api/pageQueries';
+import { financeFees, financeInvoices, preloadPageData } from '@/api/pageQueries';
 import { prmApi } from '@/api/client';
 import { canAccessFeature } from '@/utils/featureToggles';
 import { canAccessCommunication, canAccessCommunicationItem, communicationNavigation } from '@/utils/communicationNavigation';
@@ -122,7 +122,13 @@ function MenuCount({ count }) {
 }
 
 function useFinanceCount(kind, fetchCount, enabled) {
-  return useQuery({
+  const { pathname } = useLocation();
+  const onDashboard = pathname === '/financien' || pathname === '/financien/';
+  // On the dashboard observe its existing queries, including manual refreshes.
+  const dashboard = kind === 'invoices'
+    ? { ...financeInvoices, select: data => ({ count: data.byStatus.sent + data.byStatus.overdue }) }
+    : { ...financeFees, select: data => ({ count: data.paying_count }) };
+  return useQuery(onDashboard ? { ...dashboard, enabled } : {
     enabled,
     queryKey: ['sidebar', kind, 'count'],
     queryFn: async () => readDashboardResponse(await fetchCount(), kind, reportError),

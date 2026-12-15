@@ -193,10 +193,10 @@ class BulkInvoiceCreator {
 			return $person_ids;
 		}
 
-		update_meta_cache( 'post', $existing_invoice_ids );
 		$invoiced_people = [];
-		foreach ( $existing_invoice_ids as $invoice_id ) {
-			$person_id = (int) \Rondo\Fields\Fields::get_for_post( (int) $invoice_id, 'person' );
+		$links           = \Rondo\Fields\NativeFieldStorage::read_post_columns( 'rondo_invoice', $existing_invoice_ids, [ 'person' ] );
+		foreach ( $links as $link ) {
+			$person_id = (int) $link['person'];
 			if ( $person_id > 0 ) {
 				$invoiced_people[ $person_id ] = true;
 			}

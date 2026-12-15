@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.186.3] - 2026-12-15
+
+### Changed
+
+- Financiën shares the current contribution summary and sidebar counts with the dashboard queries. Forecast data loads when selected.
+- Check invoice presence with only the linked person field. Keep pending invoice counts live when reusing fee rows.
+- Read bulk job status on entry and refresh financial data when a running job completes. Opening a previously completed job no longer repeats the dashboard requests.
+
 ## [35.186.2] - 2026-12-15
 
 ### Changed

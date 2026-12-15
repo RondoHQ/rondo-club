@@ -1,5 +1,5 @@
 import { invoiceQuery, invoiceTableQuery, invoiceTableStatus } from '@/hooks/useInvoices';
-import { feeListQuery, feeSummaryQuery } from '@/hooks/useFees';
+import { feeListQuery } from '@/hooks/useFees';
 import api, { wpApi } from './client';
 
 export const teamsListQuery = {
@@ -25,7 +25,6 @@ export function preloadPageData(client, path, user, rawStatus = null) {
   if (path === '/financien' && user?.can_access_financieel) {
     void client.prefetchQuery(financeInvoices);
     void client.prefetchQuery(financeFees);
-    void client.prefetchQuery(feeSummaryQuery());
   }
   if (path === '/financien/facturen' && user?.can_access_financieel) {
     void client.prefetchQuery(invoiceTableQuery(invoiceTableStatus(rawStatus)));
