@@ -1,6 +1,8 @@
 import { wrapCreateBrowserRouter } from '@sentry/react';
 /* eslint-disable react-refresh/only-export-components */
 import { Suspense } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { prmApi } from '@/api/client';
 import { createBrowserRouter, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
@@ -232,6 +234,23 @@ function KaderOrVrijwilligRedirect({ children }) {
     return <Navigate to={user?.is_sponsor && !user?.is_parent ? '/mijn-gegevens' : '/vrijwillig'} replace />;
   }
   return children;
+}
+
+// Request private contacts only after the access check, in parallel with the page module.
+function MyTeamRoute() {
+  const { data: user } = useCurrentUser();
+  const roster = useQuery({
+    queryKey: ['my-teams', user?.id],
+    queryFn: async () => (await prmApi.getMyTeams()).data,
+    enabled: Boolean(user?.has_my_teams),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    networkMode: 'always',
+  });
+  return <Suspense fallback={<PageLoader />}><MyTeam roster={roster} /></Suspense>;
 }
 
 function DashboardRoute() {
@@ -576,7 +595,7 @@ const router = wrapCreateBrowserRouter(createBrowserRouter)([
           // Mijn gegevens — eigen record + kinderen. Server-side gescoped.
           { path: 'mijn-gegevens', element: <Household /> },
           { path: 'mijn-commissies', element: <CapabilityRoute checkAccess={(user) => user?.has_my_committees}><MyCommittees /></CapabilityRoute> },
-          { path: 'mijn-team', element: <CapabilityRoute checkAccess={(user) => user?.has_my_teams}><MyTeam /></CapabilityRoute> },
+          { path: 'mijn-team', element: <CapabilityRoute checkAccess={(user) => user?.has_my_teams}><MyTeamRoute /></CapabilityRoute> },
           { path: 'mijn-gegevens/pas/:personId', element: <MembershipPass /> },
           { path: 'mijn-toernooien', element: <MyTournaments /> },
           { path: 'mijn-toernooien/:id', element: <TournamentAssignmentRoute><TournamentEntry /></TournamentAssignmentRoute> },

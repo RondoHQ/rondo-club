@@ -208,23 +208,8 @@ export const prmApi = {
   createSponsorContact: (id, data) => api.post(`/rondo/v1/sponsors/${id}/contacts`, data),
   searchSponsorPeople: (search) => api.get('/rondo/v1/sponsor-person-options', { params: { search } }),
   
-  // Dashboard — uses preloaded fetch from wp_head if available
-  getDashboard: async () => {
-    if (window.__dashboardPreload) {
-      try {
-        const preloaded = window.__dashboardPreload;
-        window.__dashboardPreload = null; // Use only once
-        const response = await preloaded;
-        if (response.ok) {
-          const data = await response.json();
-          return { data };
-        }
-      } catch {
-        // Preload failed, fall through to normal fetch
-      }
-    }
-    return api.get('/rondo/v1/dashboard');
-  },
+  getDashboard: () => api.get('/rondo/v1/dashboard'),
+  getNavigationCounts: (params) => api.get('/rondo/v1/dashboard/navigation', { params }),
 
   // Kaderlijst — scoped kader people, visibility enforced server-side.
   getKaderlijstPeople: (params = {}) => api.get('/rondo/v1/kaderlijst/people', { params }),
@@ -250,7 +235,22 @@ export const prmApi = {
   getFilterOptions: () => api.get('/rondo/v1/people/filter-options'),
 
   // Current user
-  getCurrentUser: () => api.get('/rondo/v1/user/me'),
+  getCurrentUser: async () => {
+    const preload = window.__accountPreload;
+    window.__accountPreload = null;
+    if (preload) {
+      try {
+        const response = await preload;
+        if (response?.ok) {
+          const data = await response.json();
+          if (data?.id && Number(data.id) === Number(config.userId)) return { data };
+        }
+      } catch {
+        // Retry through the normal client, including nonce recovery.
+      }
+    }
+    return api.get('/rondo/v1/user/me');
+  },
   markFeedbackIntroSeen: () => api.post('/rondo/v1/user/feedback-intro-seen'),
   changePassword: (data) => api.post('/rondo/v1/user/password', data),
   requestPasswordReset: () => api.post('/rondo/v1/user/password-reset'),

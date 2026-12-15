@@ -93,38 +93,3 @@ export function useCurrentSeason() {
     staleTime: 5 * 60 * 1000,
   });
 }
-
-/**
- * Hook to get count of discipline cases for the current season
- * Used in navigation badge
- */
-export function useDisciplineCasesCount() {
-  const { data: currentSeason, isLoading: isLoadingSeason } = useCurrentSeason();
-
-  // Wait until the season query has settled (loaded or errored), then fetch total count.
-  // If no current season is configured, fetch all cases (seizoen: null).
-  const seasonResolved = !isLoadingSeason;
-  const { data: totalCases, isLoading: isLoadingCases } = useQuery({
-    queryKey: [...disciplineCaseKeys.all, 'count', { seizoen: currentSeason?.id || null }],
-    queryFn: async () => {
-      const params = {
-        per_page: 1,
-        _fields: 'id',
-      };
-
-      if (currentSeason?.id) {
-        params.seizoen = currentSeason.id;
-      }
-
-      const response = await wpApi.getDisciplineCases(params);
-      return parseInt(response.headers?.['x-wp-total'] || '0', 10) || 0;
-    },
-    enabled: seasonResolved,
-    staleTime: 5 * 60 * 1000,
-  });
-
-  return {
-    count: totalCases || 0,
-    isLoading: isLoadingSeason || isLoadingCases,
-  };
-}

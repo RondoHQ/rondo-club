@@ -24,13 +24,13 @@ final class PersonAggregates {
 	}
 
 	/** Recheck visibility on every request. Never share results across users or ID sets. */
-	public static function remember( string $name, array $ids, array $context, callable $build ): array {
+	public static function remember( string $name, array $ids, array $context, callable $build, bool $refresh = false ): array {
 		if ( ! $ids || has_filter( 'get_post_metadata' ) ) {
 			return $build();
 		}
 		$key  = $name . '_' . get_current_user_id();
 		$salt = [ wp_cache_get_last_changed( self::GROUP ), md5( implode( ',', $ids ) ), md5( wp_json_encode( $context ) ) ];
-		$data = wp_cache_get_salted( $key, self::GROUP, $salt );
+		$data = $refresh ? false : wp_cache_get_salted( $key, self::GROUP, $salt );
 		if ( ! is_array( $data ) ) {
 			$data = $build();
 			wp_cache_set_salted( $key, $data, self::GROUP, $salt, 5 * MINUTE_IN_SECONDS );

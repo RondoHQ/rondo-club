@@ -1,22 +1,35 @@
 import { lazy } from 'react';
 
+// Use the very same import for navigation intent and React.lazy.
+const loaders = new Map();
+function page(path, load) {
+  loaders.set(path, load);
+  return lazy(load);
+}
+
+export function preloadPage(path) {
+  const load = loaders.get(path);
+  // A speculative failure should not prevent a normal navigation attempt.
+  if (load) void load().catch(() => {});
+}
+
 // Lazy-loaded page components
-export const PeopleList = lazy(() => import('@/pages/People/PeopleList'));
-export const PeopleAnniversaries = lazy(() => import('@/pages/People/PeopleAnniversaries'));
+export const PeopleList = page('/people', () => import('@/pages/People/PeopleList'));
+export const PeopleAnniversaries = page('/people/jubilarissen', () => import('@/pages/People/PeopleAnniversaries'));
 export const PeopleOnboarding = lazy(() => import('@/pages/People/PeopleOnboarding'));
 export const ProfileChangeLog = lazy(() => import('@/pages/People/ProfileChangeLog'));
 export const PersonDetail = lazy(() => import('@/pages/People/PersonDetail'));
-export const SponsorList = lazy(() => import('@/pages/Sponsors/SponsorList'));
+export const SponsorList = page('/sponsors', () => import('@/pages/Sponsors/SponsorList'));
 export const SponsorDetail = lazy(() => import('@/pages/Sponsors/SponsorDetail'));
-export const TeamsList = lazy(() => import('@/pages/Teams/TeamsList'));
+export const TeamsList = page('/teams', () => import('@/pages/Teams/TeamsList'));
 export const TeamDetail = lazy(() => import('@/pages/Teams/TeamDetail'));
-export const MyCommittees = lazy(() => import('@/pages/Commissies/MyCommittees'));
-export const MyTeam = lazy(() => import('@/pages/Teams/MyTeam'));
-export const Kaderlijst = lazy(() => import('@/pages/Teams/Kaderlijst'));
-export const CommissiesList = lazy(() => import('@/pages/Commissies/CommissiesList'));
+export const MyCommittees = page('/mijn-commissies', () => import('@/pages/Commissies/MyCommittees'));
+export const MyTeam = page('/mijn-team', () => import('@/pages/Teams/MyTeam'));
+export const Kaderlijst = page('/kaderlijst', () => import('@/pages/Teams/Kaderlijst'));
+export const CommissiesList = page('/commissies', () => import('@/pages/Commissies/CommissiesList'));
 export const CommissieDetail = lazy(() => import('@/pages/Commissies/CommissieDetail'));
-export const TodosList = lazy(() => import('@/pages/Todos/TodosList'));
-export const FeedbackList = lazy(() => import('@/pages/Feedback/FeedbackList'));
+export const TodosList = page('/todos', () => import('@/pages/Todos/TodosList'));
+export const FeedbackList = page('/feedback', () => import('@/pages/Feedback/FeedbackList'));
 export const FeedbackDetail = lazy(() => import('@/pages/Feedback/FeedbackDetail'));
 export const Newsletter = lazy(() => import('@/pages/Communication/Newsletter'));
 export const NewsletterSettings = lazy(() => import('@/pages/Communication/NewsletterSettings'));
@@ -24,9 +37,9 @@ export const Planning = lazy(() => import('@/pages/Communication/Planning'));
 export const Communication = lazy(() => import('@/pages/Communication/Communication'));
 export const AppAccess = lazy(() => import('@/pages/AppAccess'));
 export const Settings = lazy(() => import('@/pages/Settings/Settings'));
-export const VOG = lazy(() => import('@/pages/VOG/VOG'));
-export const Contributie = lazy(() => import('@/pages/Contributie/Contributie'));
-export const DisciplineCasesList = lazy(() => import('@/pages/DisciplineCases/DisciplineCasesList'));
+export const VOG = page('/vrijwilligers/vog', () => import('@/pages/VOG/VOG'));
+export const Contributie = page('/financien/contributie', () => import('@/pages/Contributie/Contributie'));
+export const DisciplineCasesList = page('/tuchtzaken', () => import('@/pages/DisciplineCases/DisciplineCasesList'));
 export const FinanceSettings = lazy(() => import('@/pages/Finance/FinanceSettings'));
 export const FinanceDashboard = lazy(() => import('@/pages/Finance/FinanceDashboard'));
 export const Betaalstatistieken = lazy(() => import('@/pages/Finance/Betaalstatistieken'));
@@ -43,7 +56,7 @@ export const ProfileVog = lazy(() => import('@/pages/Profile/ProfileVog'));
 export const MembershipPassScanner = lazy(() => import('@/pages/MembershipPassScanner'));
 export const ClothingPage = lazy(() => import('@/pages/Clothing/ClothingPage'));
 export const VrijwilligersVoorstellen = lazy(() => import('@/pages/Vrijwilligers/VrijwilligersVoorstellen'));
-export const VrijwilligersDashboard = lazy(() => import('@/pages/Vrijwilligers/VrijwilligersDashboard'));
+export const VrijwilligersDashboard = page('/vrijwilligers', () => import('@/pages/Vrijwilligers/VrijwilligersDashboard'));
 export const VrijwilligersStatistieken = lazy(() => import('@/pages/Vrijwilligers/VrijwilligersStatistieken'));
 export const VrijwilligersExclusions = lazy(() => import('@/pages/Vrijwilligers/VrijwilligersExclusions'));
 export const VrijwilligersNoShows = lazy(() => import('@/pages/Vrijwilligers/VrijwilligersNoShows'));
@@ -58,8 +71,8 @@ export const VrijwilligersSjablonen = lazy(() => import('@/pages/Vrijwilligers/V
 export const VrijwilligersSjabloonForm = lazy(() => import('@/pages/Vrijwilligers/VrijwilligersSjabloonForm'));
 export const VrijwilligersDataQuality = lazy(() => import('@/pages/Vrijwilligers/VrijwilligersDataQuality'));
 export const VrijwilligersRelationshipQuality = lazy(() => import('@/pages/Vrijwilligers/VrijwilligersRelationshipQuality'));
-export const Vrijwillig = lazy(() => import('@/pages/Vrijwillig/Vrijwillig'));
-export const Household = lazy(() => import('@/pages/Household/Household'));
+export const Vrijwillig = page('/vrijwillig', () => import('@/pages/Vrijwillig/Vrijwillig'));
+export const Household = page('/mijn-gegevens', () => import('@/pages/Household/Household'));
 export const MembershipPass = lazy(() => import('@/pages/Household/MembershipPass'));
 export const TaakuitlegList = lazy(() => import('@/pages/Taakuitleg/TaakuitlegList'));
 export const TaakuitlegForm = lazy(() => import('@/pages/Taakuitleg/TaakuitlegForm'));
@@ -74,9 +87,9 @@ export const TournamentEntry = lazy(() => import('@/pages/Tournaments/Tournament
 
 export const AccessStatistics = lazy(() => import('@/pages/AccessStatistics'));
 
-export const Training = lazy(() => import('@/pages/Training/Training'));
+export const Training = page('/trainingsschema', () => import('@/pages/Training/Training'));
 
-export const Football = lazy(() => import('@/pages/Football'));
+export const Football = page('/voetbal', () => import('@/pages/Football'));
 
 export const TournamentPayments = lazy(() => import('@/pages/Tournaments/TournamentPayments'));
 export const SportparkCalendar = lazy(() => import('@/pages/Bestuur/SportparkCalendar'));

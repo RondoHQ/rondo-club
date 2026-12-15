@@ -1,30 +1,16 @@
 import TeamTraining from '@/components/TeamTraining';
 import TeamCalendarActions from '@/components/TeamCalendarActions';
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { Users } from 'lucide-react';
 import MemberCard from '@/components/RosterMemberCard';
-import { prmApi } from '@/api/client';
 import { ContentLoadingSpinner } from '@/components/LoadingSpinner';
 import TabButton from '@/components/TabButton';
-import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 
-export default function MyTeam() {
+export default function MyTeam({ roster }) {
   useDocumentTitle('Mijn team');
-  const { data: user } = useCurrentUser();
   const [selectedTeamId, setSelectedTeamId] = useState('');
-  const { data: teams = [], isLoading, error, refetch } = useQuery({
-    queryKey: ['my-teams', user?.id],
-    queryFn: async () => (await prmApi.getMyTeams()).data,
-    enabled: Boolean(user?.has_my_teams),
-    staleTime: 0,
-    gcTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
-    refetchOnReconnect: true,
-    networkMode: 'always',
-  });
+  const { data: teams = [], isLoading, error, refetch } = roster;
   const team = teams.find((item) => String(item.id) === selectedTeamId) || teams[0];
 
   const handleTeamKeyDown = (event, index) => {

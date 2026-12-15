@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.186.0] - 2026-12-15
+
+### Changed
+
+- Start the account check alongside the app download. Preload page modules on navigation intent, along with team counts and people list preferences on their respective routes.
+- Load Mijn team contacts alongside the page module after authorization. Keep contacts out of speculative requests.
+- Replace full dashboard and separate VOG and discipline lookups in the sidebar with one scoped counters request.
+- Precompute membership and VOG summaries in WordPress for active board viewers with a persistent object cache.
+
 ## [35.185.1] - 2026-12-15
 
 ### Changed

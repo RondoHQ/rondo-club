@@ -30,6 +30,37 @@ class BoardDashboardTest extends RondoTestCase {
 		return $response->get_data();
 	}
 
+	public function test_background_refresh_restores_the_viewer_and_respects_revocation(): void {
+		$before = BoardDashboard::overview();
+		wp_set_current_user( 0 );
+		BoardDashboard::refresh( $this->user_id );
+		$this->assertSame( 0, get_current_user_id() );
+		wp_set_current_user( $this->user_id );
+		$this->assertSame( $before, BoardDashboard::overview() );
+		wp_get_current_user()->set_role( 'subscriber' );
+		BoardDashboard::refresh( $this->user_id );
+		$this->assertSame( [], BoardDashboard::overview() );
+	}
+
+	public function test_navigation_returns_only_counters_and_skips_hidden_sections(): void {
+		$request  = new \WP_REST_Request( 'GET', '/rondo/v1/dashboard/navigation' );
+		$response = rest_do_request( $request );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'no-store, private', $response->get_headers()['Cache-Control'] );
+		$this->assertNull( $response->get_data()['vog_counts'] );
+		$this->assertNull( $response->get_data()['discipline_case_count'] );
+		$request->set_param( 'vog', '1' );
+		$request->set_param( 'discipline', '1' );
+		$counts = rest_do_request( $request )->get_data();
+		$this->assertSame( BoardDashboard::vog_counts(), $counts['vog_counts'] );
+		$this->assertSame( [ 'total_people', 'total_teams', 'total_commissies', 'open_todos_count', 'open_feedback_count', 'vog_counts', 'discipline_case_count' ], array_keys( $counts ) );
+		wp_get_current_user()->remove_cap( 'vog' );
+		wp_get_current_user()->add_cap( 'vog', false );
+		$this->assertNull( rest_do_request( $request )->get_data()['vog_counts'] );
+		wp_set_current_user( 0 );
+		$this->assertGreaterThanOrEqual( 400, rest_do_request( $request )->get_status() );
+	}
+
 	public function test_membership_and_milestones_follow_metadata_edits_without_changing_visible_ids(): void {
 		\Rondo\People\PersonAggregates::register_hooks();
 		$id     = $this->createPerson(

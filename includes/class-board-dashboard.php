@@ -13,6 +13,45 @@ use Rondo\VOG\VOGRequirement;
 
 final class BoardDashboard {
 
+	private const REFRESH = 'rondo_refresh_board_counts';
+
+	public static function register_hooks(): void {
+		add_action( self::REFRESH, [ self::class, 'refresh' ] );
+		add_action( 'wp_login', [ self::class, 'on_login' ], 10, 2 );
+	}
+
+	public static function on_login( string $login, \WP_User $user ): void {
+		if ( in_array( 'rondo_bestuur', $user->roles, true ) ) {
+			self::schedule_refresh( $user->ID, 1 );
+		}
+	}
+
+	/** One refresh per active viewer, never an indefinitely recurring job. */
+	public static function schedule_refresh( int $id, int $delay = 4 * MINUTE_IN_SECONDS ): void {
+		if ( wp_using_ext_object_cache() && ! wp_next_scheduled( self::REFRESH, [ $id ] ) ) {
+			wp_schedule_single_event( time() + $delay, self::REFRESH, [ $id ] );
+		}
+	}
+
+	/** Only prime scoped aggregates. Tasks, permissions and personal data stay live. */
+	public static function refresh( int $id ): void {
+		$previous = get_current_user_id();
+		try {
+			wp_set_current_user( $id );
+			if ( ! RoleDashboard::context()['board'] ) {
+				return;
+			}
+			if ( current_user_can( 'ledenadministratie' ) ) {
+				self::membership( true );
+			}
+			if ( current_user_can( 'vog' ) ) {
+				self::vog_counts( true );
+			}
+		} finally {
+			wp_set_current_user( $previous );
+		}
+	}
+
 	/** Return only the board blocks the current user may read. */
 	public static function overview(): array {
 		if ( ! RoleDashboard::context()['board'] ) {
@@ -32,7 +71,7 @@ final class BoardDashboard {
 	}
 
 	/** Membership dates describe the current season to today, not historical snapshots. */
-	private static function membership(): array {
+	private static function membership( bool $refresh = false ): array {
 		$season = SeasonKey::current();
 		$start  = substr( $season, 0, 4 ) . '-07-01';
 		$today  = current_datetime()->format( 'Y-m-d' );
@@ -49,7 +88,7 @@ final class BoardDashboard {
 		if ( AccessControl::visible_person_ids_or_null() !== null ) {
 			$ids = array_values( array_filter( $ids, [ AccessControl::class, 'can_view_person' ] ) );
 		}
-		return PersonAggregates::remember( 'membership', $ids, [ $season, $today ], static fn() => self::membership_counts( $ids, $data ) );
+		return PersonAggregates::remember( 'membership', $ids, [ $season, $today ], static fn() => self::membership_counts( $ids, $data ), $refresh );
 	}
 
 	private static function membership_counts( array $ids, array $data ): array {
@@ -94,7 +133,7 @@ final class BoardDashboard {
 	}
 
 	/** Match the VOG overview: only visible volunteers with a VOG-required role count. */
-	public static function vog_counts(): array {
+	public static function vog_counts( bool $refresh = false ): array {
 		$counts = [
 			'not_submitted_to_justis' => 0,
 			'submitted_to_justis'     => 0,
@@ -109,7 +148,7 @@ final class BoardDashboard {
 		if ( AccessControl::visible_person_ids_or_null() !== null ) {
 			$ids = array_values( array_filter( $ids, [ AccessControl::class, 'can_view_person' ] ) );
 		}
-		return PersonAggregates::remember( 'vog', $ids, [ $cutoff, $soon ], static fn() => self::count_vog_statuses( $ids, $counts, $cutoff, $soon ) );
+		return PersonAggregates::remember( 'vog', $ids, [ $cutoff, $soon ], static fn() => self::count_vog_statuses( $ids, $counts, $cutoff, $soon ), $refresh );
 	}
 
 	private static function count_vog_statuses( array $ids, array $counts, string $cutoff, string $soon ): array {

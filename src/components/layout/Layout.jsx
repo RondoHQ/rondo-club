@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { readDashboardResponse, retryDashboardRequest } from '@/api/dashboard-response';
 import { reportError } from '@/utils/error-monitoring';
 import {
@@ -49,7 +49,7 @@ const getLightLogoUrl = () => `${window.rondoConfig?.themeUrl || ''}/rondo-logo-
 const getDarkLogoUrl = () => `${window.rondoConfig?.themeUrl || ''}/rondo_logo_white.svg`;
 import { useAuth } from '@/hooks/useAuth';
 import { useRouteTitle } from '@/hooks/useDocumentTitle';
-import { useSearch, useDashboard } from '@/hooks/useDashboard';
+import { useSearch } from '@/hooks/useDashboard';
 import { useCurrentUser, useMarkFeedbackIntroSeen } from '@/hooks/useCurrentUser';
 import FeedbackModal from '@/components/FeedbackModal';
 import FeedbackIntroPopover from '@/components/FeedbackIntroPopover';
@@ -57,8 +57,8 @@ import VogUploadBanner from '@/components/VogUploadBanner';
 import { InstallAppButton } from '@/components/InstallAppButton';
 import { useCreateFeedback } from '@/hooks/useFeedback';
 
-import { useVOGCount } from '@/hooks/useVOGCount';
-import { useDisciplineCasesCount } from '@/hooks/useDisciplineCases';
+import { preloadPage } from '@/lazyPages';
+import { preloadPageData } from '@/api/pageQueries';
 import { prmApi } from '@/api/client';
 import { canAccessFeature } from '@/utils/featureToggles';
 import { canAccessCommunication, canAccessCommunicationItem, communicationNavigation } from '@/utils/communicationNavigation';
@@ -131,22 +131,15 @@ function useFinanceCount(kind, fetchCount, enabled) {
   });
 }
 
-function VogCount() {
-  const { notSubmittedToJustis, submittedToJustis } = useVOGCount();
-  const total = notSubmittedToJustis + submittedToJustis;
-  return <MenuCount count={total > 0 ? `${notSubmittedToJustis} | ${total}` : null} />;
-}
-
-function DisciplineCount() {
-  const { count } = useDisciplineCasesCount();
-  return <MenuCount count={count || null} />;
-}
-
-function Sidebar({ mobile = false, onClose, stats }) {
+function Sidebar({ mobile = false, onClose }) {
   const { logoutUrl } = useAuth();
-
-  // Fetch current user for capability check
   const { data: currentUser } = useCurrentUser();
+  const client = useQueryClient();
+  const prepare = (path) => {
+    if (navigator.connection?.saveData || path === window.location.pathname) return;
+    preloadPage(path);
+    preloadPageData(client, path, currentUser);
+  };
 
   const canAccessVOG = currentUser?.can_access_vog ?? false;
   const canAccessFinancieel = currentUser?.can_access_financieel ?? false;
@@ -253,6 +246,17 @@ function Sidebar({ mobile = false, onClose, stats }) {
     </button>
   );
 
+  const shown = navGroups.flatMap(({ parent, children }) =>
+    collapsedSections[parent.name] ? [parent] : [parent, ...children]);
+  const vog = Number(shown.some(item => item.name === 'VOG'));
+  const discipline = Number(shown.some(item => item.name === 'Tuchtzaken'));
+  const { data: stats } = useQuery({
+    queryKey: ['dashboard', 'navigation', currentUser?.id, vog, discipline],
+    queryFn: async () => (await prmApi.getNavigationCounts({ vog, discipline })).data,
+    enabled: Boolean(currentUser?.id),
+  });
+  const pending = stats?.vog_counts?.not_submitted_to_justis || 0;
+  const total = pending + (stats?.vog_counts?.submitted_to_justis || 0);
   const showFinanceCounts = canAccessFinancieel && !collapsedSections['Financiën'];
   const invoiceQuery = useFinanceCount('invoices', prmApi.getOpenInvoiceCount, showFinanceCounts);
   const feeQuery = useFinanceCount('fees', prmApi.getPayingMemberCount, showFinanceCounts);
@@ -266,8 +270,8 @@ function Sidebar({ mobile = false, onClose, stats }) {
       case 'Feedback': return <MenuCount count={stats?.open_feedback_count || null} />;
       case 'Contributie': return canAccessFinancieel && !feeQuery.isError && <MenuCount count={feeQuery.data?.count} />;
       case 'Facturen': return canAccessFinancieel && !invoiceQuery.isError && <MenuCount count={invoiceQuery.data?.count} />;
-      case 'VOG': return <VogCount />;
-      case 'Tuchtzaken': return <DisciplineCount />;
+      case 'VOG': return <MenuCount count={total ? pending + ' | ' + total : null} />;
+      case 'Tuchtzaken': return <MenuCount count={stats?.discipline_case_count || null} />;
       default: return null;
     }
   };
@@ -299,6 +303,9 @@ function Sidebar({ mobile = false, onClose, stats }) {
     return (
       <NavLink
         to={item.href}
+        onMouseEnter={() => prepare(item.href)}
+        onFocus={() => prepare(item.href)}
+        onTouchStart={() => prepare(item.href)}
         onClick={mobile ? onClose : undefined}
         className={({ isActive }) =>
           `flex items-center py-2 text-sm font-medium rounded-lg transition-colors ${
@@ -937,9 +944,10 @@ export default function Layout({ children }) {
     setShowFeedbackModal(true);
   };
 
-  // Fetch dashboard stats for navigation counts
-  const { data: dashboardData } = useDashboard();
-  const stats = dashboardData?.stats;
+  const client = useQueryClient();
+  useEffect(() => {
+    preloadPageData(client, location.pathname, currentUser);
+  }, [client, location.pathname, currentUser]);
 
   // Update document title based on route
   useRouteTitle();
@@ -974,7 +982,7 @@ export default function Layout({ children }) {
       >
         {/* Desktop sidebar */}
         <div className="hidden lg:flex lg:w-64 lg:flex-col">
-          <Sidebar stats={stats} />
+          <Sidebar />
         </div>
 
       {/* Mobile sidebar */}
@@ -988,7 +996,7 @@ export default function Layout({ children }) {
 
           {/* Sidebar */}
           <div className="fixed inset-y-0 left-0 flex flex-col w-64 bg-white dark:bg-gray-800">
-            <Sidebar mobile onClose={() => setSidebarOpen(false)} stats={stats} />
+            <Sidebar mobile onClose={() => setSidebarOpen(false)} />
           </div>
         </div>
       )}

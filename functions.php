@@ -293,6 +293,7 @@ function rondo_init() {
 	new AbilityRegistrar();
 	new FormerMemberWorkHistory();
 	\Rondo\People\PersonAggregates::register_hooks();
+	\Rondo\Dashboard\BoardDashboard::register_hooks();
 	\Rondo\Teams\RosterIndex::register_hooks();
 	new AccessControl();
 	new \Rondo\Core\WordPressAccess();
@@ -835,36 +836,16 @@ function rondo_theme_add_config_to_head() {
 }
 add_action( 'wp_head', 'rondo_theme_add_config_to_head', 0 );
 
-/**
- * Preload the dashboard API endpoint so the browser starts fetching before JS boots.
- *
- * Fires an authenticated fetch (with X-WP-Nonce) inline in <head> and stashes the
- * promise on window.__dashboardPreload for the React app to consume.
- */
-function rondo_preload_dashboard_api() {
+/** Start the common account check while the application modules download. */
+function rondo_preload_account_api() {
 	if ( ! is_user_logged_in() ) {
 		return;
 	}
-
-	// WordPress renders the SPA shell for every client-side route. Avoid an
-	// expensive dashboard request when the visitor opened another route
-	// directly (for example /people/123 or /vrijwilligers).
-	$request_path = isset( $_SERVER['REQUEST_URI'] ) ? wp_parse_url( wp_unslash( $_SERVER['REQUEST_URI'] ), PHP_URL_PATH ) : '';
-	$home_path    = wp_parse_url( home_url( '/' ), PHP_URL_PATH );
-	$request_path = '/' . trim( (string) $request_path, '/' );
-	$home_path    = '/' . trim( (string) $home_path, '/' );
-
-	if ( $request_path !== $home_path ) {
-		return;
-	}
-
-	$dashboard_url = rest_url( 'rondo/v1/dashboard' );
-	$nonce         = wp_create_nonce( 'wp_rest' );
-	// Handle early rejection before React boots, retaining the original promise
-	// so getDashboard() can still detect failure and retry through the API client.
-	echo '<script>window.__dashboardPreload = fetch(' . wp_json_encode( $dashboard_url ) . ', { headers: { "X-WP-Nonce": ' . wp_json_encode( $nonce ) . ' } });window.__dashboardPreload.catch(function () {});</script>' . "\n";
+	$url   = rest_url( 'rondo/v1/user/me' );
+	$nonce = wp_create_nonce( 'wp_rest' );
+	echo '<script>window.__accountPreload = fetch(' . wp_json_encode( $url ) . ', { headers: { "X-WP-Nonce": ' . wp_json_encode( $nonce ) . ' } }).catch(function () { return null; });</script>' . "\n";
 }
-add_action( 'wp_head', 'rondo_preload_dashboard_api', 1 );
+add_action( 'wp_head', 'rondo_preload_account_api', 1 );
 
 /**
  * Output PWA meta tags for iOS and Android support
