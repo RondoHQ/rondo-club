@@ -2,7 +2,8 @@ import { useParams, useNavigate, Navigate } from 'react-router-dom';
 import TabButton from '@/components/TabButton';
 import { ContributieList } from './ContributieList';
 import { NogTeFactureren } from './NogTeFactureren';
-import { useFeeSummary } from '@/hooks/useFees';
+import { useFeeList } from '@/hooks/useFees';
+import { contributionView } from '@/api/pageQueries';
 
 const TABS = [
   { id: 'per-lid', label: 'Per lid' },
@@ -13,10 +14,10 @@ const TABS = [
 export default function Contributie() {
   const { tab } = useParams();
   const navigate = useNavigate();
-  const { data: summaryData } = useFeeSummary();
-  const billingMethod = summaryData?.billing_method ?? 'nikki';
-
   const activeTab = tab || 'per-lid';
+  // Reuse the active table request instead of calculating a second season summary.
+  const { data } = useFeeList(activeTab === 'nog-te-factureren' ? {} : contributionView);
+  const billingMethod = data?.billing_method ?? 'nikki';
 
   // Overzicht moved to /financien dashboard
   if (activeTab === 'overzicht') {

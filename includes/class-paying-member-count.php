@@ -17,7 +17,7 @@ final class PayingMemberCount {
 	 *
 	 * @return array{int, int[]}
 	 */
-	public static function screen( array $ids, string $season ): array {
+	public static function screen( array $ids, string $season, ?callable $on_valid = null ): array {
 		$cache = FeeServices::fee_cache();
 		$key   = $cache->get_fee_cache_meta_key( $season );
 		$meta  = NativeFieldStorage::post_meta_snapshot(
@@ -51,8 +51,11 @@ final class PayingMemberCount {
 			if ( ! empty( $fee ) && substr( (string) ( $fee['calculated_at'] ?? '' ), 0, 10 ) === $today ) {
 				if ( $cache->is_cache_stale( $id, $fee, [] ) ) {
 					$remaining[] = $id;
-				} elseif ( self::is_paying( $fee ) ) {
-					++$paying;
+				} else {
+					$paying += (int) self::is_paying( $fee );
+					if ( $on_valid ) {
+						$on_valid( $id, $fee );
+					}
 				}
 				continue;
 			}
@@ -98,8 +101,11 @@ final class PayingMemberCount {
 			if ( ! empty( $fee ) ) {
 				if ( $cache->is_cache_stale( $id, $fee, $history ) ) {
 					$remaining[] = $id;
-				} elseif ( self::is_paying( $fee ) ) {
-					++$paying;
+				} else {
+					$paying += (int) self::is_paying( $fee );
+					if ( $on_valid ) {
+						$on_valid( $id, $fee );
+					}
 				}
 				continue;
 			}

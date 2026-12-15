@@ -8,6 +8,7 @@
 
 namespace Rondo\REST;
 
+use Rondo\Fields\NativeFieldStorage;
 use Rondo\Fees\FeeServices;
 use Rondo\Fees\SeasonKey;
 use Rondo\Fees\PayingMemberCount;
@@ -550,7 +551,7 @@ class Fees extends Base {
 	public function get_fee_list( $request ) {
 		$forecast = (bool) $request->get_param( 'forecast' );
 		$season   = $forecast ? SeasonKey::next() : ( $request->get_param( 'season' ) ?? SeasonKey::current() );
-		return $this->fee_list_response( $season, $forecast, false );
+		return $this->fee_list_response( $season, $forecast, false, $request->get_param( 'view' ) === 'contribution' );
 	}
 
 	/** Count only positive current-season fees, with the same eligibility and expiry checks. */
@@ -558,7 +559,7 @@ class Fees extends Base {
 		return $this->fee_list_response( SeasonKey::current(), false, true );
 	}
 
-	private function fee_list_response( string $season, bool $forecast, bool $count_only ) {
+	private function fee_list_response( string $season, bool $forecast, bool $count_only, bool $compact = false ) {
 		$paying        = 0;
 		$fee_cache_key = FeeServices::fee_cache()->get_fee_cache_meta_key( $season );
 		$nikki_year    = substr( $season, 0, 4 );
@@ -577,7 +578,8 @@ class Fees extends Base {
 
 		// Resolve access on every request. Only reuse the aggregate for the same
 		// visible people, fee rules and day (work history can expire overnight).
-		if ( $count_only && $query->posts ) {
+		$cache_rows = $compact && ! $forecast && ! has_filter( 'get_post_metadata' );
+		if ( ( $count_only || $cache_rows ) && $query->posts ) {
 			$count_key = 'paying_' . get_current_user_id();
 			$settings  = FeeServices::settings();
 			$rules     = [
@@ -593,26 +595,52 @@ class Fees extends Base {
 				md5( implode( ',', $query->posts ) ),
 				md5( wp_json_encode( $rules ) ),
 			];
-			$cached    = wp_cache_get_salted( $count_key, 'rondo_fee_counts', $salt );
+			$row_key   = 'contribution_v1_' . get_current_user_id();
+			if ( $cache_rows ) {
+				$rows = wp_cache_get_salted( $row_key, 'rondo_fee_rows', $salt );
+				if ( is_array( $rows ) ) {
+					return $this->format_fee_list( $season, $forecast, $rows );
+				}
+			}
+			$cached = $count_only ? wp_cache_get_salted( $count_key, 'rondo_fee_counts', $salt ) : false;
 			if ( is_int( $cached ) ) {
 				return rest_ensure_response( [ 'count' => $cached ] );
 			}
 		}
 
 		$person_ids = $query->posts;
+		$known      = [];
+		$pending    = $person_ids;
 		if ( $count_only && $person_ids ) {
 			[ $paying, $person_ids ] = PayingMemberCount::screen( $person_ids, $season );
+			$pending                 = $person_ids;
+		} elseif ( $cache_rows && $person_ids ) {
+			// Share the badge's interval and expiry checks, retaining zero fees too.
+			[ , $pending ] = PayingMemberCount::screen(
+				$person_ids,
+				$season,
+				static function ( $id, $fee ) use ( &$known ) {
+					if ( ! empty( $fee['category'] ) ) {
+						$known[ $id ] = $fee;
+					}
+				}
+			);
+			$person_ids    = array_intersect( $person_ids, array_merge( array_keys( $known ), $pending ) );
 		}
 
-		// Fee eligibility reads post types as well as metadata for every person.
-		if ( $person_ids ) {
-			_prime_post_caches( $person_ids, false );
+		// Prime complete records only for people who still need the calculator.
+		if ( $pending ) {
+			_prime_post_caches( $pending, false );
 		}
 
 		$results      = [];
 		$uncached_ids = [];
 
 		foreach ( $person_ids as $person_id ) {
+			if ( isset( $known[ $person_id ] ) ) {
+				$results[] = $this->contribution_row( $person_id, $known[ $person_id ] );
+				continue;
+			}
 			$is_former = ! empty( get_post_meta( $person_id, 'former_member', true ) );
 
 			// Former members must have a verified membership interval that
@@ -640,6 +668,11 @@ class Fees extends Base {
 				if ( PayingMemberCount::is_paying( $fee_data ) ) {
 					++$paying;
 				}
+				continue;
+			}
+
+			if ( $compact && ! $forecast ) {
+				$results[] = $this->contribution_row( $person_id, $fee_data );
 				continue;
 			}
 
@@ -733,6 +766,32 @@ class Fees extends Base {
 			$results[] = $result;
 		}
 
+		if ( $compact && ! $forecast ) {
+			$ids   = array_column( $results, 'id' );
+			$names = NativeFieldStorage::read_post_columns( 'person', $ids, [ 'first_name', 'infix', 'last_name' ] );
+			$keys  = [
+				'nikki_total' => "_nikki_{$nikki_year}_total",
+				'nikki_saldo' => "_nikki_{$nikki_year}_saldo",
+			];
+			$nikki = NativeFieldStorage::post_meta_snapshot( $ids, array_values( $keys ) );
+			foreach ( $results as &$result ) {
+				$id = $result['id'];
+				foreach ( $names[ $id ] as $field => $value ) {
+					$result[ $field ] = $value ?: '';
+				}
+				foreach ( $keys as $field => $key ) {
+					$value            = $nikki === null ? get_post_meta( $id, $key, true ) : maybe_unserialize( $nikki[ $id ][ $key ][0] ?? '' );
+					$result[ $field ] = $value !== '' ? (float) $value : null;
+				}
+			}
+			unset( $result );
+			if ( isset( $salt ) ) {
+				wp_cache_set_salted( $row_key, $results, 'rondo_fee_rows', $salt, MINUTE_IN_SECONDS );
+			}
+			// The table handles sorting and uses separate, all-season invoice amounts.
+			return $this->format_fee_list( $season, $forecast, $results );
+		}
+
 		// Enrich current-season results with the latest Rondo contribution invoice.
 		if ( ! $forecast ) {
 			$invoice_map = MembershipContributionSummary::for_finance_people( array_column( $results, 'id' ), $season );
@@ -768,6 +827,22 @@ class Fees extends Base {
 			}
 		);
 
+		return $this->format_fee_list( $season, $forecast, $results );
+	}
+
+	private function contribution_row( int $id, array $fee ): array {
+		return [
+			'id'                   => $id,
+			'category'             => $fee['category'],
+			'leeftijdsgroep'       => $fee['leeftijdsgroep'] ?? null,
+			'base_fee'             => $fee['base_fee'],
+			'family_discount_rate' => $fee['family_discount_rate'] ?? 0.0,
+			'prorata_percentage'   => $fee['prorata_percentage'] ?? 1.0,
+			'final_fee'            => $fee['final_fee'],
+		];
+	}
+
+	private function format_fee_list( string $season, bool $forecast, array $results ) {
 		// Get category metadata for frontend
 		$categories_raw  = FeeServices::settings()->get_categories_for_season( $season );
 		$categories_meta = [];

@@ -18,8 +18,55 @@ class SidebarCountsTest extends RondoTestCase {
 		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
 	}
 
-	private function get( string $path ): \WP_REST_Response {
-		return $this->server->dispatch( new WP_REST_Request( 'GET', '/rondo/v1/' . $path ) );
+	private function get( string $path, array $params = [] ): \WP_REST_Response {
+		$request = new WP_REST_Request( 'GET', '/rondo/v1/' . $path );
+		$request->set_query_params( $params );
+		return $this->server->dispatch( $request );
+	}
+
+	public function test_contribution_views_preserve_zero_fees_and_linked_amounts(): void {
+		$params = [ 'view' => 'contribution' ];
+		$id     = $this->createPerson();
+		FeeServices::fee_cache()->save_fee_cache(
+			$id,
+			[
+				'category'  => 'senioren',
+				'base_fee'  => 100,
+				'final_fee' => 0,
+			]
+			);
+		$year = substr( \Rondo\Fees\SeasonKey::current(), 0, 4 );
+		$key  = "_nikki_{$year}_saldo";
+		update_post_meta( $id, $key, '0' );
+		$fee = $this->get( 'fees', $params )->get_data()['members'][0];
+		$this->assertEquals( 0, $fee['final_fee'] );
+		$this->assertSame( 0.0, $fee['nikki_saldo'] );
+		$this->assertNull( $fee['nikki_total'] );
+		$this->assertArrayNotHasKey( 'invoice_id', $fee );
+		update_post_meta( $id, $key, '12.50' );
+		$this->assertSame( 12.5, $this->get( 'fees', $params )->get_data()['members'][0]['nikki_saldo'] );
+		foreach ( [ 'membership', 'discipline' ] as $type ) {
+			$invoice = self::factory()->post->create(
+				[
+					'post_type'   => 'rondo_invoice',
+					'post_status' => 'rondo_draft',
+				]
+				);
+			Fields::update_for_post( $invoice, 'person', $id );
+			Fields::update_for_post( $invoice, 'invoice_type', $type );
+			Fields::update_for_post( $invoice, 'total_amount', 12.5 );
+		}
+		$rows = $this->get( 'invoices', $params )->get_data();
+		$this->assertCount( 2, $rows );
+		foreach ( $rows as $row ) {
+			$this->assertSame( $id, $row['person']['id'] );
+			$this->assertSame( 12.5, $row['total_amount'] );
+			$this->assertArrayNotHasKey( 'customer_email', $row );
+		}
+		wp_set_current_user( $this->createRondoUser() );
+		foreach ( [ 'fees', 'invoices' ] as $path ) {
+			$this->assertSame( 403, $this->get( $path, $params )->get_status() );
+		}
 	}
 
 	public function test_badges_require_finance_read_access(): void {

@@ -13,20 +13,15 @@ export const feeKeys = {
   billingSettings: (season) => ['fees', 'billing-settings', season],
 };
 
-/**
- * Hook for fetching the membership fee list
- *
- * @param {Object} params - Optional params (season filter)
- * @returns {Object} Query result with data, isLoading, error
- */
-export function useFeeList(params = {}) {
-  return useQuery({
+export function feeListQuery(params = {}) {
+  return {
     queryKey: feeKeys.list(params),
-    queryFn: async () => {
-      const response = await prmApi.getFeeList(params);
-      return response.data;
-    },
-  });
+    queryFn: async () => (await prmApi.getFeeList(params)).data,
+  };
+}
+
+export function useFeeList(params = {}) {
+  return useQuery(feeListQuery(params));
 }
 
 /**

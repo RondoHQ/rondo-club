@@ -924,11 +924,47 @@ class Invoices extends Base {
 			unset( $args['meta_query'] );
 		}
 
+		if ( $request->get_param( 'view' ) === 'contribution' ) {
+			$args['fields']        = 'ids';
+			$args['no_found_rows'] = true;
+			return rest_ensure_response( $this->contribution_invoices( ( new \WP_Query( $args ) )->posts ) );
+		}
+
 		// Execute query
 		$query    = new \WP_Query( $args );
 		$invoices = array_map( [ $this, 'format_invoice' ], $query->posts );
 
 		return rest_ensure_response( $invoices );
+	}
+
+	/** Only linked membership and discipline amounts are used for contribution reconciliation. */
+	private function contribution_invoices( array $ids ): array {
+		$rows   = NativeFieldStorage::read_post_columns( 'rondo_invoice', $ids, [ 'person', 'invoice_type', 'total_amount' ] );
+		$rows   = array_filter( $rows, static fn( $row ) => $row['person'] && in_array( $row['invoice_type'], [ 'membership', 'discipline' ], true ) );
+		$people = array_unique( array_map( 'intval', array_column( $rows, 'person' ) ) );
+		if ( ! $people ) {
+			return [];
+		}
+		_prime_post_caches( $people, false, false );
+		$companies = NativeFieldStorage::read_post_columns( 'person', $people, [ 'company_name' ] );
+		$output    = [];
+		foreach ( $rows as $row ) {
+			$id     = (int) $row['person'];
+			$person = get_post( $id );
+			if ( ! $person || $person->post_type !== 'person' ) {
+				continue;
+			}
+			$company  = trim( (string) $companies[ $id ]['company_name'] );
+			$output[] = [
+				'person'       => [
+					'id'   => $id,
+					'name' => $this->sanitize_text( $company !== '' ? $company : $person->post_title ),
+				],
+				'invoice_type' => $row['invoice_type'],
+				'total_amount' => (float) $row['total_amount'],
+			];
+		}
+		return $output;
 	}
 
 	/**

@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.186.1] - 2026-12-15
+
+### Changed
+
+- Contributie loads fee rows and linked membership and discipline amounts in parallel. The member table reuses the billing method from the fee list and waits for both sources before displaying totals.
+- Batch-read the required fields and reuse current fee rows for up to one minute within the viewer's record scope, season, day and fee rules.
+
 ## [35.186.0] - 2026-12-15
 
 ### Changed

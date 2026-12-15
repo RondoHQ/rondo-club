@@ -2,8 +2,8 @@ import { useState, useCallback, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { RefreshCw, Coins, Download } from 'lucide-react';
 import { useFeeList } from '@/hooks/useFees';
-import { useInvoices } from '@/hooks/useInvoices';
-import { useQueryClient } from '@tanstack/react-query';
+import { contributionInvoices, contributionView } from '@/api/pageQueries';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { buildCsv, downloadCsv } from '@/utils/csvExport';
 import PullToRefreshWrapper from '@/components/PullToRefreshWrapper';
 import { formatCurrency, formatPercentage, formatPersonSurname, getCategoryColor } from '@/utils/formatters';
@@ -161,10 +161,10 @@ export function ContributieList({ onlyMismatch = false }) {
   const queryClient = useQueryClient();
 
   const { isVisible, toggle } = useColumnVisibility('contributie');
-  const { data: invoices = [] } = useInvoices();
+  const { data: invoices = [], isLoading: loadingInvoices, error: invoiceError } = useQuery(contributionInvoices);
 
   const { data, isLoading, error } = useFeeList(
-    isForecast ? { forecast: true } : {}
+    isForecast ? { forecast: true } : contributionView
   );
 
   const handleSort = useCallback((field, order) => {
@@ -182,7 +182,10 @@ export function ContributieList({ onlyMismatch = false }) {
   }, [showNikkiColumns, sortField]);
 
   const handleRefresh = async () => {
-    await queryClient.invalidateQueries({ queryKey: ['fees'] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['fees'] }),
+      queryClient.invalidateQueries({ queryKey: contributionInvoices.queryKey }),
+    ]);
   };
 
   // Build category filter options from loaded data
@@ -302,6 +305,7 @@ export function ContributieList({ onlyMismatch = false }) {
   const allMembers = useMemo(() => {
     const sourceMembers = data?.members ?? [];
     const map = new Map();
+    const names = new Map(invoices.filter(invoice => invoice?.person?.id).map(invoice => [invoice.person.id, invoice.person.name]));
 
     sourceMembers.forEach((member) => {
       map.set(member.id, {
@@ -313,10 +317,9 @@ export function ContributieList({ onlyMismatch = false }) {
 
     rondoByPerson.forEach((rondoAmount, personId) => {
       if (map.has(personId)) return;
-      const invoicePerson = invoices.find((invoice) => invoice?.person?.id === personId)?.person;
       map.set(personId, {
         id: personId,
-        first_name: invoicePerson?.name || `Lid #${personId}`,
+        first_name: names.get(personId) || `Lid #${personId}`,
         last_name: '',
         category: '',
         leeftijdsgroep: '',
@@ -427,7 +430,7 @@ export function ContributieList({ onlyMismatch = false }) {
     { baseFee: 0, finalFee: 0, rondoInvoiced: 0, nikkiTotal: 0, nikkiSaldo: 0 }
   );
 
-  if (isLoading) {
+  if (isLoading || loadingInvoices) {
     return (
       <div className="flex items-center justify-center h-64">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-electric-cyan dark:border-electric-cyan"></div>
@@ -435,7 +438,7 @@ export function ContributieList({ onlyMismatch = false }) {
     );
   }
 
-  if (error) {
+  if (error || invoiceError) {
     return (
       <div className="card p-6 text-center">
         <p className="text-red-600 dark:text-red-400 mb-4">
