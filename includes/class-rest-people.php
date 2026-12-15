@@ -2938,9 +2938,13 @@ class People extends Base {
 			$results = array_slice( $results, $offset, $per_page );
 		}
 
-		// Format results
-		$is_scoped_member = \Rondo\Core\AccessControl::is_scoped_member();
-		$people           = [];
+		// The custom SQL bypasses WP_Query's post and meta cache priming.
+		// Only load the final page, after access checks and shift filtering.
+		if ( $results ) {
+			_prime_post_caches( array_map( 'intval', wp_list_pluck( $results, 'ID' ) ), false );
+		}
+
+		$people = [];
 		foreach ( $results as $row ) {
 			$person = [
 				'id'            => (int) $row->ID,

@@ -40,6 +40,7 @@ class DynamicFieldsStoreTest extends RondoTestCase {
 		);
 		$this->assertIsArray( $field );
 		$key = $field['key'];
+		$this->assertSame( 'shirt_size', Registry::resolve( 'person', 'shirt-size' )['canonical_name'] );
 
 		$updated = $this->manager->update_field(
 			$key,
@@ -50,12 +51,19 @@ class DynamicFieldsStoreTest extends RondoTestCase {
 				'type'           => 'text',
 			]
 		);
+		$this->assertSame( 'Jersey size', Registry::resolve( 'person', $key )['label'] );
 		$this->assertSame( 'Jersey size', $updated['label'] );
 		$this->assertSame( 'shirt-size', $updated['storage_key'] );
 		$this->assertSame( 'shirt_size', $updated['canonical_name'] );
 		$this->assertSame( 'select', $updated['type'] );
 
 		$this->assertIsArray( $this->manager->deactivate_field( $key ) );
+		try {
+			Registry::resolve( 'person', 'shirt_size' );
+			$this->fail( 'A cached field must disappear when deactivated.' );
+		} catch ( \InvalidArgumentException $error ) {
+			$this->assertStringContainsString( 'unresolved', $error->getMessage() );
+		}
 		$this->assertSame( [], $this->manager->get_fields( 'person' ) );
 		$this->assertCount( 1, $this->manager->get_fields( 'person', true ) );
 		$person_id = $this->createPerson();
