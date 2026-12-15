@@ -233,6 +233,26 @@ function Sidebar({ mobile = false, onClose, stats }) {
     return visibleChildren.map((item) => ({ parent: { ...item, indent: false }, children: [] }));
   });
 
+  const canCollapsePersonal = navGroups.length > 0;
+  const personalExpanded = !canCollapsePersonal || !collapsedSections.Persoonlijk;
+
+  const renderSectionToggle = (name, expanded, showLabel = false) => (
+    <button
+      type="button"
+      onClick={() => toggleSection(name)}
+      aria-expanded={expanded}
+      aria-label={`${expanded ? 'Inklappen' : 'Uitklappen'}: ${name}`}
+      className={`rounded-lg text-gray-400 transition-colors hover:bg-gray-50 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-gray-700 dark:hover:text-gray-300 ${
+        showLabel
+          ? 'flex w-full items-center justify-between pl-3 pr-1.5 py-1.5 text-xs font-semibold tracking-wider uppercase'
+          : 'flex-shrink-0 p-1.5 ml-1'
+      }`}
+    >
+      {showLabel && name}
+      <ChevronRight className={`w-4 h-4 transition-transform ${expanded ? 'rotate-90' : ''}`} />
+    </button>
+  );
+
   const showFinanceCounts = canAccessFinancieel && !collapsedSections['Financiën'];
   const invoiceQuery = useFinanceCount('invoices', prmApi.getOpenInvoiceCount, showFinanceCounts);
   const feeQuery = useFinanceCount('fees', prmApi.getPayingMemberCount, showFinanceCounts);
@@ -330,10 +350,14 @@ function Sidebar({ mobile = false, onClose, stats }) {
         )}
         {personalNav.length > 0 && (
           <div className="pb-4 mb-3 space-y-1 border-b border-gray-200 dark:border-gray-700">
-            <div className="px-3 pb-1 text-xs font-semibold tracking-wider text-gray-400 uppercase dark:text-gray-500">
-              Persoonlijk
-            </div>
-            {personalNav.map((item) => (
+            {canCollapsePersonal ? (
+              renderSectionToggle('Persoonlijk', personalExpanded, true)
+            ) : (
+              <div className="px-3 pb-1 text-xs font-semibold tracking-wider text-gray-400 uppercase dark:text-gray-500">
+                Persoonlijk
+              </div>
+            )}
+            {personalExpanded && personalNav.map((item) => (
               <div key={item.href || item.name}>{renderItem(item)}</div>
             ))}
           </div>
@@ -351,15 +375,7 @@ function Sidebar({ mobile = false, onClose, stats }) {
             <div key={parent.href || parent.name} className="space-y-1">
               <div className="flex items-center">
                 <div className="flex-1 min-w-0">{renderItem(parent)}</div>
-                <button
-                  type="button"
-                  onClick={() => toggleSection(parent.name)}
-                  aria-expanded={expanded}
-                  aria-label={`${expanded ? 'Inklappen' : 'Uitklappen'}: ${parent.name}`}
-                  className="flex-shrink-0 p-1.5 ml-1 rounded-lg text-gray-400 transition-colors hover:bg-gray-50 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-gray-700 dark:hover:text-gray-300"
-                >
-                  <ChevronRight className={`w-4 h-4 transition-transform ${expanded ? 'rotate-90' : ''}`} />
-                </button>
+                {renderSectionToggle(parent.name, expanded)}
               </div>
               {expanded && children.map((child) => (
                 <div key={child.href || child.name}>{renderItem(child)}</div>
