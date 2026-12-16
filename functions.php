@@ -686,15 +686,11 @@ function rondo_theme_document_title_parts( $title ) {
 add_filter( 'document_title_parts', 'rondo_theme_document_title_parts', 20 );
 
 /**
- * Collect only the static module graph. Dynamic imports belong to later interactions.
- * The profile imports the app entry, so visit each manifest key just once.
+ * Preload the app shell only. Vite loads the current route in a second batch
+ * so its dependencies do not compete with the entry module on cold starts.
  */
-function rondo_initial_modules( array $manifest, bool $profile ): array {
+function rondo_initial_modules( array $manifest ): array {
 	$queue = [ 'src/main.jsx' ];
-	if ( $profile ) {
-		$queue[] = 'src/pages/People/PersonDetail.jsx';
-	}
-
 	$files = [];
 	while ( $queue ) {
 		$key = array_shift( $queue );
@@ -745,9 +741,7 @@ function rondo_theme_enqueue_assets() {
 
 			if ( isset( $main_js['file'] ) ) {
 				// Discover imports in the head instead of waiting for the footer module to run.
-				$path    = wp_parse_url( wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_PATH );
-				$profile = is_user_logged_in() && preg_match( '#^/people/[1-9]\d*/?$#', (string) $path );
-				$modules = rondo_initial_modules( $manifest, $profile );
+				$modules = rondo_initial_modules( $manifest );
 				add_action(
 					'wp_head',
 					static function () use ( $modules, $dist_url ) {

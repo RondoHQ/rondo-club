@@ -6,7 +6,7 @@ use Tests\Support\RondoTestCase;
 
 class InitialModulesTest extends RondoTestCase {
 
-	public function test_preloads_only_static_dependencies_of_the_requested_page(): void {
+	public function test_preloads_only_static_dependencies_of_the_app_shell(): void {
 		$manifest = [
 			'src/main.jsx'                      => [
 				'file'           => 'main.js',
@@ -15,7 +15,7 @@ class InitialModulesTest extends RondoTestCase {
 			],
 			'shared'                            => [
 				'file'    => 'shared.js',
-				'imports' => [ 'runtime' ],
+				'imports' => [ 'runtime', 'src/main.jsx', 'missing' ],
 			],
 			'runtime'                           => [ 'file' => 'runtime.js' ],
 			'src/pages/People/PersonDetail.jsx' => [
@@ -26,7 +26,6 @@ class InitialModulesTest extends RondoTestCase {
 			'editor'                            => [ 'file' => 'editor.js' ],
 		];
 
-		$this->assertSame( [ 'main.js', 'shared.js', 'runtime.js' ], rondo_initial_modules( $manifest, false ) );
-		$this->assertSame( [ 'main.js', 'person.js', 'shared.js', 'runtime.js' ], rondo_initial_modules( $manifest, true ) );
+		$this->assertSame( [ 'main.js', 'shared.js', 'runtime.js' ], rondo_initial_modules( $manifest ) );
 	}
 }
