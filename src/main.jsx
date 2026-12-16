@@ -1,3 +1,4 @@
+import { matchesAccount } from './api/accountSnapshot';
 import { reportError, reportReactError } from './utils/error-monitoring';
 import ReactDOM from 'react-dom/client';
 import { RouterProvider } from 'react-router-dom';
@@ -40,7 +41,7 @@ const rootElement = document.getElementById('root');
 if (rootElement) {
   if (window.rondoConfig?.isLoggedIn) {
     preloadPage(window.location.pathname);
-    if (window.__rondoAccount?.id === window.rondoConfig.userId) {
+    if (matchesAccount(window.__rondoAccount, window.rondoConfig.userId)) {
       preloadPerson(queryClient, window.location.pathname, window.__rondoAccount, window.__rondoProfile);
     }
   }

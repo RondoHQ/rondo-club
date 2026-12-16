@@ -1,3 +1,4 @@
+import { matchesAccount } from './accountSnapshot';
 import axios from 'axios';
 import { reportError } from '../utils/error-monitoring';
 import { installNonceRecovery } from './nonce-recovery';
@@ -244,7 +245,7 @@ export const prmApi = {
   getCurrentUser: async () => {
     const data = window.__rondoAccount;
     delete window.__rondoAccount;
-    if (data?.id && Number(data.id) === Number(config.userId)) return { data };
+    if (matchesAccount(data, config.userId)) return { data };
     return api.get('/rondo/v1/user/me');
   },
   markFeedbackIntroSeen: () => api.post('/rondo/v1/user/feedback-intro-seen'),
