@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.186.10] - 2026-12-16
+
+### Changed
+
+- Start downloading the app's static JavaScript dependencies from the document head and preload profile modules on signed-in person detail visits.
+- Bundle shared Lucide icons together and load the profile task dialog and rich text editor only when a task is opened.
+
 ## [35.186.9] - 2026-12-16
 
 ### Changed

@@ -57,7 +57,7 @@ export default defineConfig({
         globPatterns: [
           'assets/montserrat-latin-{600,700}-normal-*.woff2',
           'assets/main-*.css',
-          'assets/{main,vendor,utils,rolldown-runtime,createLucideIcon}-*.js',
+          'assets/{main,vendor,utils,rolldown-runtime,icons}-*.js',
           'offline.html',
           'icons/**/*',
         ],
@@ -137,6 +137,8 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           const packageGroups = {
+            // Keep tree-shaken icons together instead of one request per shared glyph.
+            icons: ['lucide-react'],
             vendor: ['react', 'react-dom', 'react-router', 'react-router-dom', '@tanstack/react-query'],
             utils: ['date-fns', 'clsx', 'axios', 'react-hook-form'],
           };

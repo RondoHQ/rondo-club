@@ -686,6 +686,31 @@ function rondo_theme_document_title_parts( $title ) {
 add_filter( 'document_title_parts', 'rondo_theme_document_title_parts', 20 );
 
 /**
+ * Collect only the static module graph. Dynamic imports belong to later interactions.
+ * The profile imports the app entry, so visit each manifest key just once.
+ */
+function rondo_initial_modules( array $manifest, bool $profile ): array {
+	$queue = [ 'src/main.jsx' ];
+	if ( $profile ) {
+		$queue[] = 'src/pages/People/PersonDetail.jsx';
+	}
+
+	$files = [];
+	while ( $queue ) {
+		$key = array_shift( $queue );
+		if ( isset( $files[ $key ] ) || empty( $manifest[ $key ]['file'] ) ) {
+			continue;
+		}
+		$files[ $key ] = $manifest[ $key ]['file'];
+		foreach ( $manifest[ $key ]['imports'] ?? [] as $dependency ) {
+			$queue[] = $dependency;
+		}
+	}
+
+	return array_values( array_unique( $files ) );
+}
+
+/**
  * Enqueue scripts and styles
  */
 function rondo_theme_enqueue_assets() {
@@ -719,6 +744,20 @@ function rondo_theme_enqueue_assets() {
 			}
 
 			if ( isset( $main_js['file'] ) ) {
+				// Discover imports in the head instead of waiting for the footer module to run.
+				$path    = wp_parse_url( wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_PATH );
+				$profile = is_user_logged_in() && preg_match( '#^/people/[1-9]\d*/?$#', (string) $path );
+				$modules = rondo_initial_modules( $manifest, $profile );
+				add_action(
+					'wp_head',
+					static function () use ( $modules, $dist_url ) {
+						foreach ( $modules as $file ) {
+							printf( '<link rel="modulepreload" href="%s">' . "\n", esc_url( $dist_url . '/' . $file ) );
+						}
+					},
+					3
+				);
+
 				wp_enqueue_script(
 					'prm-theme-script',
 					$dist_url . '/' . $main_js['file'],

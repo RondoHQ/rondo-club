@@ -18,7 +18,6 @@ import { usePersonDisciplineCases } from '@/hooks/useDisciplineCases';
 import { useInvoicedCaseIds, useCreateInvoice } from '@/hooks/useInvoices';
 import NoteModal from '@/components/Timeline/NoteModal';
 import QuickActivityModal from '@/components/Timeline/QuickActivityModal';
-import TodoModal from '@/components/Timeline/TodoModal';
 import CompleteTodoModal from '@/components/Timeline/CompleteTodoModal';
 import ContactEditModal from '@/components/ContactEditModal';
 import RelationshipEditModal from '@/components/RelationshipEditModal';
@@ -46,6 +45,7 @@ import TodoItem from '@/components/TodoItem.jsx';
 import TabButton from '@/components/TabButton.jsx';
 import { useClothingPersonProfile } from '@/hooks/useClothing';
 
+const TodoModal = lazy(() => import('@/components/Timeline/TodoModal'));
 const PhotoCropModal = lazy(() => import('@/components/PhotoCropModal'));
 const PersonMergeModal = lazy(() => import('@/components/PersonMergeModal'));
 const PersonEditModal = lazy(() => import('@/components/PersonEditModal'));
@@ -2036,16 +2036,20 @@ export default function PersonDetail() {
             hideAwaitingOption={todoToComplete?.status === 'awaiting'}
           />
           
-          <TodoModal
-            isOpen={showTodoModal}
-            onClose={() => {
-              setShowTodoModal(false);
-              setEditingTodo(null);
-            }}
-            onSubmit={editingTodo ? handleUpdateTodo : handleCreateTodo}
-            isLoading={editingTodo ? updateTodo.isPending : createTodo.isPending}
-            todo={editingTodo}
-          />
+          {showTodoModal && (
+            <Suspense fallback={<div role="status" className="fixed bottom-4 right-4 card p-3">Taak laden…</div>}>
+              <TodoModal
+                isOpen
+                onClose={() => {
+                  setShowTodoModal(false);
+                  setEditingTodo(null);
+                }}
+                onSubmit={editingTodo ? handleUpdateTodo : handleCreateTodo}
+                isLoading={editingTodo ? updateTodo.isPending : createTodo.isPending}
+                todo={editingTodo}
+              />
+            </Suspense>
+          )}
           
           {personBeingEdited?.id === person.id && canEditPeople && (
             <Suspense fallback={null}>
