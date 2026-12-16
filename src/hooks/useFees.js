@@ -34,6 +34,33 @@ export function useFeeForecast(enabled) {
   });
 }
 
+export function personHistoryQuery(personId, season = '') {
+  return {
+    queryKey: ['invoices', 'person', personId, 'history', season],
+    queryFn: async () => (await prmApi.getPersonFinanceHistory(personId, season ? { season } : {})).data,
+  };
+}
+
+// Share the initial transport, while keeping independent cache keys for invoice
+// mutations, fee recalculation, and historical season changes.
+export function preloadPersonFinance(client, personId, season) {
+  let pending;
+  const load = () => {
+    pending ??= prmApi.getPersonFinanceHistory(personId, { view: 'profile', season: season || undefined })
+      .then(response => response.data)
+      .finally(() => { pending = undefined; });
+    return pending;
+  };
+  void client.prefetchQuery({
+    queryKey: personHistoryQuery(personId, season).queryKey,
+    queryFn: async () => (await load()).history,
+  });
+  void client.prefetchQuery({
+    queryKey: feeKeys.person(personId, {}),
+    queryFn: async () => (await load()).fee,
+  });
+}
+
 /**
  * Hook for fetching fee data for a single person
  *

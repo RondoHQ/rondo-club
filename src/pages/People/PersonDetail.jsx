@@ -1,3 +1,4 @@
+import { personShiftsQuery } from '@/api/pageQueries';
 import { RoleEngagementBadges, RoleEngagementControl } from '@/components/RoleEngagements';
 import BankAccountCard from '@/components/finance/BankAccountCard';
 import { lazy, Suspense, useState, useMemo, useRef, useEffect } from 'react';
@@ -122,10 +123,8 @@ export default function PersonDetail() {
   });
 
   const { data: shiftOverview, isLoading: isShiftOverviewLoading } = useQuery({
-    queryKey: ['people', id, 'shifts'],
-    queryFn: async () => (await prmApi.getPersonShifts(id)).data,
+    ...personShiftsQuery(id),
     enabled: !!id && activeTab === 'profile',
-    staleTime: 60 * 1000,
   });
 
   // Fetch discipline cases for this person (fairplay users only)

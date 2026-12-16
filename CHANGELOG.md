@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.186.8] - 2026-12-16
+
+### Changed
+
+- Start the profile's shift and finance requests alongside the person details and load contribution history and the current fee in one response.
+- Limit individual fee calculations to the matching household. Stop preparing past shifts after the two most recent valid assignments.
+
 ## [35.186.7] - 2026-12-16
 
 ### Changed

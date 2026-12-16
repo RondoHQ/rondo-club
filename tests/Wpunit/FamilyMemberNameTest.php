@@ -90,6 +90,52 @@ class FamilyMemberNameTest extends RondoTestCase {
 		$this->assert_family_names( $this->response() );
 	}
 
+	public function test_profile_history_includes_current_fee_only_for_the_requested_view(): void {
+		$fee     = $this->response();
+		$path    = '/rondo/v1/fees/person/' . $this->person . '/history';
+		$history = rest_do_request( $path )->get_data();
+		$this->assertArrayNotHasKey( 'fee', $history );
+		$request         = new \WP_REST_Request( 'GET', $path );
+		$request['view'] = 'profile';
+		$profile         = rest_do_request( $request )->get_data();
+		$this->assertSame( $history, $profile['history'] );
+		$this->assert_family_names( $profile['fee'] );
+		$this->assertEquals( $fee['final_fee'], $profile['fee']['final_fee'] );
+		wp_set_current_user( 0 );
+		$this->assertSame( 401, rest_do_request( $request )->get_status() );
+	}
+
+	public function test_single_family_matches_bulk_grouping_without_other_addresses(): void {
+		$other = $this->member( 'Other', '', 'Household' );
+		Fields::update_for_post(
+			$other,
+			'addresses',
+			[
+				[
+					'house_number'          => '12',
+					'house_number_addition' => 'A',
+					'postal_code'           => '1234 AB',
+				],
+			]
+			);
+		Fields::update_for_post(
+			$this->milan,
+			'addresses',
+			[
+				[
+					'house_number' => '12',
+					'postal_code'  => '12 34 ab',
+				],
+			]
+			);
+		$grouping = FeeServices::family_grouping();
+		$all      = $grouping->build_family_groups();
+		$one      = $grouping->build_family_groups( null, '1234AB-12' );
+		$this->assertSame( [ '1234AB-12' => $all['families']['1234AB-12'] ], $one['families'] );
+		$this->assertCount( 3, $one['person_data'] );
+		$this->assertArrayNotHasKey( $other, $one['person_data'] );
+	}
+
 	public function test_rest_refreshes_shortened_names_in_existing_fee_caches(): void {
 		$fee                              = FeeServices::fee_calculator()->calculate_full_fee( $this->person );
 		$fee['family_members'][0]['name'] = 'Lars Meer';

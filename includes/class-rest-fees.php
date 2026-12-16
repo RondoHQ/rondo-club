@@ -153,8 +153,27 @@ class Fees extends Base {
 			[
 				'methods'             => \WP_REST_Server::READABLE,
 				'permission_callback' => [ $this, 'check_financieel_read_permission' ],
-				'callback'            => static function ( $request ) {
-					return rest_ensure_response( \Rondo\Finance\PersonFinanceHistory::get( (int) $request['id'], (string) ( $request->get_param( 'season' ) ?: SeasonKey::current() ) ) );
+				'callback'            => function ( $request ) {
+					$history = \Rondo\Finance\PersonFinanceHistory::get( (int) $request['id'], (string) ( $request->get_param( 'season' ) ?: SeasonKey::current() ) );
+					if ( is_wp_error( $history ) || $request->get_param( 'view' ) !== 'profile' ) {
+						return rest_ensure_response( $history );
+					}
+
+					// Fee settings always apply to the current season, even when viewing older invoices.
+					$current       = new \WP_REST_Request( 'GET' );
+					$current['id'] = (int) $request['id'];
+					$fee           = $this->get_person_fee( $current );
+					if ( is_wp_error( $fee ) ) {
+						return $fee;
+					}
+					return new \WP_REST_Response(
+						[
+							'history' => $history,
+							'fee'     => $fee->get_data(),
+						],
+						200,
+						[ 'Cache-Control' => 'private, no-store' ]
+					);
 				},
 			]
 			);
@@ -1160,7 +1179,7 @@ class Fees extends Base {
 
 		if ( $family_key !== null && empty( $family_members ) && ( $fee_data['family_position'] ?? 0 ) > 0 ) {
 			// Derive siblings from family_key: find other youth persons at same address
-			$groups         = FeeServices::family_grouping()->build_family_groups( $season );
+			$groups         = FeeServices::family_grouping()->build_family_groups( $season, $family_key );
 			$group_families = $groups['families'];
 			$group_members  = $group_families[ $family_key ] ?? [];
 

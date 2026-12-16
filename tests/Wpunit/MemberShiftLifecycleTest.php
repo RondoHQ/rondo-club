@@ -124,6 +124,21 @@ class MemberShiftLifecycleTest extends RondoTestCase {
 		$this->assertArrayNotHasKey( 'fellow_volunteer_contacts', $data['upcoming'][0] );
 	}
 
+	public function test_profile_handles_string_assignments_and_skips_incomplete_past_shifts(): void {
+		[, $person_id] = $this->member( 'legacy_shift_profile' );
+		$future        = $this->shift( [ (string) $person_id ], 2 );
+		delete_post_meta( $future, 'status' );
+		$broken = $this->shift( [ $person_id ], -1 );
+		delete_post_meta( $broken, 'end_datetime' );
+		$latest = $this->shift( [ $person_id ], -2 );
+		$second = $this->shift( [ $person_id ], -3 );
+		$this->shift( [ $person_id ], -4 );
+		$request = new WP_REST_Request( 'GET', "/rondo/v1/people/{$person_id}/shifts" );
+		$data    = $this->server->dispatch( $request )->get_data();
+		$this->assertSame( [ $future ], array_column( $data['upcoming'], 'id' ) );
+		$this->assertSame( [ $latest, $second ], array_column( $data['recent'], 'id' ) );
+	}
+
 	public function test_person_profile_includes_discounted_shared_family_obligation(): void {
 		$parent_id    = $this->createPerson( [ 'post_title' => 'Ouder' ] );
 		$first_child  = $this->createPerson( [ 'post_title' => 'Eerste kind' ] );

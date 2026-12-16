@@ -775,7 +775,7 @@ class MemberShifts extends Base {
 		$upcoming = [];
 		$recent   = [];
 
-		foreach ( $this->query_shifts_for_person( $person_id, false, -1 ) as $shift ) {
+		foreach ( $this->query_shifts_for_person( $person_id, false, -1, $now ) as $shift ) {
 			$start = $this->shift_start_timestamp( (int) $shift['id'] );
 			if ( $start === null ) {
 				continue;
@@ -2259,7 +2259,7 @@ class MemberShifts extends Base {
 	/**
 	 * Query every shift the person is assigned to OR completed in.
 	 */
-	private function query_shifts_for_person( int $person_id, bool $include_member_details = true, int $posts_per_page = 200 ): array {
+	private function query_shifts_for_person( int $person_id, bool $include_member_details = true, int $posts_per_page = 200, ?int $profile_time = null ): array {
 		$query = new \WP_Query(
 			[
 				'post_type'        => 'dienst_shift',
@@ -2269,9 +2269,15 @@ class MemberShifts extends Base {
 				'suppress_filters' => true,
 				'post_status'      => [ 'publish' ],
 				'meta_query'       => [
+					'relation' => 'OR',
 					[
 						'key'     => 'assigned_persons',
-						'value'   => sprintf( ':%d;', $person_id ), // serialized-array fragment
+						'value'   => 'i:' . $person_id . ';',
+						'compare' => 'LIKE',
+					],
+					[
+						'key'     => 'assigned_persons',
+						'value'   => '"' . $person_id . '"',
 						'compare' => 'LIKE',
 					],
 				],
@@ -2281,11 +2287,25 @@ class MemberShifts extends Base {
 			]
 		);
 
-		$out = [];
+		$out  = [];
+		$past = 0;
 		foreach ( $query->posts as $shift ) {
+			if ( ! $shift ) {
+				continue;
+			}
 			$assigned = ShiftAssignments::person_ids( $shift->ID );
 			if ( ! in_array( $person_id, $assigned, true ) ) {
 				continue; // LIKE match was a false positive on serialized data.
+			}
+			// Newest first. Only the profile truncates history; calendars need every shift.
+			if ( $profile_time !== null ) {
+				$start = $this->shift_start_timestamp( (int) $shift->ID );
+				if ( $start === null ) {
+					continue;
+				}
+				if ( $start >= $profile_time && ! in_array( get_post_meta( $shift->ID, 'status', true ) ?: 'open', [ 'open', 'vol' ], true ) ) {
+					continue;
+				}
 			}
 			$summary = $this->format_shift_summary( $shift );
 			if ( $summary !== null ) {
@@ -2303,6 +2323,9 @@ class MemberShifts extends Base {
 					$summary['cancellation']['credit_awarded'] = false;
 				}
 				$out[] = $summary;
+				if ( $profile_time !== null && $start < $profile_time && ++$past === 2 ) {
+					break;
+				}
 			}
 		}
 

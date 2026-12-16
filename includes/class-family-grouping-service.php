@@ -187,7 +187,7 @@ class FamilyGroupingService {
 	/**
 	 * Find all people belonging to one household without scanning every person.
 	 *
-	 * The first four postal-code digits provide a small candidate set while
+	 * The primary postal code provides a small candidate set while
 	 * remaining insensitive to spacing and letter case. Exact normalized family
 	 * keys are compared afterwards, so house-number additions remain significant.
 	 *
@@ -195,7 +195,7 @@ class FamilyGroupingService {
 	 * @return array<int> Matching person post IDs.
 	 */
 	public function get_family_member_ids( string $family_key ): array {
-		if ( ! preg_match( '/^(\d{4})[A-Z]{2}-.+$/', $family_key, $matches ) ) {
+		if ( ! preg_match( '/^(\d{4}[A-Z]{2})-.+$/', $family_key, $matches ) ) {
 			return [];
 		}
 
@@ -207,9 +207,16 @@ class FamilyGroupingService {
 				'no_found_rows'    => true,
 				'suppress_filters' => true,
 				'meta_query'       => [
+					'relation' => 'OR',
 					[
 						'key'     => 'addresses_0_postal_code',
-						'value'   => $matches[1],
+						'value'   => implode( '[[:space:]]*', str_split( $matches[1] ) ),
+						'compare' => 'REGEXP',
+					],
+					// Legacy repeaters can store the entire address array on one key.
+					[
+						'key'     => 'addresses',
+						'value'   => 'postal_code',
 						'compare' => 'LIKE',
 					],
 				],
@@ -238,29 +245,31 @@ class FamilyGroupingService {
 	 * Members within each family are sorted by base_fee descending.
 	 *
 	 * @param string|null $season Optional season key, defaults to current season.
+	 * @param string|null $only_family Restrict a single-person calculation to its normalized household.
 	 * @return array{
 	 *     families: array<string, array<int>>,
 	 *     person_data: array<int, array{person_id: int, family_key: string, base_fee: int, category: string}>
 	 * } Family groups and person data.
 	 */
-	public function build_family_groups( ?string $season = null ): array {
+	public function build_family_groups( ?string $season = null, ?string $only_family = null ): array {
 		// Resolve season for consistent usage
 		$season = $season ?: SeasonKey::current();
 
-		// Query all person posts (suppress_filters to bypass access control in CLI/cron contexts)
-		$query = new \WP_Query(
-			[
-				'post_type'        => 'person',
-				'posts_per_page'   => -1,
-				'fields'           => 'ids',
-				'no_found_rows'    => true,
-				'suppress_filters' => true,
-			]
-		);
-
-		// Family grouping reads several scalar and repeater fields per person.
-		// Prime them in one query before scanning the ID-only result.
-		update_meta_cache( 'post', $query->posts );
+		if ( $only_family !== null ) {
+			$person_ids = $this->get_family_member_ids( $only_family );
+		} else {
+			$query      = new \WP_Query(
+				[
+					'post_type'        => 'person',
+					'posts_per_page'   => -1,
+					'fields'           => 'ids',
+					'no_found_rows'    => true,
+					'suppress_filters' => true,
+				]
+				);
+			$person_ids = $query->posts;
+			update_meta_cache( 'post', $person_ids );
+		}
 
 		$families    = [];
 		$person_data = [];
@@ -268,7 +277,7 @@ class FamilyGroupingService {
 		// Youth categories eligible for family discount
 		$youth_categories = $this->settings->get_youth_category_slugs( $season );
 
-		foreach ( $query->posts as $person_id ) {
+		foreach ( $person_ids as $person_id ) {
 			// Family discounts are based on the current household, never on former members.
 			if ( (bool) \Rondo\Fields\Fields::get_for_post( $person_id, 'former_member' ) ) {
 				continue;

@@ -298,7 +298,7 @@ class FeeCalculator {
 		}
 
 		// Fallback: build family groups (backward-compatible for uncached state)
-		$groups         = $this->family_grouping->build_family_groups( $season );
+		$groups         = $this->family_grouping->build_family_groups( $season, $family_key );
 		$families       = $groups['families'];
 		$person_data    = $groups['person_data'];
 		$family_members = $families[ $family_key ] ?? [];

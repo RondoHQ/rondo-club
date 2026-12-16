@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Coins, AlertTriangle, Users, Calendar, Gavel, FileText, Loader2, Ban } from 'lucide-react';
-import { usePersonFee, feeKeys } from '@/hooks/useFees';
+import { usePersonFee, feeKeys, personHistoryQuery } from '@/hooks/useFees';
 import { usePersonDisciplineCases } from '@/hooks/useDisciplineCases';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useUpdatePerson, peopleKeys } from '@/hooks/usePeople';
@@ -59,9 +59,8 @@ export default function FinancesCard({ personId }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedSeason = searchParams.get('financeSeason') || '';
   const { data: history, isLoading: historyLoading, error: historyError, refetch: refetchHistory } = useQuery({
-    queryKey: ['invoices', 'person', personId, 'history', selectedSeason],
+    ...personHistoryQuery(personId, selectedSeason),
     enabled: !!currentUser?.can_access_financieel,
-    queryFn: () => prmApi.getPersonFinanceHistory(personId, selectedSeason ? { season: selectedSeason } : {}).then(res => res.data),
   });
   const isHistorical = history && history.season !== history.current_season;
   const invoices = history?.invoices || [];

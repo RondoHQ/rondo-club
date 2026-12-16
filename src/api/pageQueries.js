@@ -1,8 +1,8 @@
 import { disciplineCasesQuery, disciplineTeamsQuery, uninvoicedDisciplineCountQuery } from '@/hooks/useDisciplineCases';
 import { allInvoicedCaseIdsQuery, invoiceQuery, invoiceTableQuery, invoiceTableStatus } from '@/hooks/useInvoices';
-import { feeListQuery } from '@/hooks/useFees';
+import { feeListQuery, preloadPersonFinance } from '@/hooks/useFees';
 import { personDetailQuery } from '@/hooks/usePeople';
-import api, { wpApi } from './client';
+import api, { wpApi, prmApi } from './client';
 
 export const teamsListQuery = {
   queryKey: ['teams'],
@@ -23,9 +23,24 @@ export const contributionInvoices = invoiceQuery(contributionView);
 export const financeInvoices = invoiceQuery({ view: 'dashboard' });
 export const financeFees = feeListQuery({ view: 'dashboard' });
 
+export function personShiftsQuery(id) {
+  return {
+    queryKey: ['people', id, 'shifts'],
+    queryFn: async () => (await prmApi.getPersonShifts(id)).data,
+    staleTime: 60 * 1000,
+  };
+}
+
 export function preloadPerson(client, path, user) {
   const match = /^\/people\/([1-9]\d*)\/?$/.exec(path);
-  if (match && user?.is_kader) void client.prefetchQuery(personDetailQuery(match[1]));
+  if (!match || !user?.is_kader) return;
+  const id = match[1];
+  void client.prefetchQuery(personDetailQuery(id));
+  void client.prefetchQuery(personShiftsQuery(id));
+  if (user.can_access_financieel) {
+    const season = new URLSearchParams(window.location.search).get('financeSeason') || '';
+    preloadPersonFinance(client, Number(id), season);
+  }
 }
 
 export function preloadPageData(client, path, user, rawStatus = null) {
