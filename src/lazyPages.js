@@ -9,6 +9,7 @@ function page(path, load) {
   let pending;
   function start() {
     pending ??= load().then(module => {
+      if (path === '/people/:id') window.dispatchEvent(new Event('rondo:profile-ready'));
       loaded = module;
       return module;
     }).catch(error => {

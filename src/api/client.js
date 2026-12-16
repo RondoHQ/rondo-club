@@ -44,11 +44,15 @@ api.interceptors.response.use(
 
 export default api;
 
+// A lost profile read would otherwise keep React Query pending indefinitely.
+// Its existing single retry can reissue these GETs after the transport times out.
+const profileReadTimeout = 4000;
+
 // Helper for WordPress REST API
 export const wpApi = {
   // People
   getPeople: (params) => api.get('/wp/v2/people', { params }),
-  getPerson: (id, params = {}) => api.get(`/wp/v2/people/${id}`, { params }),
+  getPerson: (id, params = {}) => api.get(`/wp/v2/people/${id}`, { params, timeout: params.profile_references ? profileReadTimeout : 0 }),
   createPerson: (data) => api.post('/wp/v2/people', data),
   updatePerson: (id, data) => api.put(`/wp/v2/people/${id}`, data),
   deletePerson: (id, params = {}) => api.delete(`/wp/v2/people/${id}`, { params }),
@@ -541,7 +545,7 @@ export const prmApi = {
   getInvoice: (id) => api.get(`/rondo/v1/invoices/${id}`),
   getCreditSepaExport: (id) => api.get(`/rondo/v1/invoices/${id}/sepa-export`),
   createCreditSepaExport: (id, data) => api.post(`/rondo/v1/invoices/${id}/sepa-export`, data),
-  getPersonFinanceHistory: (personId, params = {}) => api.get(`/rondo/v1/fees/person/${personId}/history`, { params }),
+  getPersonFinanceHistory: (personId, params = {}) => api.get(`/rondo/v1/fees/person/${personId}/history`, { params, timeout: profileReadTimeout }),
   previewCredit: (data) => api.post('/rondo/v1/invoices/credits/preview', data),
   createCredit: (data) => api.post('/rondo/v1/invoices/credits', data),
   createInvoice: (data) => api.post('/rondo/v1/invoices', data),
@@ -583,7 +587,7 @@ export const prmApi = {
   getPayingMemberCount: () => api.get('/rondo/v1/fees/paying-count'),
   getFeeList: (params = {}) => api.get('/rondo/v1/fees', { params }),
   getFeeSummary: (params = {}) => api.get('/rondo/v1/fees/summary', { params }),
-  getPersonFee: (personId, params = {}) => api.get(`/rondo/v1/fees/person/${personId}`, { params }),
+  getPersonFee: (personId, params = {}) => api.get(`/rondo/v1/fees/person/${personId}`, { params, timeout: profileReadTimeout }),
   recalculateAllFees: (params = {}) => api.post('/rondo/v1/fees/recalculate', params),
 
   // Bulk invoice creation
@@ -659,7 +663,7 @@ export const prmApi = {
   getShiftTransferOptions: (personId, search = '') => api.get(`/rondo/v1/people/${personId}/shift-transfer`, { params: { search } }),
   previewShiftTransfer: (personId, data) => api.post(`/rondo/v1/people/${personId}/shift-transfer/preview`, data),
   transferShifts: (personId, data) => api.post(`/rondo/v1/people/${personId}/shift-transfer`, data),
-  getPersonShifts: (personId) => api.get(`/rondo/v1/people/${personId}/shifts`),
+  getPersonShifts: (personId) => api.get(`/rondo/v1/people/${personId}/shifts`, { timeout: profileReadTimeout }),
   getAvailableShifts: () => api.get('/rondo/v1/shifts/available'),
   getRecentShiftSignups: () => api.get('/rondo/v1/shifts/recent-signups'),
   getShiftSignups: (params = {}) => api.get('/rondo/v1/shifts/signups', { params }),

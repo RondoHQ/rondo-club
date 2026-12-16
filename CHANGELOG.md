@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.186.12] - 2026-12-16
+
+### Fixed
+
+- Reduce the number of blocking profile modules and allow one recovery attempt for a stalled, untouched profile entry.
+- Bound profile reads so React Query can retry a stalled person, shift or finance request.
+
 ## [35.186.11] - 2026-12-16
 
 ### Changed

@@ -7,6 +7,25 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { resolve } from 'path';
+import { normalizePath } from 'vite';
+
+function sharedProfileChunk() {
+  const sources = new Set();
+  const root = normalizePath(resolve(__dirname, 'src')) + '/';
+  function collect(id, context) {
+    if (sources.has(id)) return;
+    sources.add(id);
+    for (const dependency of context.getModuleInfo(id)?.importedIds ?? []) {
+      if (dependency.startsWith(root)) {
+        collect(dependency, context);
+      }
+    }
+  }
+  return (id, context) => {
+    if (!sources.size) collect(root + 'pages/People/PersonDetail.jsx', context);
+    if (sources.has(id)) return 'profile-shared';
+  };
+}
 
 export default defineConfig({
   plugins: [
@@ -57,7 +76,7 @@ export default defineConfig({
         globPatterns: [
           'assets/montserrat-latin-{600,700}-normal-*.woff2',
           'assets/main-*.css',
-          'assets/{main,vendor,utils,rolldown-runtime,icons}-*.js',
+          'assets/{main,vendor,rolldown-runtime}-*.js',
           'offline.html',
           'icons/**/*',
         ],
@@ -135,21 +154,22 @@ export default defineConfig({
     rollupOptions: {
       input: resolve(__dirname, 'src/main.jsx'),
       output: {
-        manualChunks(id) {
-          const packageGroups = {
-            // Keep tree-shaken icons together instead of one request per shared glyph.
-            icons: ['lucide-react'],
-            vendor: ['react', 'react-dom', 'react-router', 'react-router-dom', '@tanstack/react-query'],
-            utils: ['date-fns', 'clsx', 'axios', 'react-hook-form'],
-          };
-
-          for (const [chunk, packages] of Object.entries(packageGroups)) {
-            if (packages.some((packageName) => id.includes(`/node_modules/${packageName}/`))) {
-              return chunk;
-            }
-          }
-
-          return undefined;
+        codeSplitting: {
+          groups: [
+            // Keep stable libraries cacheable across releases. Group the remaining
+            // static imports so the shell doesn't wait on individual helper files.
+            {
+              name: 'vendor',
+              test: /[\\/]node_modules[\\/](?:react|react-dom|react-router|react-router-dom|@tanstack[\\/]react-query|lucide-react|@icons-pack|date-fns|axios|react-hook-form)[\\/]/,
+            },
+            { name: 'shell', tags: ['$initial'] },
+            // Only bundle shared profile dependencies, never the page itself or
+            // dynamic imports such as the task editor.
+            {
+              name: sharedProfileChunk(),
+              minShareCount: 2,
+            },
+          ],
         },
       },
     },

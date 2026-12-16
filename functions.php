@@ -707,6 +707,36 @@ function rondo_initial_modules( array $manifest ): array {
 }
 
 /**
+ * A stalled module import never reaches React's error boundary. Retry an
+ * untouched direct profile visit once per history entry. Run before the
+ * bundle itself, since it too may be the request that never responds.
+ */
+function rondo_profile_startup_recovery(): void {
+	wp_print_inline_script_tag(
+		<<<'JS'
+(() => {
+  const initialUrl = location.href;
+  const listeners = new AbortController();
+  const cancel = () => {
+    clearTimeout(timer);
+    listeners.abort();
+  };
+  const timer = setTimeout(() => {
+    cancel();
+    if (history.state?.rondoProfileRetried || location.href !== initialUrl ||
+        document.hidden || !navigator.onLine) return;
+    history.replaceState({ ...history.state, rondoProfileRetried: true }, '');
+    location.reload();
+  }, 6000);
+  for (const event of ['rondo:profile-ready', 'pointerdown', 'keydown', 'input', 'pagehide']) {
+    window.addEventListener(event, cancel, { capture: true, signal: listeners.signal });
+  }
+})();
+JS
+	);
+}
+
+/**
  * Enqueue scripts and styles
  */
 function rondo_theme_enqueue_assets() {
@@ -751,6 +781,11 @@ function rondo_theme_enqueue_assets() {
 					},
 					3
 				);
+
+				$path = wp_parse_url( wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_PATH );
+				if ( is_user_logged_in() && preg_match( '#^/people/[1-9]\d*/?$#', (string) $path ) ) {
+					add_action( 'wp_head', 'rondo_profile_startup_recovery', 3 );
+				}
 
 				wp_enqueue_script(
 					'prm-theme-script',
