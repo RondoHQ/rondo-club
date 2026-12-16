@@ -139,6 +139,32 @@ class MemberShiftLifecycleTest extends RondoTestCase {
 		$this->assertSame( [ $latest, $second ], array_column( $data['recent'], 'id' ) );
 	}
 
+	public function test_youth_profile_matches_only_active_children_with_identical_parents_without_building_club_view(): void {
+		$parent = $this->createPerson();
+		$other  = $this->createPerson();
+		$kids   = [];
+		foreach ( range( 1, 4 ) as $index ) {
+			$kid = $this->createPerson();
+			update_post_meta( $kid, 'leeftijdsgroep', 'Onder 12' );
+			$this->link_parent_child( $parent, $kid );
+			$kids[] = $kid;
+		}
+		update_post_meta( $kids[2], 'former_member', '1' );
+		$links   = Fields::get_for_post( $kids[3], 'relationships' );
+		$links[] = [
+			'related_person'    => $other,
+			'relationship_type' => self::TYPE_PARENT,
+		];
+		Fields::update_for_post( $kids[3], 'relationships', $links );
+		Fields::update_for_post( $parent, 'relationships', [] );
+		VolunteerEligibilityService::invalidate_cache();
+		$service = new VolunteerEligibilityService();
+		$unit    = $service->get_gezin_unit_for_youth( $kids[0] );
+		$this->assertEqualsCanonicalizing( [ $kids[0], $kids[1] ], $unit['trigger_person_ids'] );
+		$this->assertNull( $service->get_gezin_unit_for_youth( $kids[2] ) );
+		$this->assertFalse( get_transient( VolunteerEligibilityService::cache_key( SeasonKey::current() ) ) );
+	}
+
 	public function test_person_profile_includes_discounted_shared_family_obligation(): void {
 		$parent_id    = $this->createPerson( [ 'post_title' => 'Ouder' ] );
 		$first_child  = $this->createPerson( [ 'post_title' => 'Eerste kind' ] );
