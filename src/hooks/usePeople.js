@@ -249,13 +249,19 @@ export function useFilterOptions(options = {}) {
   });
 }
 
-export function usePerson(id, options = {}) {
-  return useQuery({
+export function personDetailQuery(id) {
+  return {
     queryKey: peopleKeys.detail(id),
     queryFn: async () => {
-      const response = await wpApi.getPerson(id, { _embed: true });
+      const response = await wpApi.getPerson(id, { _embed: true, profile_references: 1 });
       return transformPerson(response.data);
     },
+  };
+}
+
+export function usePerson(id, options = {}) {
+  return useQuery({
+    ...personDetailQuery(id),
     enabled: !!id,
     ...options,
   });
@@ -275,15 +281,26 @@ export function useAddParentRelationship(childId) {
   });
 }
 
-export function usePersonTimeline(id) {
-  return useQuery({
-    queryKey: peopleKeys.timeline(id),
-    queryFn: async () => {
-      const response = await prmApi.getPersonTimeline(id);
-      return response.data;
-    },
-    enabled: !!id,
+export function usePersonTimeline(id, expanded = true) {
+  const key = peopleKeys.timeline(id);
+  const full = useQuery({
+    queryKey: key,
+    queryFn: async () => (await prmApi.getPersonTimeline(id)).data,
+    // Keep an opened timeline subscribed so profile edits still refresh its todos.
+    enabled: query => !!id && (expanded || query.state.data !== undefined),
   });
+  const summary = useQuery({
+    queryKey: [...key, 'profile'],
+    queryFn: async () => (await prmApi.getPersonTimeline(id, { view: 'profile' })).data,
+    enabled: !!id && !expanded && !full.data,
+  });
+
+  return {
+    data: full.data ?? summary.data?.todos,
+    count: full.data?.length ?? summary.data?.count,
+    isLoading: full.isLoading,
+    error: full.error,
+  };
 }
 
 export function usePersonTodos(personId) {

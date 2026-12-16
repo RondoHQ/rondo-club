@@ -158,7 +158,10 @@ class AccessControl {
 	 */
 	private static $visible_person_ids_cache = [];
 
-	public function __construct() {
+	public function __construct( bool $register_hooks = true ) {
+		if ( ! $register_hooks ) {
+			return;
+		}
 		add_filter( 'rest_pre_dispatch', [ $this, 'guard_section_routes' ], 10, 3 );
 		// Block person editing for users without the right capabilities
 		add_filter( 'map_meta_cap', [ $this, 'restrict_person_editing' ], 10, 4 );

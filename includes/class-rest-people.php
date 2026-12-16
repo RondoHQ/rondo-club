@@ -1388,6 +1388,52 @@ class People extends Base {
 		return $response;
 	}
 
+	/** Resolve the profile header and role history in one batch, including legacy untyped IDs. */
+	private function profile_work_entities( array $history ): array {
+		$ids = array_filter( wp_parse_id_list( array_column( $history, 'team_id' ) ) );
+		if ( ! $ids ) {
+			return [];
+		}
+		_prime_post_caches( $ids, false );
+		$access   = new \Rondo\Core\AccessControl( false );
+		$entities = [];
+		foreach ( $ids as $id ) {
+			$post = get_post( $id );
+			if ( ! $post || $post->post_status !== 'publish' || ! in_array( $post->post_type, [ 'team', 'commissie' ], true )
+				|| ! $access->user_can_access_post( $id ) ) {
+				continue;
+			}
+			$entities[] = [
+				'id'   => $id,
+				'type' => $post->post_type,
+				'name' => get_the_title( $post ),
+				'logo' => get_the_post_thumbnail_url( $post, 'full' ) ?: null,
+			];
+		}
+		return $entities;
+	}
+
+	/** Keep the same people collection scope as the compact relationship lookup. */
+	private function profile_relatives( array $relationships ): array {
+		$ids  = array_filter( wp_parse_id_list( array_column( $relationships, 'related_person_id' ) ) );
+		$rows = [];
+		foreach ( array_chunk( $ids, 100 ) as $chunk ) {
+			$request = new \WP_REST_Request( 'GET', '/wp/v2/people' );
+			$request->set_query_params(
+				[
+					'include'  => $chunk,
+					'per_page' => 100,
+					'_fields'  => 'id,birth_year,is_deceased',
+				]
+				);
+			$result = rest_do_request( $request );
+			if ( ! $result->is_error() ) {
+				array_push( $rows, ...rest_filter_response_fields( $result, rest_get_server(), $request )->get_data() );
+			}
+		}
+		return $rows;
+	}
+
 	public function add_person_computed_fields( $response, $post, $request ) {
 		// Return early if response is an error (e.g., unauthorized access)
 		if ( is_wp_error( $response ) ) {
@@ -1424,6 +1470,12 @@ class People extends Base {
 		if ( $requested && ! array_diff( $requested, [ 'id', 'title', 'title.rendered', 'person_summary', 'birth_year', 'is_deceased', '_links', '_embedded' ] ) ) {
 			$response->set_data( $data );
 			return $response;
+		}
+
+		if ( $request->get_param( 'profile_references' ) && $request->get_method() === 'GET'
+			&& (int) $request['id'] === (int) $post->ID && isset( $data['fields'] ) ) {
+			$data['work_entities']     = $this->profile_work_entities( (array) ( $data['fields']['work_history'] ?? [] ) );
+			$data['profile_relatives'] = $this->profile_relatives( (array) ( $data['fields']['relationships'] ?? [] ) );
 		}
 
 		if ( isset( $data['fields']['work_history'] ) && \Rondo\People\RoleEngagements::can_view() ) {

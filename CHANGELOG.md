@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.186.7] - 2026-12-16
+
+### Changed
+
+- Start person detail requests with the page module and include compact, permission-checked team, committee and relationship references.
+- Load only tasks and a visible timeline count on the profile. Fetch full timeline entries, invoice links and relationship options when their views open.
+
 ## [35.186.6] - 2026-12-15
 
 ### Changed

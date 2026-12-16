@@ -1,6 +1,7 @@
 import { disciplineCasesQuery, disciplineTeamsQuery, uninvoicedDisciplineCountQuery } from '@/hooks/useDisciplineCases';
 import { allInvoicedCaseIdsQuery, invoiceQuery, invoiceTableQuery, invoiceTableStatus } from '@/hooks/useInvoices';
 import { feeListQuery } from '@/hooks/useFees';
+import { personDetailQuery } from '@/hooks/usePeople';
 import api, { wpApi } from './client';
 
 export const teamsListQuery = {
@@ -22,7 +23,13 @@ export const contributionInvoices = invoiceQuery(contributionView);
 export const financeInvoices = invoiceQuery({ view: 'dashboard' });
 export const financeFees = feeListQuery({ view: 'dashboard' });
 
+export function preloadPerson(client, path, user) {
+  const match = /^\/people\/([1-9]\d*)\/?$/.exec(path);
+  if (match && user?.is_kader) void client.prefetchQuery(personDetailQuery(match[1]));
+}
+
 export function preloadPageData(client, path, user, rawStatus = null) {
+  preloadPerson(client, path, user);
   const finance = path === '/financien' && user?.can_access_financieel;
   const fairplay = path === '/tuchtzaken' && user?.can_access_fairplay;
   if (fairplay && user.can_edit_financieel) {

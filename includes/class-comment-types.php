@@ -513,7 +513,9 @@ class CommentTypes {
 		$person_id       = $request->get_param( 'person_id' );
 		$current_user_id = get_current_user_id();
 
-		$timeline = [];
+		$summary       = $request->get_param( 'view' ) === 'profile';
+		$comment_count = 0;
+		$timeline      = [];
 
 		// Notes, activities and logged e-mails are prose and follow the notes
 		// capability. Todos below do not: they carry their own author/assignee
@@ -532,7 +534,8 @@ class CommentTypes {
 
 			// Filter notes by visibility and format all comments
 			$filtered_comments = $this->filter_notes_by_visibility( $comments );
-			foreach ( $filtered_comments as $comment ) {
+			$comment_count     = count( $filtered_comments );
+			foreach ( $summary ? [] : $filtered_comments as $comment ) {
 				$type       = self::TYPE_MAP[ $comment->comment_type ] ?? 'note';
 				$timeline[] = $this->format_comment( $comment, $type );
 			}
@@ -604,6 +607,15 @@ class CommentTypes {
 
 		// Sort timeline by created date descending
 		usort( $timeline, fn( $a, $b ) => strtotime( $b['created'] ) <=> strtotime( $a['created'] ) );
+
+		if ( $summary ) {
+			return rest_ensure_response(
+				[
+					'count' => $comment_count + count( $timeline ),
+					'todos' => $timeline,
+				]
+				);
+		}
 
 		return rest_ensure_response( $timeline );
 	}

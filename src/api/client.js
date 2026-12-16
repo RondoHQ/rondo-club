@@ -287,7 +287,7 @@ export const prmApi = {
   updateMentionNotifications: (preference) => api.post('/rondo/v1/user/mention-notifications', { preference }),
   
   // Person-specific
-  getPersonTimeline: (personId) => api.get(`/rondo/v1/people/${personId}/timeline`),
+  getPersonTimeline: (personId, params = {}) => api.get(`/rondo/v1/people/${personId}/timeline`, { params }),
   getPersonNotes: (personId) => api.get(`/rondo/v1/people/${personId}/notes`),
   issueMembershipPassQrToken: (personId, params = {}) =>
     api.get(`/rondo/v1/membership-passes/people/${personId}/qr-token`, { params }),

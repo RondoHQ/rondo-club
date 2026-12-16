@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { RouterProvider } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import router from './router';
+import { preloadPerson } from './api/pageQueries';
 import { preloadPage } from './lazyPages';
 import '@fontsource/montserrat/600.css';  // Semi-bold for headings
 import '@fontsource/montserrat/700.css';  // Bold for headings
@@ -37,7 +38,12 @@ const queryClient = new QueryClient({
 const rootElement = document.getElementById('root');
 
 if (rootElement) {
-  if (window.rondoConfig?.isLoggedIn) preloadPage(window.location.pathname);
+  if (window.rondoConfig?.isLoggedIn) {
+    preloadPage(window.location.pathname);
+    if (window.__rondoAccount?.id === window.rondoConfig.userId) {
+      preloadPerson(queryClient, window.location.pathname, window.__rondoAccount);
+    }
+  }
   try {
     ReactDOM.createRoot(rootElement, {
       onUncaughtError: reportReactError,
