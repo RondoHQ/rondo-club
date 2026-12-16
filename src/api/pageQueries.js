@@ -1,7 +1,7 @@
 import { disciplineCasesQuery, disciplineTeamsQuery, uninvoicedDisciplineCountQuery } from '@/hooks/useDisciplineCases';
 import { allInvoicedCaseIdsQuery, invoiceQuery, invoiceTableQuery, invoiceTableStatus } from '@/hooks/useInvoices';
-import { feeListQuery, preloadPersonFinance } from '@/hooks/useFees';
-import { personDetailQuery } from '@/hooks/usePeople';
+import { feeKeys, feeListQuery, personHistoryQuery, preloadPersonFinance } from '@/hooks/useFees';
+import { personDetailQuery, transformPerson } from '@/hooks/usePeople';
 import api, { wpApi, prmApi } from './client';
 
 export const teamsListQuery = {
@@ -31,16 +31,25 @@ export function personShiftsQuery(id) {
   };
 }
 
-export function preloadPerson(client, path, user) {
+export function preloadPerson(client, path, user, snapshot) {
   const match = /^\/people\/([1-9]\d*)\/?$/.exec(path);
   if (!match || !user?.is_kader) return;
   const id = match[1];
-  void client.prefetchQuery(personDetailQuery(id));
-  void client.prefetchQuery(personShiftsQuery(id));
-  if (user.can_access_financieel) {
-    const season = new URLSearchParams(window.location.search).get('financeSeason') || '';
-    preloadPersonFinance(client, Number(id), season);
+  const detail = personDetailQuery(id);
+  const shifts = personShiftsQuery(id);
+  const season = new URLSearchParams(window.location.search).get('financeSeason') || '';
+  if (snapshot?.userId === user.id && snapshot?.person?.id === Number(id)) {
+    client.setQueryData(detail.queryKey, transformPerson(snapshot.person));
+    if (snapshot.shifts?.person_id === Number(id)) client.setQueryData(shifts.queryKey, snapshot.shifts);
+    if (!season && user.can_access_financieel && snapshot.finance?.fee && snapshot.finance.history) {
+      client.setQueryData(personHistoryQuery(Number(id)).queryKey, snapshot.finance.history);
+      client.setQueryData(feeKeys.person(Number(id), {}), snapshot.finance.fee);
+    }
   }
+  // Fresh keys are skipped. Missing or denied responses still use the regular API.
+  void client.prefetchQuery(detail);
+  void client.prefetchQuery(shifts);
+  if (user.can_access_financieel) preloadPersonFinance(client, Number(id), season);
 }
 
 export function preloadPageData(client, path, user, rawStatus = null) {

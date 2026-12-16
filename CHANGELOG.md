@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.186.13] - 2026-12-16
+
+### Fixed
+
+- Bundle shared profile helpers into the application entry and preload the profile page on direct visits.
+- Seed the signed-in query cache from permission-checked WordPress REST responses.
+- Keep the regular API path for missing data, client-side navigation and historical season selection.
+
 ## [35.186.12] - 2026-12-16
 
 ### Fixed

@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, normalizePath } from 'vite';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
 import { readFileSync } from 'node:fs';
 const themeVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url))).version;
@@ -7,23 +7,29 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { resolve } from 'path';
-import { normalizePath } from 'vite';
 
-function sharedProfileChunk() {
-  const sources = new Set();
+// Keep the app entry and the helpers shared by the profile and other pages in
+// one module. Follow only static imports so dialogs and the profile page itself
+// remain lazy. Package dependencies are grouped by Rolldown.
+function appChunk() {
   const root = normalizePath(resolve(__dirname, 'src')) + '/';
-  function collect(id, context) {
-    if (sources.has(id)) return;
-    sources.add(id);
+  const initial = new Set();
+  const profile = new Set();
+  function collect(id, context, modules) {
+    if (modules.has(id)) return;
+    modules.add(id);
     for (const dependency of context.getModuleInfo(id)?.importedIds ?? []) {
-      if (dependency.startsWith(root)) {
-        collect(dependency, context);
-      }
+      if (dependency.startsWith(root)) collect(dependency, context, modules);
     }
   }
   return (id, context) => {
-    if (!sources.size) collect(root + 'pages/People/PersonDetail.jsx', context);
-    if (sources.has(id)) return 'profile-shared';
+    if (!initial.size) {
+      collect(root + 'main.jsx', context, initial);
+      collect(root + 'pages/People/PersonDetail.jsx', context, profile);
+    }
+    if (initial.has(id) || (profile.has(id) && context.getModuleInfo(id)?.importers.length > 1)) {
+      return 'shell';
+    }
   };
 }
 
@@ -162,13 +168,7 @@ export default defineConfig({
               name: 'vendor',
               test: /[\\/]node_modules[\\/](?:react|react-dom|react-router|react-router-dom|@tanstack[\\/]react-query|lucide-react|@icons-pack|date-fns|axios|react-hook-form)[\\/]/,
             },
-            { name: 'shell', tags: ['$initial'] },
-            // Only bundle shared profile dependencies, never the page itself or
-            // dynamic imports such as the task editor.
-            {
-              name: sharedProfileChunk(),
-              minShareCount: 2,
-            },
+            { name: appChunk() },
           ],
         },
       },

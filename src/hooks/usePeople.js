@@ -20,7 +20,7 @@ export const peopleKeys = {
 };
 
 // Transform person data to include thumbnail and other computed fields
-function transformPerson(person) {
+export function transformPerson(person) {
   // Extract thumbnail from embedded featured media
   const thumbnail = person._embedded?.['wp:featuredmedia']?.[0]?.source_url ||
                     person._embedded?.['wp:featuredmedia']?.[0]?.media_details?.sizes?.thumbnail?.source_url ||

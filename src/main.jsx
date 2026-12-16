@@ -41,9 +41,10 @@ if (rootElement) {
   if (window.rondoConfig?.isLoggedIn) {
     preloadPage(window.location.pathname);
     if (window.__rondoAccount?.id === window.rondoConfig.userId) {
-      preloadPerson(queryClient, window.location.pathname, window.__rondoAccount);
+      preloadPerson(queryClient, window.location.pathname, window.__rondoAccount, window.__rondoProfile);
     }
   }
+  delete window.__rondoProfile;
   try {
     ReactDOM.createRoot(rootElement, {
       onUncaughtError: reportReactError,
