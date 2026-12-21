@@ -134,8 +134,12 @@ betaalreserveringen en uitgegeven kaarten af van de voorraad waaruit ze komen. Z
 verkocht kassakaartje uit de kassareserve maar één keer mee. Zodra de online voorraad op is,
 toont de webshop voor die avond **Uitverkocht**, ook als er nog plaatsen apart staan.
 
-- Een avond heeft een eigen voorraad kluisjes. Elke kluisvoucher reserveert één kluisje voor
-  één avond en telt niet mee voor de bezoekerscapaciteit.
+- De beheerder stelt de voorraad kluisjes per avond in. Een kluisje kost € 2,00 per avond.
+  Bezoekers mogen één kluisje delen. Elke voucher reserveert één kluisje en telt niet mee
+  voor de bezoekerscapaciteit.
+- Per entreekaart mag de koper in dezelfde bestelling maximaal één kluisje voor die avond
+  toevoegen. Los of achteraf bijbestellen is uitgesloten. Controleer dit per avond bij het
+  aanpassen van de aantallen en op de server vóór betaling, zowel online als aan de kassa.
 - Prijsperiodes voor hetzelfde product en verkoopkanaal mogen elkaar niet overlappen. Een actie
   t/m 31 januari loopt tot 1 februari om 00.00 uur, exclusief. Bij verlenging schuift de
   aansluitende prijsperiode mee na bevestiging. Zonder geldig vervolgtarief stopt de online
@@ -181,6 +185,8 @@ inclusief het ongeldig maken van betrokken codes vóór ingebruikname van de sca
 - [ ] Houd op vrijdag plaatsen apart voor beide groepen. Na verkoop van de laatste online
       plaats toont vrijdag **Uitverkocht**. De apart gehouden plaatsen blijven beschikbaar
       voor hun eigen groep en de voorraad voor zaterdag blijft gelijk.
+- [ ] Met twee vrijdagkaarten kan de koper nul, één of twee vrijdagkluisjes kiezen. Een derde
+      kluisje, een zaterdagkluisje zonder zaterdagkaart en een losse nabestelling worden geweigerd.
 - [ ] Bij twee gelijktijdige pogingen voor het laatste kluisje slaagt er één. De andere koper
       krijgt de keuze verder te gaan zonder kluisje. Er blijft geen gedeeltelijke reservering achter.
 - [ ] Een verlopen betaling, vertraagde bevestiging, dubbele melding en mislukte mail zijn
@@ -329,7 +335,7 @@ bespreekpunten.
 | 1 | Welke praktische gegevens ontbreken nog? | Beide avonden vinden plaats bij AWC. De datums, eindtijden, het adres en het contactadres voor kopers staan nog open. |
 | 2 | Wanneer start de verkoop en hoelang geldt de Early Bird-actie? | **Besloten.** Verkoop vanaf 2 januari 2027 om 10.00 uur. Early Bird t/m 31 januari 2027 om 23.59 uur, handmatig te verlengen in Rondo. |
 | 3 | Welke aantallen gelden per avond? | **Opzet besloten.** Een harde limiet met aparte reserveringen voor de kassa en voor gasten, sponsoren en vrijwilligers. Beide reserveringen staan standaard op nul. Alle drie de aantallen voor beide avonden staan nog open. |
-| 4 | Hoeveel kluisjes zijn er per avond? Mogen bezoekers die los kopen? | Eigen voorraad per avond. Voorstel is maximaal één kluisje per entreekaart voor die avond, met delen binnen een groep. |
+| 4 | Hoeveel kluisjes zijn er per avond? | **Verkoopregels besloten.** Maximaal één kluisje van € 2,00 per entreekaart voor dezelfde avond, alleen in dezelfde bestelling. Delen mag. De aantallen voor vrijdag en zaterdag staan nog open. |
 | 5 | Welke online prijs geldt na de actie en wanneer stopt de voorverkoop? | Overweeg € 15,00 op vrijdag en € 17,50 op zaterdag. Bevestig de uiterste verkooptijd per avond. |
 | 6 | Willen we vanaf de start een weekendticket? | Overweeg € 25,00 voor beide avonden. Bij akkoord moet de combifunctie naar fase 1. |
 | 7 | Krijgen vrijwilligers of sponsoren vrijkaarten? | Bepaal aantallen vóór publicatie. Reserveer capaciteit of haal de uitgifte van vrijkaarten naar voren. |
