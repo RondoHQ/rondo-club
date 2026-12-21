@@ -368,14 +368,22 @@ voor de bestelpagina en ieder ticket afzonderlijke, niet te raden links. De QR-c
 contactgegevens. Houd de bestelpagina, ticketpagina en pdf buiten openbare zoekresultaten en
 gedeelde caches. Neem persoonlijke links en volledige codes niet op in rapportages of logs.
 
-| Rol | Toegang binnen het toegewezen evenement |
+Kopers en ontvangers gebruiken hun persoonlijke links zonder Rondo-account. De koper heeft
+toegang tot de eigen bestelling, de ontvanger uitsluitend tot het gedeelde ticket.
+
+Voor medewerkers gelden drie afzonderlijke evenementenrechten. **Evenementenbeheer** en
+**Evenementenkassa** zijn nieuw. **Toegangscontrole** gebruikt het bestaande recht
+`toegangscontrole`. Administrators krijgen alle drie de evenementenrechten.
+
+| Recht | Toegang binnen het toegewezen evenement |
 | --- | --- |
-| Koper | Eigen bestelling via de persoonlijke link, inclusief losse tickets |
-| Ontvanger | Alleen het gedeelde ticket |
-| Evenementenbeheerder | Configuratie inclusief keuze van het Mollie-account, verkoopoverzicht, bestellingen, vrijkaarten uitgeven en mailen, opnieuw versturen en toewijzing van vrijwilligers |
-| Penningmeester of gemachtigde | Beheer van betaalrekeningen, financiële controle, annuleringen en terugbetalingen |
-| Kassamedewerker | Kassaverkoop en resterende voorraad |
-| Scanner | Controle en inwisseling bij het toegewezen controlepunt, zonder klantenlijst of financiële gegevens |
+| Evenementenbeheer | Evenementen aanmaken, prijzen en capaciteit instellen, Mollie-account kiezen, verkoop en bestellingen beheren, vrijkaarten uitgeven, e-mails beheren en vrijwilligers toewijzen |
+| Evenementenkassa | Kassaverkoop registreren en beschikbare voorraad bekijken |
+| Toegangscontrole | Tickets scannen en kluisvouchers inwisselen bij het toegewezen controlepunt, zonder klantenlijst of financiële gegevens |
+
+Voor financiële handelingen blijven de bestaande Rondo-rechten gelden. Alleen gebruikers met
+financiële schrijfbevoegdheid (`financieel`) mogen terugbetalen. Financiële leestoegang
+(`financieel_read`) of de drie evenementenrechten alleen geven die bevoegdheid niet.
 
 Controleer rechten ook op de server. Gastgegevens worden alleen voor de bestelling en de
 afhandeling ervan gebruikt. Spreek bewaartermijnen af voor contactgegevens, financiële gegevens
@@ -416,7 +424,8 @@ bespreekpunten.
 | 9 | Hoe regelen we betalingen en transactiekosten? | **Besloten.** AWC draagt de kosten. Het Mollie-account is per evenement instelbaar. Kaartverkoop krijgt een eigen factuurtype en nummerreeks en omzetrapportage per evenement, avond en ticketsoort. De beheerder kiest het account voor het lustrum bij de inrichting. |
 | 10 | Welke regels gelden bij annulering, afgelasting of een verkeerd e-mailadres? | **Besloten.** Geen restitutie bij eigen annulering. Bij afgelasting door AWC volledige terugbetaling van de betreffende avond inclusief kluisjes. Bevoegde beheerders kunnen uitzonderingen via Mollie afhandelen. Een beheerder kan het e-mailadres corrigeren en de tickets opnieuw mailen. |
 | 11 | Hoeveel kaarten mag één koper bestellen en hoelang houden we voorraad vast? | **Besloten.** Maximaal 10 entreekaarten per avond per bestelling. Vanaf de betaalstap geldt een reservering van 15 minuten met zichtbare aftelklok. Beide limieten zijn per evenement instelbaar. |
-| 12 | Wie beheert de verkoop en hoelang bewaren we de gegevens? | Benoem verantwoordelijken voor klantvragen, financiën en gegevensbeheer. Leg per gegevenssoort de bewaartermijn vast. |
+| 12a | Welke rechten gelden voor de verkoop? | **Besloten.** Administrators krijgen alle drie de evenementenrechten uit hoofdstuk 6. Terugbetalingen vereisen financiële schrijfbevoegdheid. De club wijst de medewerkers voor klantvragen, financiën en gegevensbeheer nog aan. |
+| 12b | Hoelang bewaren we de gegevens? | Leg per gegevenssoort de bewaartermijn vast. |
 
 ### Vóór de praktijktest van fase 2
 
