@@ -7,6 +7,7 @@
 | Eerste toepassing | Lustrumfeest van AWC |
 | Verkoopstart | 2 januari 2027 om 10.00 uur (Europe/Amsterdam) |
 | Betrokkenen | Lustrumcommissie, penningmeester, vrijwilligers aan de deur en Rondo Club |
+| Gerelateerd PRD | [Rondo Scanner](rondo-scanner.md) voor wedstrijden, evenementen en kluisjes |
 
 ## 1. Doel en afbakening
 
@@ -245,8 +246,15 @@ inclusief het ongeldig maken van betrokken codes vóór ingebruikname van de sca
 
 ### 4.1 Entree en kluisjes
 
-De vrijwilliger logt op een eigen telefoon in bij de bestaande Rondo-scanner, kiest het
-evenement, de avond en het controlepunt. De keuze blijft tijdens het scannen duidelijk zichtbaar.
+De vrijwilliger logt in bij [Rondo Scanner](rondo-scanner.md) en kiest het evenement, de avond
+en het controlepunt. De keuze blijft tijdens het scannen duidelijk zichtbaar. De vrijwilliger
+kan de telefooncamera gebruiken of een externe scanner met een tablet. De proef met een iPad
+en een Zebra DS2278-HC staat beschreven in het scanner-PRD.
+
+De [evenementenfunctie van Rondo Scanner](rondo-scanner.md#fase-3--evenementen-en-kluisjes)
+hoort bij deze tweede fase van kaartverkoop. De verkoop kan al starten zodra in fase 1 de
+ticketcodes en hun betekenis vastliggen en aan de acceptatiecriteria voor verkoop is voldaan.
+
 Voor het lustrum zijn er vier combinaties van avond en controlepunt.
 
 | Controlepunt | Geldig bewijs | Actie bij succesvolle scan |
@@ -456,7 +464,7 @@ verstreken is.
 | [Toernooibetalingen](../../includes/class-tournament-payment-service.php) | Gebruik het patroon van één financiële registratie per bestelling met klantgegevens en een vastgelegde rekening. Ondersteun kopers zonder persoon, team of account. |
 | [Mollie-betaallinks](../../includes/class-mollie-payment.php) en [webhook](../../includes/class-mollie-webhook.php) | Gebruik de Payment Links API. Breid de bevestiging uit met ticketuitgifte en herstel. Controleer expliciet het sluiten van links en de status van lopende betalingen bij verlopen reserveringen. |
 | [Lettermint](../../includes/class-lettermint-mailer.php) | Voeg een bevestigingsmail met persoonlijke bestellink, bestelnummer, regels en contactadres toe. |
-| [Scanner](../../src/pages/MembershipPassScanner.jsx), [toegangsroutes](../../includes/class-rest-access-events.php) en [toegangsregistratie](../../includes/class-admission-service.php) | Voeg handmatig aangemaakte avonden en controlepunten toe naast Sportlink-wedstrijden. Controleer per ticket in plaats van per persoon. Behoud de bestaande wedstrijdscan. |
+| [Rondo Scanner](rondo-scanner.md), [toegangsroutes](../../includes/class-rest-access-events.php) en [toegangsregistratie](../../includes/class-admission-service.php) | Kaartverkoop levert avonden, controlepunten en de actuele status per ticket of voucher. Rondo Scanner verzorgt de invoer en toont het oordeel. Behoud de bestaande wedstrijdscan. |
 
 Toets vóór de bouw van de verkoopstap hoe Rondo gelijktijdige reserveringen en vrijgave bij
 vertraagde betalingen betrouwbaar kan verwerken. Test in fase 1 ook dat bestaande betalingen
@@ -493,4 +501,4 @@ bespreekpunten.
 | 13 | Hoe betalen bezoekers aan de kassa? | **Opzet besloten.** Pin, contant en iDEAL via QR-code zijn afzonderlijk instelbaar per evenement. Kasoverzicht per avond, betaalmethode en medewerker. De keuze voor het lustrum staat nog open. |
 | 14 | Mogen bezoekers tussendoor naar buiten en weer terug? | **Besloten.** Dezelfde kaart geeft nooit een tweede keer toegang. Of AWC herintrede op een andere manier toestaat en daarvoor polsbandjes gebruikt, staat nog open. |
 | 15 | Hoe verloopt de sleuteluitgifte? | **Besloten.** Eén geldige scan van de kluisvoucher geeft recht op één sleutel. Rondo registreert de uitgifte en toont de aantallen per avond. Sleutelnummers, borg en teruggave blijven buiten Rondo. |
-| 16 | Wie scant waar en wat doen we bij uitval? | Benoem een coördinator, controleer bereik en stroomvoorziening en oefen de uitwijkprocedure met de vrijwilligers. |
+| 16 | Wie scant waar en wat doen we bij uitval? | **Open.** Bepaal na de [praktijkproef met Rondo Scanner](rondo-scanner.md#7-fasering-en-acceptatie) de apparatuur en bezetting per post, de coördinator en de noodprocedure. |
