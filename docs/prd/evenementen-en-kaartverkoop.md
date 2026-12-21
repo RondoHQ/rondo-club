@@ -262,9 +262,10 @@ inmiddels naar buiten is gegaan. Rondo registreert alleen de eerste binnenkomst.
 De organisatie beslist nog of bezoekers op een andere manier terug naar binnen mogen,
 bijvoorbeeld met een polsbandje.
 
-Bij de kluisjesbalie wijst de vrijwilliger een beschikbaar kluisje toe. De reservering garandeert
-een kluisje op de gekozen avond. Sleutelnummers, borg en retourregistratie vallen vooralsnog
-buiten Rondo.
+Bij de kluisjesbalie scant de vrijwilliger de QR-code van de kluisvoucher. Bij de eerste
+geldige scan registreert Rondo de voucher als gebruikt en geeft de vrijwilliger één beschikbare
+sleutel mee. De vrijwilligers houden zelf de fysieke sleutels bij. Rondo registreert geen
+sleutelnummers, borg of teruggave.
 
 De scanner toont een groot resultaat met tekst, pictogram en kleur. De server verwerkt de
 controle en het eerste gebruik als één handeling, ook als twee telefoons tegelijk scannen.
@@ -306,8 +307,9 @@ Bij de kasafsluiting toont Rondo per avond het aantal bevestigde verkopen en de 
 bedragen, uitgesplitst per betaalmethode en kassamedewerker. Toon ook het avondtotaal.
 
 Het overzicht toont per avond online verkoop, kassaverkoop, terugbetalingen, resterende capaciteit,
-unieke toegelaten bezoekers en ingeleverde kluisvouchers. Toon bruto ontvangen bedragen en
-terugbetalingen apart. Zonder uitgangsregistratie is het aantal toegelaten bezoekers cumulatief.
+en unieke toegelaten bezoekers. Toon voor kluisjes per avond **verkocht**, **uitgegeven**
+en **nog af te halen**. Het laatste aantal is het aantal geldige, ongebruikte vouchers.
+Toon bruto ontvangen bedragen en terugbetalingen apart. Zonder uitgangsregistratie is het aantal toegelaten bezoekers cumulatief.
 De organisatie kan hieruit geen actuele bezetting van de tent afleiden.
 
 ### 4.3 Annulering en terugbetaling
@@ -351,6 +353,9 @@ bij de toegelaten bezoekers. Vrijkaarten tellen niet mee bij de betaalde verkoop
       het tijdstip van gebruik terug. Een kopie van de pdf werkt daarna evenmin.
 - [ ] Een zaterdagkaart op vrijdag, een kluisvoucher bij de entree en een ledenpas aan de
       feestingang geven geen toegang. De juiste kaart blijft bij het juiste controlepunt bruikbaar.
+- [ ] Bij twee verkochte kluisjes en één ingewisselde voucher toont het overzicht voor die
+      avond twee verkocht, één uitgegeven en één nog af te halen. Opnieuw scannen van dezelfde
+      voucher geeft geen recht op een tweede sleutel en verandert de aantallen niet.
 - [ ] Een bezoeker gaat naar buiten en toont later dezelfde kaart bij een andere ingang.
       De scanner meldt **Al gebruikt**, weigert toegang en laat de bezoekerstelling gelijk.
       Dit geldt ook na directe toelating aan de kassa.
@@ -487,5 +492,5 @@ bespreekpunten.
 | --- | --- | --- |
 | 13 | Hoe betalen bezoekers aan de kassa? | **Opzet besloten.** Pin, contant en iDEAL via QR-code zijn afzonderlijk instelbaar per evenement. Kasoverzicht per avond, betaalmethode en medewerker. De keuze voor het lustrum staat nog open. |
 | 14 | Mogen bezoekers tussendoor naar buiten en weer terug? | **Besloten.** Dezelfde kaart geeft nooit een tweede keer toegang. Of AWC herintrede op een andere manier toestaat en daarvoor polsbandjes gebruikt, staat nog open. |
-| 15 | Hoe verloopt de sleuteluitgifte? | Bevestig of een voucher voldoende is en of borg, sleutelnummer of inname geregistreerd moet worden. |
+| 15 | Hoe verloopt de sleuteluitgifte? | **Besloten.** Eén geldige scan van de kluisvoucher geeft recht op één sleutel. Rondo registreert de uitgifte en toont de aantallen per avond. Sleutelnummers, borg en teruggave blijven buiten Rondo. |
 | 16 | Wie scant waar en wat doen we bij uitval? | Benoem een coördinator, controleer bereik en stroomvoorziening en oefen de uitwijkprocedure met de vrijwilligers. |
