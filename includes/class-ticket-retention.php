@@ -41,18 +41,21 @@ final class TicketRetention {
 			if ( $end <= $s['opens'] ) {
 				$until += DAY_IN_SECONDS;
 			}
-			$last = max( $last, $until );
+			$last = max( $last, $until, EventCatalog::instant( (string) $s['scan_until'] ) );
 		}
 		foreach ( TicketSales::orders( $event_id ) as $post ) {
 			$id = $post->ID;
-			if ( Fields::get_for_post( $id, 'retention_hold' ) ) {
+			if ( Fields::get_for_post( $id, 'retention_hold' ) || TicketRefunds::pending( $id ) ) {
 				continue;
 			}
 			$state = Fields::get_for_post( $id, 'state' );
 			if ( $state === 'expired' && (int) Fields::get_for_post( $id, 'expires' ) <= $now - 7 * DAY_IN_SECONDS ) {
 				wp_delete_post( $id, true );
 			}
-			if ( $state !== 'paid' || ! $last || $last > $now - 90 * DAY_IN_SECONDS || ! Fields::get_for_post( $id, 'email' ) ) {
+			if ( $state === 'paid' && $last && $last <= $now - 30 * DAY_IN_SECONDS ) {
+				TicketReport::archive( $event_id, $id );
+			}
+			if ( $state !== 'paid' || ! $last || $last > $now - 90 * DAY_IN_SECONDS || ! TicketDelivery::token( $id ) ) {
 				continue;
 			}
 			Fields::update_many_for_post(

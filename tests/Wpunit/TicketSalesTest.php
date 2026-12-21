@@ -10,6 +10,9 @@ use Rondo\Tickets\TicketDelivery;
 use Rondo\Tickets\TicketPayment;
 use Rondo\Tickets\TicketSales;
 use Rondo\Tickets\TicketRetention;
+use Rondo\Tickets\TicketFloor;
+use Rondo\Tickets\TicketRefunds;
+use Rondo\Tickets\TicketReport;
 use Tests\Support\RondoTestCase;
 
 class TicketSalesTest extends RondoTestCase {
@@ -393,5 +396,332 @@ class TicketSalesTest extends RondoTestCase {
 		$client->assertSentCount( 4 );
 		$this->assertSame( 'expired', Fields::get_for_post( $order, 'state' ) );
 		$this->assertSame( [], TicketSales::usage( $event['id'] ) );
+	}
+
+	private function festival(): array {
+		$event = $this->event();
+		$id    = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		$user  = wp_set_current_user( $id );
+		$user->add_cap( 'financieel' );
+		$event['cash']        = true;
+		$event['pin']         = true;
+		$day                  = wp_date( 'Y-m-d', time(), new \DateTimeZone( 'Europe/Amsterdam' ) );
+		$event['early_until'] = '';
+		foreach ( $event['sessions'] as &$row ) {
+			$row['day']        = $day;
+			$row['scan_from']  = $day . 'T00:00';
+			$row['scan_until'] = gmdate( 'Y-m-d', time() + 2 * DAY_IN_SECONDS ) . 'T02:00';
+			$row['box']        = 1500;
+			$row['lockers']    = 2;
+		}
+		unset( $row );
+		$event = EventCatalog::save( $event['id'], $event );
+		$this->assertNotWPError( $event );
+		return $event;
+	}
+
+	private function desk( array $event, array $patch = [] ) {
+		return TicketFloor::issue(
+			$event['id'],
+			$patch + [
+				'method'   => 'pin',
+				'total'    => 3400,
+				'entry'    => 2,
+				'locker'   => 2,
+				'session'  => 'vr',
+				'revision' => $event['revision'],
+				'request'  => wp_generate_uuid4(),
+			]
+		);
+	}
+
+	public function test_cash_desk_payment_direct_admission_vouchers_and_closing_totals(): void {
+		$e  = $this->festival();
+		$id = $e['id'];
+		$this->assertWPError( $this->desk( $e, [ 'method' => 'ideal' ] ) );
+		$this->assertWPError( $this->desk( $e, [ 'total' => 1 ] ) );
+		$sale = $this->desk( $e );
+		$this->assertNotWPError( $sale );
+		$order = $sale['id'];
+		$this->assertSame( 'reserved', $sale['state'] );
+		$this->assertSame( 'invalid', TicketFloor::sale( $order, 'admit' )['status'] );
+		$this->assertWPError( TicketFloor::sale( $order, 'confirm', 1 ) );
+		$this->assertSame( 'paid', TicketFloor::sale( $order, 'confirm', 3400 )['state'] );
+		$cards = TicketDelivery::tickets( $order );
+		$this->assertSame( 'valid', TicketFloor::sale( $order, 'admit' )['status'] );
+		$this->assertSame( 'used', TicketFloor::sale( $order, 'admit' )['status'] );
+		$this->assertSame( 'used', TicketFloor::consume( $id, 'vr', 'entry', $cards[1]['code'], wp_generate_uuid4() )['status'] );
+		$this->assertSame( 'invalid', TicketFloor::consume( $id, 'vr', 'entry', $cards[3]['code'], wp_generate_uuid4() )['status'] );
+		$this->assertSame( 'invalid', TicketFloor::consume( $id, 'za', 'locker', $cards[3]['code'], wp_generate_uuid4() )['status'] );
+		foreach ( [ 'rondo-pass:demo', 'https://example.org/pay', $cards[3]['code'] . '0' ] as $invalid ) {
+			$this->assertSame( 'invalid', TicketFloor::consume( $id, 'vr', 'locker', $invalid, wp_generate_uuid4() )['status'] );
+		}
+		$request = wp_generate_uuid4();
+		$this->assertSame( 'valid', TicketFloor::consume( $id, 'vr', 'locker', $cards[3]['code'], $request )['status'] );
+		$this->assertSame( 'recovered', TicketFloor::consume( $id, 'vr', 'locker', $cards[3]['code'], $request )['status'] );
+		$this->assertSame( 'used', TicketFloor::consume( $id, 'vr', 'locker', $cards[3]['code'], wp_generate_uuid4() )['status'] );
+		$this->assertWPError( TicketRefunds::cancel_items( $order, [ 3 ], 200, 'Gebruikt' ) );
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$this->assertWPError( TicketFloor::sale( $order ) );
+		$second = $this->desk(
+			$e,
+			[
+				'method' => 'cash',
+				'locker' => 0,
+				'total'  => 3000,
+			]
+			);
+		$this->assertSame( 'paid', TicketFloor::sale( $second['id'], 'confirm', 3000 )['state'] );
+		$r = TicketReport::summary( $e )['vr'];
+		$this->assertSame( 2, $r['admitted'] );
+		$this->assertSame( 2, $r['locker'] );
+		$this->assertSame( 1, $r['issued'] );
+		$this->assertSame( 1, $r['waiting'] );
+		$this->assertSame( 6400, $r['desk_gross'] );
+		$this->assertCount( 2, $r['cashiers'] );
+		$this->assertSame( 8, $r['online_left'] );
+		TicketRetention::cleanup_event( $id, time() + 35 * DAY_IN_SECONDS );
+		$this->assertEmpty( get_post_meta( $order, '_ticket_uses', true ) );
+		$this->assertSame( 2, TicketReport::summary( $e )['vr']['admitted'] );
+	}
+
+	public function test_free_tickets_and_station_scope(): void {
+		$e                               = $this->festival();
+		$id                              = $e['id'];
+		$user                            = self::factory()->user->create( [ 'role' => 'rondo_toegangscontrole' ] );
+		$e['sessions'][0]['entry_staff'] = (string) $user;
+		$e                               = EventCatalog::save( $id, $e );
+		$input                           = [
+			'entry'   => 2,
+			'email'   => 'guest@example.org',
+			'session' => 'vr',
+			'request' => wp_generate_uuid4(),
+		];
+		add_filter( 'pre_wp_mail', '__return_true', 1 );
+		try {
+			$result = TicketFloor::issue( $id, $input, true );
+			$this->assertNotWPError( $result );
+			$this->assertTrue( $result['sent'] );
+			$input['request'] = wp_generate_uuid4();
+			$this->assertWPError( TicketFloor::issue( $id, $input, true ) );
+		} finally {
+			remove_filter( 'pre_wp_mail', '__return_true', 1 );
+		}
+		$cards = TicketDelivery::tickets( $result['id'] );
+		$this->assertCount( 2, $cards );
+		$this->assertEmpty( Fields::get_for_post( $result['id'], 'invoice_id' ) );
+		$admin = get_current_user_id();
+		wp_set_current_user( $user )->add_cap( 'toegangscontrole' );
+		$this->assertCount( 1, TicketFloor::stations( false ) );
+		$this->assertWPError( TicketFloor::consume( $id, 'za', 'entry', $cards[1]['code'], wp_generate_uuid4() ) );
+		$this->assertWPError( TicketFloor::consume( $id, 'vr', 'locker', $cards[1]['code'], wp_generate_uuid4() ) );
+		$this->assertSame( 'valid', TicketFloor::consume( $id, 'vr', 'entry', $cards[1]['code'], wp_generate_uuid4() )['status'] );
+		$this->assertWPError( TicketRefunds::cancel_items( $result['id'], [ 2 ], 0, 'Ingetrokken' ) );
+		wp_set_current_user( $admin );
+		$report = TicketReport::summary( $e );
+		$this->assertSame( 2, $report['vr']['guest'] );
+		$this->assertSame( 1, $report['vr']['guest_used'] );
+		$this->assertSame( 1, $report['vr']['admitted'] );
+		$this->assertSame( 0, $report['vr']['gross'] );
+		$this->assertSame( 10, $report['vr']['online_left'] );
+		$this->assertSame( 2, $report['za']['stock']['guest'] );
+		$this->assertNotWPError( TicketRefunds::cancel_items( $result['id'], [ 2 ], 0, 'Ingetrokken' ) );
+		$this->assertSame( 'invalid', TicketFloor::consume( $id, 'vr', 'entry', $cards[2]['code'], wp_generate_uuid4() )['status'] );
+	}
+
+	public function test_cancel_one_evening_and_refund_once_through_sdk(): void {
+		$event = $this->event();
+		$user  = wp_set_current_user( self::factory()->user->create( [ 'role' => 'rondo_user' ] ) );
+		$user->add_cap( 'evenementenbeheer' );
+		$user->add_cap( 'financieel_read' );
+		$id    = $event['id'];
+		$order = TicketSales::reserve( $id, $this->cart( $event ) );
+		$links = $this->links();
+		TicketPayment::start( $order, $links );
+		$links->paid = true;
+		add_filter( 'pre_wp_mail', '__return_true', 1 );
+		try {
+			TicketPayment::check( $order, $links );
+			$cards = TicketDelivery::tickets( $order );
+			$this->assertWPError( TicketRefunds::cancel_session( $id, 'vr', 'Storm' ) );
+			$this->assertWPError( TicketRefunds::cancel_items( $order, [ 1 ], 1250, 'Geen schrijfrecht' ) );
+			$user->add_cap( 'financieel' );
+			$this->assertSame( 2700, TicketRefunds::cancel_session( $id, 'vr', 'Storm' )['amount'] );
+			$this->assertSame( 0, TicketRefunds::cancel_session( $id, 'vr', 'Storm' )['amount'] );
+			$this->assertSame( array_slice( $cards, 3, null, true ), TicketDelivery::tickets( $order ) );
+			$this->assertSame( 'Afgelast', TicketSales::offers( EventCatalog::get( $id ), time() )['vr']['status'] );
+			$key     = array_key_first( TicketRefunds::all( $order ) );
+			$payment = [
+				'id'       => 'tr_example',
+				'resource' => 'payment',
+				'status'   => 'paid',
+				'paidAt'   => gmdate( DATE_ATOM ),
+				'mode'     => 'test',
+				'amount'   => [
+					'value'    => '59.00',
+					'currency' => 'EUR',
+				],
+			];
+			$refund  = [
+				'id'        => 're_example',
+				'resource'  => 'refund',
+				'paymentId' => 'tr_example',
+				'status'    => 'refunded',
+				'amount'    => [
+					'value'    => '27.00',
+					'currency' => 'EUR',
+				],
+				'metadata'  => [ 'rondo' => $key ],
+			];
+			$client  = \Mollie\Api\MollieApiClient::fake(
+				[
+					\Mollie\Api\Http\Requests\GetPaymentLinkRequest::class => \Mollie\Api\Fake\MockResponse::ok( [ 'id' => 'pl_test' ] + $this->sdk_link() ),
+					\Mollie\Api\Http\Requests\GetPaginatedPaymentLinkPaymentsRequest::class => \Mollie\Api\Fake\MockResponse::ok(
+						[
+							'_embedded' => [ 'payments' => [ $payment ] ],
+							'_links'    => [ 'next' => null ],
+							'count'     => 1,
+						]
+						),
+					\Mollie\Api\Http\Requests\CreatePaymentRefundRequest::class => \Mollie\Api\Fake\MockResponse::ok( $refund ),
+				]
+			);
+			$this->assertSame( 'confirmed', TicketRefunds::process( $order, $key, $client )['state'] );
+			$this->assertSame( 'confirmed', TicketRefunds::process( $order, $key, $client )['state'] );
+			$client->assertSentCount( 3 );
+			$this->assertSame( 2700, TicketReport::summary( $event )['vr']['refunded'] );
+			$this->assertWPError( TicketRefunds::cancel_items( $order, [ 4 ], 1, 'Verkeerd bedrag' ) );
+			$this->assertSame( 1500, TicketRefunds::cancel_items( $order, [ 4 ], 1500, 'Uitzondering' )['amount'] );
+			$this->assertWPError( TicketRefunds::cancel_items( $order, [ 4 ], 1500, 'Herhaald' ) );
+			$this->assertSame( [ 5,6 ], array_keys( TicketDelivery::tickets( $order ) ) );
+		} finally {
+			remove_filter( 'pre_wp_mail', '__return_true', 1 );
+		}
+	}
+
+	public function test_ideal_requires_provider_confirmation_and_cash_refund_needs_finance(): void {
+		$e          = $this->festival();
+		$e['ideal'] = true;
+		$e          = EventCatalog::save( $e['id'], $e );
+		$links      = $this->links();
+		$input      = [
+			'entry'    => 1,
+			'session'  => 'vr',
+			'total'    => 1500,
+			'method'   => 'ideal',
+			'request'  => wp_generate_uuid4(),
+			'revision' => $e['revision'],
+		];
+		$sale       = TicketFloor::issue( $e['id'], $input, false, $links );
+		$this->assertNotWPError( $sale );
+		$this->assertSame( [ 'ideal' ], $links->payload['allowedMethods'] );
+		$this->assertSame( 'https://example.org/test', $sale['pay'] );
+		$this->assertWPError( TicketFloor::sale( $sale['id'], 'confirm', 1500 ) );
+		$this->assertSame( 'invalid', TicketFloor::sale( $sale['id'], 'admit' )['status'] );
+		$links->paid = true;
+		$this->assertTrue( TicketPayment::check( $sale['id'], $links ) );
+		$this->assertSame( 'valid', TicketFloor::sale( $sale['id'], 'admit' )['status'] );
+		$manual = $this->desk( $e );
+		$id     = $manual['id'];
+		TicketFloor::sale( $id, 'confirm', 3400 );
+		$record = TicketRefunds::cancel_items( $id, [ 1 ], 1500, 'Dubbele aankoop' );
+		$this->assertTrue( TicketRefunds::pending( $id ) );
+		$this->assertSame( 'requested', TicketRefunds::process( $id, $record['key'] )['state'] );
+		$this->assertSame( 'confirmed', TicketRefunds::process( $id, $record['key'], null, true )['state'] );
+		$this->assertFalse( TicketRefunds::pending( $id ) );
+		$this->assertSame( 1500, TicketReport::summary( $e )['vr']['refunded'] );
+	}
+
+	public function test_lost_refund_response_only_reconciles_the_original_transfer(): void {
+		$e = $this->event();
+		wp_set_current_user( self::factory()->user->create() )->add_cap( 'financieel' );
+		$order = TicketSales::reserve( $e['id'], $this->cart( $e ) );
+		$links = $this->links();
+		TicketPayment::start( $order, $links );
+		$links->paid = true;
+		add_filter( 'pre_wp_mail', '__return_true', 1 );
+		try {
+			TicketPayment::check( $order, $links );
+			$key    = TicketRefunds::cancel_items( $order, [ 1 ], 1250, 'Uitzondering' )['key'];
+			$client = \Mollie\Api\MollieApiClient::fake(
+				[
+					\Mollie\Api\Http\Requests\GetPaymentLinkRequest::class => \Mollie\Api\Fake\MockResponse::ok( [ 'id' => 'pl_test' ] + $this->sdk_link() ),
+					\Mollie\Api\Http\Requests\GetPaginatedPaymentLinkPaymentsRequest::class => \Mollie\Api\Fake\MockResponse::ok(
+						[
+							'_embedded' => [
+								'payments' => [
+									[
+										'id'       => 'tr_example',
+										'resource' => 'payment',
+										'paidAt'   => gmdate( DATE_ATOM ),
+										'mode'     => 'test',
+										'amount'   => [
+											'value'    => '59.00',
+											'currency' => 'EUR',
+										],
+									],
+								],
+							],
+							'_links'    => [ 'next' => null ],
+							'count'     => 1,
+						]
+					),
+					\Mollie\Api\Http\Requests\CreatePaymentRefundRequest::class => static function () {
+						throw new \RuntimeException( 'Antwoord verloren' );
+					},
+					\Mollie\Api\Http\Requests\GetPaginatedPaymentRefundsRequest::class => \Mollie\Api\Fake\MockResponse::ok(
+						[
+							'_embedded' => [
+								'refunds' => [
+									[
+										'id'        => 're_example',
+										'resource'  => 'refund',
+										'paymentId' => 'tr_example',
+										'status'    => 'refunded',
+										'amount'    => [
+											'value'    => '12.50',
+											'currency' => 'EUR',
+										],
+										'metadata'  => [ 'rondo' => $key ],
+									],
+								],
+							],
+							'_links'    => [ 'next' => null ],
+							'count'     => 1,
+						]
+					),
+				]
+			);
+			$first  = TicketRefunds::process( $order, $key, $client );
+			$this->assertTrue( $first['submitted'] );
+			$this->assertTrue( $first['uncertain'] );
+			$this->assertSame( 'confirmed', TicketRefunds::process( $order, $key, $client )['state'] );
+			$this->assertSame( 1250, TicketReport::summary( $e )['vr']['refunded'] );
+		} finally {
+			remove_filter( 'pre_wp_mail', '__return_true', 1 );
+		}
+	}
+
+	public function test_payment_during_closure_refunds_only_the_cancelled_evening(): void {
+		$e = $this->event();
+		wp_set_current_user( self::factory()->user->create() )->add_cap( 'financieel' );
+		$id    = $e['id'];
+		$order = TicketSales::reserve( $id, $this->cart( $e ) );
+		$links = $this->links();
+		TicketPayment::start( $order, $links );
+		$this->assertSame( 0, TicketRefunds::cancel_session( $id, 'vr', 'Storm' )['amount'] );
+		$links->paid = true;
+		add_filter( 'pre_wp_mail', '__return_true', 1 );
+		try {
+			$this->assertTrue( TicketPayment::check( $order, $links ) );
+			$this->assertTrue( TicketPayment::check( $order, $links ) );
+		} finally {
+			remove_filter( 'pre_wp_mail', '__return_true', 1 );
+		}
+		$this->assertCount( 1, TicketRefunds::all( $order ) );
+		$this->assertSame( 2700, TicketReport::summary( $e )['vr']['outstanding'] );
+		$this->assertSame( [ 4,5,6 ], array_keys( TicketDelivery::tickets( $order ) ) );
+		TicketRetention::cleanup_event( $id, time() + 120 * DAY_IN_SECONDS );
+		$this->assertNotEmpty( Fields::get_for_post( $order, 'email' ) );
 	}
 }

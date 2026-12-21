@@ -31,19 +31,20 @@ final class TicketDelivery {
 		}
 		$sessions = array_column( $event['sessions'], null, 'code' );
 		$tickets  = [];
-		$n        = 0;
-		foreach ( Fields::get_for_post( $order, 'lines' ) as $line ) {
-			$s = $sessions[ $line['session'] ];
-			for ( $i = 0; $i < $line['quantity']; ++$i ) {
-				++$n;
-				$tickets[ $n ] = [
-					'label'  => $line['label'],
-					'number' => $order . '-' . $n,
-					'when'   => implode( '-', array_reverse( explode( '-', $s['day'] ) ) ) . ' · ' . $s['opens'] . ' uur',
-					'url'    => self::url( $order, $n ),
-					'code'   => 'rondo-ticket:' . $order . ':' . $n . ':' . self::token( $order, $n ),
-				];
+		$void     = TicketRefunds::voided( $order );
+		foreach ( TicketSales::items( $order ) as $n => $line ) {
+			$s = $sessions[ $line['session'] ] ?? null;
+			if ( isset( $void[ $n ] ) || ! $s || $s['cancelled'] ) {
+				continue;
 			}
+			$tickets[ $n ] = [
+				'kind'   => $line['kind'],
+				'label'  => $line['label'],
+				'number' => $order . '-' . $n,
+				'when'   => implode( '-', array_reverse( explode( '-', $s['day'] ) ) ) . ' · ' . $s['opens'] . ' uur',
+				'url'    => self::url( $order, $n ),
+				'code'   => 'rondo-ticket:' . $order . ':' . $n . ':' . self::token( $order, $n ),
+			];
 		}
 		return $tickets;
 	}
@@ -54,6 +55,10 @@ final class TicketDelivery {
 				wp_cache_delete( $order, 'post_meta' );
 				$data = Fields::all_for_post( $order );
 				if ( $data['state'] !== 'paid' || ! $data['email'] || $data['mail_state'] === 'sending' || ( ! $address && $data['mail_state'] === 'sent' ) ) {
+					return false;
+				}
+				if ( ! self::tickets( $order ) ) {
+					Fields::update_for_post( $order, 'mail_state', 'revoked' );
 					return false;
 				}
 				if ( $address && $address !== $data['email'] ) {
@@ -78,9 +83,12 @@ final class TicketDelivery {
 			return false;
 		}
 		$event = EventCatalog::get( (int) wp_get_post_parent_id( $order ) );
-		$body  = [ 'Hallo ' . $data['buyer'] . ',', '', 'Je betaling voor ' . $event['title'] . ' is ontvangen.', 'Bekijk en deel je kaarten via je persoonlijke link:', self::url( $order ), '' ];
+		$body  = [ 'Hallo ' . $data['buyer'] . ',', '', $data['channel'] === 'guest' ? 'Je ontvangt vrijkaarten voor ' . $event['title'] . '.' : 'Je betaling voor ' . $event['title'] . ' is ontvangen.', 'Bekijk en deel je kaarten via je persoonlijke link:', self::url( $order ), '' ];
 		foreach ( $data['lines'] as $line ) {
 			$body[] = $line['quantity'] . ' × ' . $line['label'] . ' · € ' . number_format( $line['quantity'] * $line['price'] / 100, 2, ',', '.' );
+		}
+		if ( TicketRefunds::voided( $order ) ) {
+			$body[] = 'Dit is je oorspronkelijke bestelling. De persoonlijke link toont alleen de nog geldige kaarten.';
 		}
 		$body[] = 'Totaal € ' . number_format( $data['total'] / 100, 2, ',', '.' );
 		$body[] = $event['location'] . ' ' . $event['address'];

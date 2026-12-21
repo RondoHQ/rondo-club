@@ -18,6 +18,9 @@ return ( static function () {
 	$event                           = $fields(
 		'event',
 		[
+			'pin'            => 'true_false',
+			'cash'           => 'true_false',
+			'ideal'          => 'true_false',
 			'location'       => 'text',
 			'address'        => 'text',
 			'contact'        => 'email',
@@ -39,6 +42,11 @@ return ( static function () {
 		[
 			'code'         => 'text',
 			'name'         => 'text',
+			'scan_from'    => 'text',
+			'scan_until'   => 'text',
+			'entry_staff'  => 'text',
+			'locker_staff' => 'text',
+			'desk_staff'   => 'text',
 			'program'      => 'textarea',
 			'day'          => 'date_picker',
 			'opens'        => 'text',
@@ -58,6 +66,9 @@ return ( static function () {
 	$order                           = $fields(
 		'order',
 		[
+			'channel'        => 'text',
+			'method'         => 'text',
+			'operator'       => 'number',
 			'buyer'          => 'text',
 			'email'          => 'email',
 			'account'        => 'text',

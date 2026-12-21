@@ -5,8 +5,8 @@ namespace Rondo\Tickets;
 use Rondo\Fields\Fields;
 
 final class TicketSales {
-	public static function capacity( array $s ): int {
-		return max( 0, (int) $s['capacity'] - (int) $s['door'] - (int) $s['guests'] );
+	public static function capacity( array $s, array $used = [] ): int {
+		return max( 0, (int) $s['capacity'] - max( (int) $s['door'], $used['door'] ?? 0 ) - (int) $s['guests'] );
 	}
 
 	public static function orders( int $event ): array {
@@ -33,13 +33,19 @@ final class TicketSales {
 			if ( in_array( $state, [ 'expired','review' ], true ) ) {
 				continue;
 			}
-			foreach ( Fields::get_for_post( $post->ID, 'lines' ) as $line ) {
-				$key                             = $line['session'];
-				$usage[ $key ]                 ??= [
+			$channel = Fields::get_for_post( $post->ID, 'channel' ) ?: 'online';
+			$void    = TicketRefunds::voided( $post->ID );
+			foreach ( self::items( $post->ID ) as $number => $line ) {
+				if ( isset( $void[ $number ] ) ) {
+					continue;
+				}
+				$key                    = $line['session'];
+				$usage[ $key ]        ??= [
 					'entry'  => 0,
 					'locker' => 0,
 				];
-				$usage[ $key ][ $line['kind'] ] += $line['quantity'];
+				$kind                   = $line['kind'] === 'locker' || $channel === 'online' ? $line['kind'] : $channel;
+				$usage[ $key ][ $kind ] = ( $usage[ $key ][ $kind ] ?? 0 ) + 1;
 			}
 		}
 		return $usage;
@@ -53,10 +59,11 @@ final class TicketSales {
 		$offers   = [];
 		foreach ( $event['sessions'] as $s ) {
 			$key     = $s['code'];
-			$left    = max( 0, self::capacity( $s ) - ( $usage[ $key ]['entry'] ?? 0 ) );
+			$left    = max( 0, self::capacity( $s, $usage[ $key ] ?? [] ) - ( $usage[ $key ]['entry'] ?? 0 ) );
 			$lockers = max( 0, (int) $s['lockers'] - ( $usage[ $key ]['locker'] ?? 0 ) );
 			$close   = EventCatalog::instant( $s['day'] . 'T' . $s['closes'] );
 			$status  = match ( true ) {
+				! empty( $s['cancelled'] ) => 'Afgelast',
 				! $start || ! $close => 'Datum nog niet bekend',
 				(bool) $s['paused'] => 'Verkoop gepauzeerd',
 				$now < $start => 'Verkoop nog niet gestart',
@@ -152,42 +159,63 @@ final class TicketSales {
 				if ( get_transient( $key ) ) {
 					return EventCatalog::error( 'Deze bestelling wordt al verwerkt.', 409 );
 				}
-				$order = wp_insert_post(
-				[
-					'post_type'   => EventCatalog::ORDER,
-					'post_status' => 'draft',
-					'post_parent' => $id,
-					'post_title'  => 'Kaarten ' . $event['title'],
-					'post_author' => get_current_user_id(),
-					'meta_input'  => [ '_ticket_secret' => bin2hex( random_bytes( 32 ) ) ],
-				],
-				true
-				);
-				if ( is_wp_error( $order ) ) {
-					return $order;
-				}
-				$expires = $now + 60 * $event['minutes'];
-				$result  = Fields::update_many_for_post(
-				$order,
-				$quote + [
-					'buyer'      => $buyer,
-					'email'      => $email,
-					'account'    => $event['account'],
-					'expires'    => $expires,
-					'state'      => 'reserved',
-					'mail_state' => 'pending',
-				]
-				);
-				if ( is_wp_error( $result ) ) {
-					wp_delete_post( $order, true );
-					return $result;
-				}
-				wp_publish_post( $order );
-				set_transient( $key, $order, DAY_IN_SECONDS );
-				wp_schedule_single_event( $now + 90, 'rondo_ticket_reconcile', [ $order ] );
-				wp_schedule_single_event( $expires + 5, 'rondo_check_ticket_order', [ $order ] );
-				return $order;
+				return self::create( $event, $quote, $buyer, $email, $key );
 			}
 			);
+	}
+
+	/** The immutable line order defines the ordinal used on every copy of a ticket. */
+	public static function items( int $order ): iterable {
+		$number = 0;
+		foreach ( Fields::get_for_post( $order, 'lines' ) as $line ) {
+			for ( $i = 0; $i < $line['quantity']; ++$i ) {
+				yield ++$number => $line;
+			}
+		}
+	}
+
+	/** Call only under the inventory lock, after checking stock and prices. */
+	public static function create( array $event, array $quote, string $buyer, string $email, string $key, string $channel = 'online', string $method = 'mollie' ) {
+		$order = wp_insert_post(
+		[
+			'post_type'   => EventCatalog::ORDER,
+			'post_status' => 'draft',
+			'post_parent' => $event['id'],
+			'post_title'  => 'Kaarten ' . $event['title'],
+			'post_author' => get_current_user_id(),
+			'meta_input'  => [ '_ticket_secret' => bin2hex( random_bytes( 32 ) ) ],
+		],
+		true
+		);
+		if ( is_wp_error( $order ) ) {
+			return $order;
+		}
+		$expires = time() + 60 * $event['minutes'];
+		$result  = Fields::update_many_for_post(
+		$order,
+		$quote + [
+			'channel'    => $channel,
+			'method'     => $method,
+			'operator'   => $channel === 'online' ? 0 : get_current_user_id(),
+			'buyer'      => $buyer,
+			'email'      => $email,
+			'account'    => $event['account'],
+			'expires'    => $expires,
+			'state'      => $channel === 'guest' ? 'paid' : 'reserved',
+			'mail_state' => $email ? 'pending' : 'none',
+		]
+		);
+		if ( is_wp_error( $result ) ) {
+			wp_delete_post( $order, true );
+			return $result;
+		}
+		wp_publish_post( $order );
+		set_transient( $key, $order, DAY_IN_SECONDS );
+		if ( $channel === 'guest' ) {
+			update_post_meta( $order, '_ticket_paid_at', gmdate( DATE_ATOM ) );
+		}
+		wp_schedule_single_event( time() + 90, 'rondo_ticket_reconcile', [ $order ] );
+		wp_schedule_single_event( $expires + 5, 'rondo_check_ticket_order', [ $order ] );
+		return $order;
 	}
 }

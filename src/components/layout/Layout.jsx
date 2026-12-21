@@ -111,7 +111,8 @@ const navigation = [
   { name: 'Communicatie', href: '/communicatie', icon: Megaphone, requiresCommunication: true },
   ...communicationNavigation.map((item) => ({ ...item, indent: true, communicationItem: true })),
   { name: 'Evenementen', href: '/evenementen', icon: Ticket, sectionCapability: 'can_manage_ticket_events' },
-  { name: 'Lidpas Scanner', href: '/lidpas-scanner', icon: QrCode, requiresToegangscontrole: true, mobileOnly: true },
+  { name: 'Evenementenkassa', href: '/evenementen/kassa', icon: Ticket, sectionCapability: 'can_sell_tickets' },
+  { name: 'Rondo Scanner', href: '/lidpas-scanner', icon: QrCode, requiresToegangscontrole: true },
   { name: 'Taken', href: '/todos', icon: CheckSquare, requiresKader: true },
   { name: 'Feedback', href: '/feedback', icon: MessageSquare, sectionCapability: 'can_access_feedback' },
   { name: 'Instellingen', href: '/settings', icon: Settings, requiresKader: true },
@@ -197,7 +198,7 @@ function Sidebar({ mobile = false, onClose }) {
     if (item.requiresMyTeams && !currentUser?.has_my_teams) return false;
     if (item.communicationItem) return canAccessCommunicationItem(item, currentUser);
     if (item.requiresCommunication) return canAccessCommunication(currentUser);
-    if (item.sectionCapability && !currentUser?.[item.sectionCapability]) return false;
+    if (item.sectionCapability && !currentUser?.[item.sectionCapability] && !(item.href === '/evenementen' && currentUser?.can_edit_financieel)) return false;
     if (item.capabilities) return canAccessFootballItem(item, currentUser);
     if (item.requiresBestuur && !currentUser?.can_access_bestuur) return false;
     if (isAdmin) return true;
@@ -800,6 +801,7 @@ function Header({ onMenuClick, onOpenSearch, onOpenFeedback, showFeedbackIntro, 
     if (path.startsWith('/people/wijzigingslog')) return 'Wijzigingslog';
     if (path.startsWith('/people')) return 'Relaties';
     if (path.startsWith('/sponsors')) return 'Sponsoren';
+    if (path.startsWith('/evenementen/kassa')) return 'Evenementenkassa';
     if (path.startsWith('/evenementen')) return 'Evenementen';
     if (path === '/toernooien/betalingen') return 'Toernooibetalingen';
     if (path.startsWith('/bestuur/sportparkkalender')) return 'Sportparkkalender';
@@ -819,7 +821,7 @@ function Header({ onMenuClick, onOpenSearch, onOpenFeedback, showFeedbackIntro, 
     if (path.startsWith('/commissies')) return 'Commissies';
     if (path.startsWith('/todos')) return 'Taken';
     if (path.startsWith('/toegangsstatistieken')) return 'Toegangsstatistieken';
-    if (path.startsWith('/lidpas-scanner')) return 'Lidpas Scanner';
+    if (path.startsWith('/lidpas-scanner')) return 'Rondo Scanner';
     if (path.startsWith('/feedback')) return 'Feedback';
     if (path.startsWith('/communicatie/nieuwsbrief-instellingen')) return 'Nieuwsbriefinstellingen';
     if (/^\/communicatie\/planning\/\d+\/nieuwsbrief/.test(path)) return 'Nieuwsbrief';

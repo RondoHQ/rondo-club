@@ -9,6 +9,7 @@ final class TicketShop {
 	public function __construct() {
 		add_action( 'template_redirect', [ $this,'route' ], 0 );
 		add_action( 'init', [ TicketRetention::class, 'schedule' ] );
+		add_action( 'rondo_ticket_refund', [ TicketRefunds::class, 'process' ], 10, 2 );
 		add_action( 'rondo_ticket_cleanup', [ TicketRetention::class, 'cleanup' ] );
 		add_action( 'rondo_ticket_reconcile', [ TicketPayment::class, 'check' ] );
 		add_action( 'rondo_check_ticket_order', [ TicketPayment::class,'retry' ] );
@@ -219,6 +220,7 @@ final class TicketShop {
 		$this->header( $event );
 		if ( ! $tickets ) {
 			$message = match ( $state ) {
+				'paid'=>'Er zijn geen geldige kaarten meer in deze bestelling.',
 				'expired'=>'De betaaltermijn is verstreken. Je kunt opnieuw bestellen.',
 				'review'=>'Neem contact op met de organisatie over je betaling.',
 				default=>'We controleren je betaling. Betaal niet opnieuw. Je ontvangt je kaarten ook per e-mail.',

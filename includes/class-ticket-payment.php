@@ -8,19 +8,19 @@ use Rondo\Finance\InvoiceNumbering;
 use Rondo\Finance\MollieClient;
 
 final class TicketPayment {
-	private static function links( int $order ) {
+	public static function client( int $order ) {
 		$id  = Fields::get_for_post( $order, 'account' );
 		$key = FinanceServices::mollie()->get_mollie_api_key_for_account( $id );
 		if ( ! $key ) {
 			throw new \RuntimeException( 'Geen betaalrekening.' );
 		}
-		return ( new MollieClient( $key ) )->get()->paymentLinks;
+		return ( new MollieClient( $key ) )->get();
 	}
 
 	public static function start( int $order, $links = null ) {
 		$data = Fields::all_for_post( $order );
 		try {
-			$links ??= self::links( $order );
+			$links ??= self::client( $order )->paymentLinks;
 			$link    = $links->create(
 				[
 					'amount'      => [
@@ -32,7 +32,7 @@ final class TicketPayment {
 					'reusable'    => false,
 					'redirectUrl' => TicketDelivery::url( $order ),
 					'webhookUrl'  => rest_url( 'rondo/v1/ticket-orders/' . $order . '/payment' ),
-				]
+				] + ( $data['method'] === 'ideal' ? [ 'allowedMethods' => [ 'ideal' ] ] : [] )
 				);
 			$url     = $link->getCheckoutUrl();
 			if ( ! $url || ! str_starts_with( $url, 'https://' ) || ! add_post_meta( $order, '_ticket_link', $link->id, true ) ) {
@@ -70,12 +70,17 @@ final class TicketPayment {
 		if ( ! $id ) {
 			// A worker may have stopped before it could store or return a checkout link.
 			if ( $data['state'] === 'reserved' && time() >= $data['expires'] ) {
-				return Fields::update_for_post( $order, 'state', 'expired' );
+				return EventCatalog::locked(
+					static function () use ( $order ) {
+						wp_cache_delete( $order, 'post_meta' );
+						return Fields::get_for_post( $order, 'state' ) !== 'reserved' || get_post_meta( $order, '_ticket_link', true ) || Fields::update_for_post( $order, 'state', 'expired' );
+					}
+				);
 			}
 			return false;
 		}
 		try {
-			$links ??= self::links( $order );
+			$links ??= self::client( $order )->paymentLinks;
 			$link    = $links->get( $id );
 			if ( $link->id !== $id || ( $link->amount->currency ?? '' ) !== 'EUR' || ( $link->amount->value ?? '' ) !== number_format( $data['total'] / 100, 2, '.', '' ) ) {
 				return false;
@@ -129,7 +134,7 @@ final class TicketPayment {
 		}
 		$ok    = self::check( $order );
 		$state = Fields::get_for_post( $order, 'state' );
-		if ( $state === 'reserved' || ( $state === 'paid' && Fields::get_for_post( $order, 'mail_state' ) !== 'sent' ) ) {
+		if ( $state === 'reserved' || ( $state === 'paid' && in_array( Fields::get_for_post( $order, 'mail_state' ), [ 'pending', 'failed' ], true ) ) ) {
 			$attempt = (int) get_post_meta( $order, '_ticket_retries', true );
 			if ( $attempt < 12 ) {
 				update_post_meta( $order, '_ticket_retries', $attempt + 1 );
@@ -138,6 +143,33 @@ final class TicketPayment {
 				update_post_meta( $order, '_ticket_check_needed', 1 );
 			}
 		}
+	}
+
+	public static function manual( int $order, int $amount, bool $abort ) {
+		$result = EventCatalog::locked(
+			static function () use ( $order, $amount, $abort ) {
+				wp_cache_delete( $order, 'post_meta' );
+				$data     = Fields::all_for_post( $order );
+				$event_id = (int) wp_get_post_parent_id( $order );
+				wp_cache_delete( $event_id, 'post_meta' );
+				$event = EventCatalog::get( $event_id );
+				$s     = TicketFloor::session( $event, $data['lines'][0]['session'] );
+				if ( ! $s || $data['channel'] !== 'door' || ! TicketFloor::assigned( $s, 'desk' ) || (int) $data['operator'] !== get_current_user_id() || ! in_array( $data['method'], [ 'pin', 'cash' ], true ) || $data['total'] !== $amount || $data['state'] !== 'reserved' ) {
+					return EventCatalog::error( 'Geen openstaande pin- of contante betaling voor dit bedrag.' );
+				}
+				if ( $abort ) {
+					return Fields::update_for_post( $order, 'state', 'expired' );
+				}
+				if ( ! $event['published'] || ! $event[ $data['method'] ] || ! TicketFloor::active( $s ) || $data['expires'] <= time() ) {
+					return EventCatalog::error( 'Reservering verlopen of kassa gesloten. Controleer de betaling.' );
+				}
+				return self::settle( $order, gmdate( DATE_ATOM ) );
+			}
+		);
+		if ( $result === true && ! $abort ) {
+			TicketDelivery::send( $order );
+		}
+		return $result === false ? EventCatalog::error( 'Controleer de betaling.' ) : $result;
 	}
 
 	/** Called under the same lock as reservation. Recover an existing invoice after a retry. */
@@ -185,17 +217,21 @@ final class TicketPayment {
 			];
 		}
 		$account = FinanceServices::mollie()->get_mollie_account_by_id( $data['account'] );
-		update_post_meta( $invoice, '_payment_account_id', $data['account'] );
-		foreach ( [ 'internal_name', 'account_holder', 'iban' ] as $field ) {
-			update_post_meta( $invoice, '_payment_account_' . $field, $account[ $field ] ?? '' );
+		$manual  = in_array( $data['method'], [ 'pin', 'cash' ], true );
+		update_post_meta( $invoice, '_ticket_method', $data['method'] ?: 'mollie' );
+		if ( ! $manual ) {
+			update_post_meta( $invoice, '_payment_account_id', $data['account'] );
+			foreach ( [ 'internal_name', 'account_holder', 'iban' ] as $field ) {
+				update_post_meta( $invoice, '_payment_account_' . $field, $account[ $field ] ?? '' );
+			}
+			update_post_meta( $invoice, '_payment_account_linked_provider', 'mollie' );
+			update_post_meta( $invoice, '_mollie_paid_at', $paid_at );
+			update_post_meta( $invoice, '_mollie_payment_link_id', get_post_meta( $order, '_ticket_link', true ) );
 		}
-		update_post_meta( $invoice, '_payment_account_linked_provider', 'mollie' );
-		update_post_meta( $invoice, '_mollie_paid_at', $paid_at );
 		update_post_meta( $order, '_ticket_paid_at', $paid_at );
 		update_post_meta( $invoice, '_customer_name', $data['buyer'] );
 		update_post_meta( $invoice, '_customer_email', $data['email'] );
 		update_post_meta( $invoice, '_invoice_kind', 'normal' );
-		update_post_meta( $invoice, '_mollie_payment_link_id', get_post_meta( $order, '_ticket_link', true ) );
 		$result = Fields::update_many_for_post(
 			$invoice,
 			[
@@ -214,6 +250,10 @@ final class TicketPayment {
 			) ) {
 			return false;
 		}
-		return Fields::update_for_post( $order, 'state', 'paid' );
+		$ok = Fields::update_for_post( $order, 'state', 'paid' );
+		if ( $ok ) {
+			TicketRefunds::late( $order );
+		}
+		return $ok;
 	}
 }

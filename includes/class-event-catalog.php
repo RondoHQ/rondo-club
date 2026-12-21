@@ -47,9 +47,11 @@ final class EventCatalog {
 		if ( ! $post || $post->post_type !== self::TYPE || ! in_array( $post->post_status, [ 'draft', 'publish' ], true ) ) {
 			return null;
 		}
-		$data = Fields::all_for_post( $id );
+		$data      = Fields::all_for_post( $id );
+		$cancelled = get_post_meta( $id, '_ticket_cancelled', true );
 		foreach ( $data['sessions'] as &$row ) {
-			$row['day'] = preg_replace( '/^(\d{4})(\d{2})(\d{2})$/', '$1-$2-$3', (string) $row['day'] );
+			$row['cancelled'] = isset( $cancelled[ $row['code'] ] );
+			$row['day']       = preg_replace( '/^(\d{4})(\d{2})(\d{2})$/', '$1-$2-$3', (string) $row['day'] );
 		}
 		return [
 			'id'        => $id,
@@ -76,6 +78,9 @@ final class EventCatalog {
 
 	private static function normalize( array $input, ?array $old, bool $publish ): array {
 		$data = [];
+		foreach ( [ 'cash', 'pin', 'ideal' ] as $method ) {
+			$data[ $method ] = ( $input[ $method ] ?? false ) === true;
+		}
 		foreach ( [ 'location', 'address', 'sales_start', 'early_until', 'account', 'contact', 'image' ] as $key ) {
 			$data[ $key ] = sanitize_text_field( $input[ $key ] ?? '' );
 		}
@@ -119,8 +124,20 @@ final class EventCatalog {
 				throw new \InvalidArgumentException( 'Geef elke avond een naam en een unieke code.' );
 			}
 			$codes[ $s['code'] ] = true;
-			$s['program']        = sanitize_textarea_field( $row['program'] ?? '' );
-			$s['paused']         = ! empty( $row['paused'] );
+			foreach ( [ 'scan_from', 'scan_until' ] as $field ) {
+				$s[ $field ] = sanitize_text_field( $row[ $field ] ?? '' );
+			}
+			if ( $s['scan_from'] || $s['scan_until'] ) {
+				$from = self::instant( $s['scan_from'] );
+				if ( ! $from || self::instant( $s['scan_until'] ) <= $from || substr( $s['scan_from'], 0, 10 ) !== $s['day'] ) {
+					throw new \InvalidArgumentException( 'Kies voor de toegangscontrole een start op de evenementdatum en een latere eindtijd.' );
+				}
+			}
+			foreach ( [ 'entry_staff', 'locker_staff', 'desk_staff' ] as $field ) {
+				$s[ $field ] = implode( ',', wp_parse_id_list( $row[ $field ] ?? '' ) );
+			}
+			$s['program'] = sanitize_textarea_field( $row['program'] ?? '' );
+			$s['paused']  = ! empty( $row['paused'] );
 			foreach ( [ 'capacity', 'door', 'guests', 'lockers', 'early', 'regular', 'box', 'locker_price' ] as $key ) {
 				$value     = $row[ $key ] ?? '';
 				$s[ $key ] = $value === '' ? '' : self::number( $value, $s['name'] );
@@ -169,10 +186,14 @@ final class EventCatalog {
 				} catch ( \InvalidArgumentException $e ) {
 					return self::error( $e->getMessage() );
 				}
+				$cancelled = $id ? get_post_meta( $id, '_ticket_cancelled', true ) : [];
+				if ( $cancelled && array_diff( array_keys( $cancelled ), array_column( $data['sessions'], 'code' ) ) ) {
+					return self::error( 'Bewaar afgelaste avonden voor de administratie.' );
+				}
 				$usage = TicketSales::usage( $id );
 				foreach ( $usage as $code => $counts ) {
 					$s = array_column( $data['sessions'], null, 'code' )[ $code ] ?? null;
-					if ( ! $s || TicketSales::capacity( $s ) < $counts['entry'] || (int) $s['lockers'] < $counts['locker'] ) {
+					if ( ! $s || TicketSales::capacity( $s, $counts ) < $counts['entry'] || (int) $s['capacity'] < $counts['entry'] + ( $counts['door'] ?? 0 ) + (int) $s['guests'] || (int) $s['guests'] < ( $counts['guest'] ?? 0 ) || (int) $s['lockers'] < $counts['locker'] ) {
 						return self::error( 'Er zijn al kaarten of kluisjes vastgelegd. Houd hiervoor voldoende plaatsen vrij.' );
 					}
 				}

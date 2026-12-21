@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.188.0] - 2026-12-21
+
+### Added
+
+- Assign event entrance, locker and box-office shifts per evening. Rondo Scanner accepts a camera or a keyboard scanner, records one admission or key per ticket and can recover a lost response.
+- Sell at the door with separately enabled card terminal, cash and iDEAL QR payments. Share inventory with online sales, admit paid visitors directly and issue complimentary tickets from a separate guest reserve.
+- Review admissions, locker collections, emergency lists and closing totals per cashier and method. Remove individual scan records after 30 days while keeping aggregate counts.
+- Revoke unused tickets or cancel an evening. Track partial Mollie refunds and manual payouts separately from gross receipts, with financial write access required for refunds.
+
 ## [35.187.2] - 2026-12-21
 
 ### Fixed

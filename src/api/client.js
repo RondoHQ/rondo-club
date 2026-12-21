@@ -159,6 +159,16 @@ export const prmApi = {
   // A unique URL also bypasses API responses cached by older service workers.
   getVersion: () => api.get('/rondo/v1/version', { params: { _t: Date.now() } }),
 
+  ticketStations: () => api.get('/rondo/v1/ticket-stations'),
+  ticketCounts: (params) => api.get('/rondo/v1/ticket-stations/counts', { params }),
+  scanTicket: (body) => api.post('/rondo/v1/ticket-stations/scan', body, { timeout: 8000 }),
+  ticketDesks: () => api.get('/rondo/v1/ticket-desk'),
+  sellTickets: (event, data) => api.post('/rondo/v1/ticket-desk/' + event, data),
+  ticketSale: (id, action, amount) => api.post('/rondo/v1/ticket-desk/order/' + id, { action, amount }),
+  guestTickets: (event, data) => api.post('/rondo/v1/ticket-events/' + event + '/guests', data),
+  cancelEvening: (event, data) => api.post('/rondo/v1/ticket-events/' + event + '/cancel', data),
+  revokeTickets: (order, data) => api.post('/rondo/v1/ticket-orders/' + order + '/revoke', data),
+  refundStatus: (order, key, confirmed) => api.post('/rondo/v1/ticket-orders/' + order + '/refund', { key, confirmed }),
   getTicketEvents: () => api.get('/rondo/v1/ticket-events'),
   saveTicketEvent: (data) => api.post('/rondo/v1/ticket-events', data),
   getTicketOrders: (id) => api.get('/rondo/v1/ticket-events/' + id + '/orders'),

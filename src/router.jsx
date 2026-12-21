@@ -35,7 +35,7 @@ import {
   TaakuitlegList, TaakuitlegForm,
   Narrowcasting, NarrowcastingDisplay, PresentationSender,
   Rooms, Training, SportparkCalendar,
-  TicketEvents, TournamentsList, TournamentDetail, MyTournaments, TournamentEntry, TournamentPayments,
+  TicketDesk, TicketEvents, TournamentsList, TournamentDetail, MyTournaments, TournamentEntry, TournamentPayments,
 } from './lazyPages';
 
 // Page loader for Suspense fallback
@@ -686,7 +686,8 @@ const router = wrapCreateBrowserRouter(createBrowserRouter)([
           { path: 'teams', element: <CapabilityRoute checkAccess={(user) => user?.can_access_teams}><TeamsList /></CapabilityRoute> },
           { path: 'teams/:id', element: <CapabilityRoute checkAccess={(user) => user?.can_access_teams || user?.has_my_teams}><TeamDetail /></CapabilityRoute> },
           { path: 'kaderlijst', element: <KaderlijstRoute><Kaderlijst /></KaderlijstRoute> },
-          { path: 'evenementen/:id?', element: <CapabilityRoute checkAccess={(user) => user?.can_manage_ticket_events}><TicketEvents /></CapabilityRoute> },
+          { path: 'evenementen/kassa', element: <CapabilityRoute checkAccess={(user) => user?.can_sell_tickets}><TicketDesk /></CapabilityRoute> },
+          { path: 'evenementen/:id?', element: <CapabilityRoute checkAccess={(user) => user?.can_manage_ticket_events || user?.can_edit_financieel}><TicketEvents /></CapabilityRoute> },
           { path: 'toernooien/betalingen', element: <CapabilityRoute checkAccess={(user) => user?.can_manage_tournaments || user?.can_access_financieel}><TournamentPayments /></CapabilityRoute> },
           { path: 'toernooien', element: <TournamentManagerRoute><TournamentsList /></TournamentManagerRoute> },
           { path: 'toernooien/nieuw', element: <TournamentManagerRoute><TournamentDetail /></TournamentManagerRoute> },

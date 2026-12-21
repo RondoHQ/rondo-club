@@ -191,8 +191,8 @@ class AccessControl {
 		if ( UserRoles::is_entree() ) {
 			$method = $request->get_method();
 			$read   = in_array( $method, [ 'GET', 'HEAD' ], true );
-			$allow  = $read && preg_match( '#^/rondo/v1/(?:user/me|version|access-events/matches|access-events/[1-9][0-9]*/stats)/?$#', $route );
-			$allow  = $allow || ( $method === 'POST' && preg_match( '#^/rondo/v1/(?:access-events/select|access-events/[1-9][0-9]*/scan|membership-passes/verify)/?$#', $route ) );
+			$allow  = $read && preg_match( '#^/rondo/v1/(?:user/me|version|ticket-stations|ticket-stations/counts|access-events/matches|access-events/[1-9][0-9]*/stats)/?$#', $route );
+			$allow  = $allow || ( $method === 'POST' && preg_match( '#^/rondo/v1/(?:ticket-stations/scan|access-events/select|access-events/[1-9][0-9]*/scan|membership-passes/verify)/?$#', $route ) );
 			if ( ! $allow ) {
 				return new \WP_Error( 'rondo_entree_only', 'Dit entree-account kan alleen de scanner gebruiken.', [ 'status' => 403 ] );
 			}

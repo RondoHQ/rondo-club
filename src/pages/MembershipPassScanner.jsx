@@ -9,6 +9,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import jsQR from 'jsqr';
+import TicketScanner from '@/components/TicketScanner';
 import AccessStats from '@/components/AccessStats';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import {
@@ -157,6 +158,19 @@ function MatchSelector({
 }
 
 export default function MembershipPassScanner() {
+  const [eventMode, setEventMode] = useState(false);
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={eventMode ? 'btn-secondary' : 'btn-primary'} onClick={() => setEventMode(false)}>Wedstrijd</button>
+        <button type="button" className={eventMode ? 'btn-primary' : 'btn-secondary'} onClick={() => setEventMode(true)}>Evenement</button>
+      </div>
+      {eventMode ? <TicketScanner /> : <MatchScanner />}
+    </div>
+  );
+}
+
+function MatchScanner() {
   const { data: currentUser } = useCurrentUser();
   const videoRef = useRef(null);
   const streamRef = useRef(null);

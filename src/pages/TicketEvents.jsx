@@ -1,3 +1,5 @@
+import { Staff, PaymentOptions, Evening, Reversals } from '@/components/TicketOperations';
+import { euros } from '@/utils/ticketSales';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,14 +9,14 @@ import { prmApi } from '@/api/client';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { ContentLoadingSpinner } from '@/components/LoadingSpinner';
 
-const money = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' });
-const euros = (cents) => money.format(cents / 100);
 const grid = 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3';
 const card = 'card space-y-4 p-5 sm:p-6';
 const priceKeys = ['early', 'regular', 'box', 'locker_price'];
 const amounts = ['capacity', 'guests', 'door', 'lockers', 'minutes', 'limit'];
 const states = { reserved: 'Gereserveerd', expired: 'Verlopen', paid: 'Betaald', review: 'Controle nodig' };
 const mailStates = {
+  revoked: 'Geen geldige kaarten',
+  none: 'Geen e-mailadres',
   archived: 'Contactgegevens verwijderd',
   pending: 'Wacht op verzending',
   sending: 'Wordt verzonden',
@@ -93,7 +95,7 @@ function Field({ item, change, field, label, type = 'text', ...props }) {
   );
 }
 
-function SessionEditor({ row, change, remove }) {
+function SessionEditor({ row, change, remove, staff }) {
   const field = (key, label, type = 'text', props = {}) => (
     <Field field={key} item={row} change={change} label={label} type={type} {...props} />
   );
@@ -147,6 +149,7 @@ function SessionEditor({ row, change, remove }) {
         {field('lockers', 'Aantal kluisjes')}
         {field('locker_price', 'Per kluisje (€)')}
       </div>
+      <Staff row={row} change={change} staff={staff} />
       {remove && (
         <button type="button" className="btn-tertiary text-red-600" onClick={remove}>
           Avond verwijderen
@@ -156,7 +159,7 @@ function SessionEditor({ row, change, remove }) {
   );
 }
 
-function Order({ order, refresh }) {
+function Order({ order, refresh, financeOnly }) {
   const [email, setEmail] = useState(order.email);
   const hold = useMutation({
     mutationFn: () => prmApi.holdTicketOrder(order.id, !order.retention_hold),
@@ -171,8 +174,15 @@ function Order({ order, refresh }) {
     <details className="border-t border-gray-200 py-3 dark:border-gray-700">
       <summary className="cursor-pointer">
         #{order.id} · {order.buyer} · {euros(order.total)} ·{' '}
-        {order.check_needed ? 'Controle nodig' : states[order.state]}{' '}
+        {order.check_needed
+          ? 'Controle nodig'
+          : order.channel === 'guest'
+            ? 'Vrijkaart'
+            : states[order.state]}{' '}
         {order.state === 'paid' && ' · ' + mailStates[order.mail_state]}
+        {Object.values(order.refunds).some((r) => r.state !== 'confirmed') && (
+          <strong className="text-amber-700 dark:text-amber-300"> · Terugbetaling controleren</strong>
+        )}
       </summary>
       <div className="mt-2 space-y-2 text-sm">
         <p>
@@ -183,7 +193,8 @@ function Order({ order, refresh }) {
             {line.quantity} × {line.label} · {euros(line.quantity * line.price)}
           </div>
         ))}
-        {order.state === 'paid' && order.email && (
+        <Reversals order={order} refresh={refresh} />
+        {!financeOnly && order.state === 'paid' && order.email && (
           <label className="block">
             E-mailadres voor de kaarten
             <input
@@ -194,7 +205,7 @@ function Order({ order, refresh }) {
             />
           </label>
         )}
-        {order.email && (
+        {!financeOnly && order.email && (
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
@@ -206,7 +217,7 @@ function Order({ order, refresh }) {
           </label>
         )}
         {hold.isError && <p role="alert">Bewaarinstelling niet opgeslagen.</p>}
-        {order.state !== 'expired' && order.email && (
+        {!financeOnly && order.state !== 'expired' && order.email && (
           <button
             type="button"
             className="btn-secondary"
@@ -236,21 +247,26 @@ function Order({ order, refresh }) {
   );
 }
 
-function Orders({ event }) {
+function Orders({ event, financeOnly = false }) {
   const [filter, setFilter] = useState('');
+  const [unresolved, setUnresolved] = useState(false);
   const query = useQuery({
     queryKey: ['ticket-orders', event.id],
+    refetchInterval: 30000,
     queryFn: async () => (await prmApi.getTicketOrders(event.id)).data,
   });
   if (query.isLoading) return <ContentLoadingSpinner />;
   if (query.isError) return <p role="alert">Bestellingen konden niet worden geladen.</p>;
-  const orders = query.data;
-  const filtered = orders.filter((o) =>
-    [o.id, o.email, o.buyer].some((v) => String(v).toLowerCase().includes(filter.trim().toLowerCase())),
+  const { orders, summary } = query.data;
+  const needsReview = (o) => Object.values(o.refunds).some((r) => r.state !== 'confirmed');
+  const filtered = orders.filter(
+    (o) =>
+      (!unresolved || needsReview(o)) &&
+      [o.id, o.email, o.buyer].some((v) => String(v).toLowerCase().includes(filter.trim().toLowerCase())),
   );
   const sales = new Map();
   for (const order of orders) {
-    if (order.state !== 'paid') continue;
+    if (order.state !== 'paid' || order.channel === 'guest') continue;
     const day = (order.paid_at || order.date).slice(0, 10);
     const row = sales.get(day) || { entry: 0, locker: 0, revenue: 0 };
     for (const line of order.lines) row[line.kind] += line.quantity;
@@ -267,12 +283,12 @@ function Orders({ event }) {
         extension: 0,
         held: 0,
         revenue: 0,
-        available: kind === 'locker' ? Number(s.lockers) : s.capacity - s.door - s.guests,
+        available: summary[s.code]?.cancelled ? 0 : (summary[s.code]?.stock[kind] ?? 0),
       };
       for (const order of orders) {
         for (const line of order.lines) {
           if (line.session !== s.code || line.kind !== kind) continue;
-          if (order.state === 'paid') {
+          if (order.state === 'paid' && order.channel !== 'guest') {
             row.sold += line.quantity;
             if (order.paid_at && order.paid_at <= event.first_deadline) row.early += line.quantity;
             else if (order.paid_at && event.first_deadline && order.paid_at <= event.early_until)
@@ -290,7 +306,7 @@ function Orders({ event }) {
       <section className={card}>
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">
-            Omzet {euros(totals.reduce((sum, t) => sum + t.revenue, 0))}
+            Bruto {euros(totals.reduce((sum, t) => sum + t.revenue, 0))}
           </h2>
           <button className="btn-secondary" onClick={() => query.refetch()}>
             Vernieuwen
@@ -300,7 +316,7 @@ function Orders({ event }) {
           <table className="w-full whitespace-nowrap text-right text-sm tabular-nums">
             <thead>
               <tr>
-                {['Product', 'Gereserveerd', 'Verkocht', 'Beschikbaar', 'Omzet'].map((t) => (
+                {['Product', 'Gereserveerd', 'Verkocht incl. retour', 'Beschikbaar', 'Bruto'].map((t) => (
                   <th key={t} className="p-2 first:text-left">
                     {t}
                   </th>
@@ -313,7 +329,7 @@ function Orders({ event }) {
                   <td className="p-2 text-left">{r.label}</td>
                   <td className="p-2">{r.held}</td>
                   <td className="p-2">{r.sold}</td>
-                  <td className="p-2">{r.available - r.sold - r.held}</td>
+                  <td className="p-2">{r.available}</td>
                   <td className="p-2">{euros(r.revenue)}</td>
                 </tr>
               ))}
@@ -321,6 +337,16 @@ function Orders({ event }) {
           </table>
         </div>
       </section>
+      {event.sessions.map((s) => (
+        <Evening
+          key={s.code}
+          session={s}
+          event={event}
+          orders={orders}
+          report={summary[s.code]}
+          refresh={query.refetch}
+        />
+      ))}
       <section className={card}>
         {event.first_deadline && (
           <div>
@@ -367,8 +393,12 @@ function Orders({ event }) {
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={unresolved} onChange={(e) => setUnresolved(e.target.checked)} />
+          Alleen openstaande of mislukte terugbetalingen ({orders.filter(needsReview).length})
+        </label>
         {filtered.map((o) => (
-          <Order key={o.id} order={o} refresh={query.refetch} />
+          <Order financeOnly={financeOnly} key={o.id} order={o} refresh={query.refetch} />
         ))}
         {!filtered.length && <p>Geen bestellingen gevonden.</p>}
       </section>
@@ -376,7 +406,7 @@ function Orders({ event }) {
   );
 }
 
-function Editor({ initial, accounts }) {
+function Editor({ initial, accounts, staff }) {
   const [event, setEvent] = useState(initial);
   const [orders, setOrders] = useState(false);
   const navigate = useNavigate();
@@ -516,8 +546,12 @@ function Editor({ initial, accounts }) {
               Laat de einddatum leeg voor alleen reguliere verkoop.
             </p>
           </section>
+          <section className={card}>
+            <PaymentOptions event={event} change={change} />
+          </section>
           {event.sessions.map((row, i) => (
             <SessionEditor
+              staff={staff}
               key={row.code}
               row={row}
               change={(patch) =>
@@ -578,29 +612,47 @@ export default function TicketEvents() {
   });
   if (query.isLoading) return <ContentLoadingSpinner />;
   if (query.isError) return <p role="alert">Evenementen konden niet worden geladen.</p>;
-  const { events, accounts } = query.data;
+  const { events, accounts, staff, finance_only: financeOnly } = query.data;
   if (id) {
     const event =
       id === 'nieuw' || id === 'lustrum'
         ? newEvent(id === 'lustrum')
         : events.find((e) => e.id === Number(id));
-    return event ? <Editor key={id} initial={event} accounts={accounts} /> : <p>Evenement niet gevonden.</p>;
+    if (financeOnly)
+      return event?.id ? (
+        <>
+          <Link className="btn-secondary" to="/evenementen">
+            Evenementen
+          </Link>
+          <h1 className="my-4 text-xl font-bold">{event.title}</h1>
+          <Orders key={id} event={event} financeOnly />
+        </>
+      ) : (
+        <p>Evenement niet gevonden.</p>
+      );
+    return event ? (
+      <Editor staff={staff} key={id} initial={event} accounts={accounts} />
+    ) : (
+      <p>Evenement niet gevonden.</p>
+    );
   }
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Evenementen</h1>
-        <div className="flex flex-wrap gap-2">
-          {showLustrumTemplate() && !events.some((e) => e.slug === 'lustrum') && (
-            <Link className="btn-secondary" to="/evenementen/lustrum">
-              AWC Lustrumfeest voorbereiden
+        {!financeOnly && (
+          <div className="flex flex-wrap gap-2">
+            {showLustrumTemplate() && !events.some((e) => e.slug === 'lustrum') && (
+              <Link className="btn-secondary" to="/evenementen/lustrum">
+                AWC Lustrumfeest voorbereiden
+              </Link>
+            )}
+            <Link className="btn-primary" to="/evenementen/nieuw">
+              <Plus size={18} />
+              Nieuw evenement
             </Link>
-          )}
-          <Link className="btn-primary" to="/evenementen/nieuw">
-            <Plus size={18} />
-            Nieuw evenement
-          </Link>
-        </div>
+          </div>
+        )}
       </div>
       {!events.length && (
         <div className="card p-10 text-center">

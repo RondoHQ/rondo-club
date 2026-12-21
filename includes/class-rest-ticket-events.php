@@ -7,6 +7,9 @@ use Rondo\Tickets\EventCatalog;
 use Rondo\Tickets\TicketDelivery;
 use Rondo\Tickets\TicketPayment;
 use Rondo\Tickets\TicketSales;
+use Rondo\Tickets\TicketFloor;
+use Rondo\Tickets\TicketReport;
+use Rondo\Tickets\TicketRefunds;
 
 final class TicketEvents extends Base {
 	public function __construct() {
@@ -15,11 +18,25 @@ final class TicketEvents extends Base {
 	}
 
 	public function register_routes(): void {
-		$manage = [ EventCatalog::class, 'can_manage' ];
+		$manage  = [ EventCatalog::class, 'can_manage' ];
+		$finance = [ TicketRefunds::class, 'finance' ];
+		$report  = static fn()=>EventCatalog::can_manage() || TicketRefunds::finance();
+		$scan    = [ TicketFloor::class, 'scanner' ];
+		$desk    = [ TicketFloor::class, 'cashier' ];
 		foreach ( [
-			[ '/ticket-events', 'GET', 'catalog', $manage ],
+			[ '/ticket-events', 'GET', 'catalog', $report ],
+			[ '/ticket-stations', 'GET', 'stations', $scan ],
+			[ '/ticket-stations/counts', 'GET', 'counts', $scan ],
+			[ '/ticket-stations/scan', 'POST', 'scan', $scan ],
+			[ '/ticket-desk', 'GET', 'desk', $desk ],
+			[ '/ticket-desk/(?P<event>\d+)', 'POST', 'sell', $desk ],
+			[ '/ticket-desk/order/(?P<order>\d+)', 'POST', 'sale', $desk ],
+			[ '/ticket-events/(?P<event>\d+)/guests', 'POST', 'guests', $manage ],
+			[ '/ticket-events/(?P<event>\d+)/cancel', 'POST', 'cancel', $finance ],
+			[ '/ticket-orders/(?P<order>\d+)/revoke', 'POST', 'revoke', $report ],
+			[ '/ticket-orders/(?P<order>\d+)/refund', 'POST', 'refund', $finance ],
 			[ '/ticket-events', 'POST', 'save', $manage ],
-			[ '/ticket-events/(?P<event>\d+)/orders', 'GET', 'orders', $manage ],
+			[ '/ticket-events/(?P<event>\d+)/orders', 'GET', 'orders', $report ],
 			[ '/ticket-orders/(?P<order>\d+)/resend', 'POST', 'resend', $manage ],
 			[ '/ticket-orders/(?P<order>\d+)/check', 'POST', 'check', $manage ],
 			[ '/ticket-orders/(?P<order>\d+)/hold', 'POST', 'hold', $manage ],
@@ -39,7 +56,7 @@ final class TicketEvents extends Base {
 	}
 
 	public function catalog(): array {
-		$ids = get_posts(
+		$ids    = get_posts(
 			[
 				'post_type'      => EventCatalog::TYPE,
 				'post_status'    => [ 'draft','publish' ],
@@ -47,8 +64,36 @@ final class TicketEvents extends Base {
 				'posts_per_page' => -1,
 			]
 			);
+		$events = array_map( [ EventCatalog::class,'get' ], $ids );
+		if ( ! EventCatalog::can_manage() ) {
+			foreach ( $events as &$event ) {
+				$event = array_intersect_key( $event, array_flip( [ 'id', 'title', 'sessions', 'published', 'first_deadline', 'early_until' ] ) );
+				foreach ( $event['sessions'] as &$session ) {
+					unset( $session['desk_staff'], $session['entry_staff'], $session['locker_staff'] );
+				}
+			}
+			return [
+				'events'       => $events,
+				'finance_only' => true,
+			];
+		}
+		$staff = [];
+		foreach ( get_users(
+			[
+				'capability__in' => [ 'toegangscontrole', 'evenementenkassa' ],
+				'fields'         => 'ID',
+			]
+			) as $id ) {
+			$staff[] = [
+				'id'   => (int) $id,
+				'name' => get_userdata( $id )->display_name,
+				'scan' => user_can( $id, 'toegangscontrole' ),
+				'desk' => user_can( $id, 'evenementenkassa' ) && ! \Rondo\Core\UserRoles::is_entree( (int) $id ),
+			];
+		}
 		return [
-			'events'   => array_map( [ EventCatalog::class,'get' ], $ids ),
+			'events'   => $events,
+			'staff'    => $staff,
 			'accounts' => EventCatalog::accounts(),
 		];
 	}
@@ -62,11 +107,21 @@ final class TicketEvents extends Base {
 	}
 
 	public function orders( $request ): array {
+		$event = EventCatalog::get( (int) $request->get_url_params()['event'] );
+		if ( ! $event ) {
+			return [];
+		}
 		$orders = [];
 		$zone   = new \DateTimeZone( 'Europe/Amsterdam' );
-		foreach ( TicketSales::orders( (int) $request['event'] ) as $post ) {
+		foreach ( TicketSales::orders( $event['id'] ) as $post ) {
 			$data = Fields::all_for_post( $post->ID );
 			unset( $data['account'] );
+			if ( ! EventCatalog::can_manage() && $data['channel'] === 'guest' ) {
+				$data['email'] = '';
+			}
+			$data['used']         = array_keys( get_post_meta( $post->ID, '_ticket_uses', true ) ?: [] );
+			$data['refunds']      = TicketRefunds::all( $post->ID );
+			$data['archived']     = (bool) get_post_meta( $post->ID, '_ticket_counts', true ) || ! TicketDelivery::token( $post->ID );
 			$paid                 = get_post_meta( $post->ID, '_ticket_paid_at', true );
 			$data['paid_at']      = $paid ? wp_date( 'Y-m-d\TH:i', strtotime( $paid ), $zone ) : '';
 			$data['check_needed'] = $data['state'] === 'reserved' && (bool) get_post_meta( $post->ID, '_ticket_check_needed', true );
@@ -75,7 +130,59 @@ final class TicketEvents extends Base {
 				'date' => $post->post_date,
 			] + $data;
 		}
-		return $orders;
+		return [
+			'orders'  => $orders,
+			'summary' => TicketReport::summary( $event ),
+		];
+	}
+
+	public function stations(): array {
+		return TicketFloor::stations( false );
+	}
+
+	public function desk(): array {
+		return TicketFloor::stations( true );
+	}
+
+	public function counts( $request ) {
+		$event = EventCatalog::get( (int) $request['event'] );
+		$code  = sanitize_text_field( $request['session'] );
+		$point = sanitize_text_field( $request['point'] );
+		$s     = TicketFloor::session( $event, $code );
+		if ( ! $s || ! $event['published'] || ! in_array( $point, [ 'entry','locker' ], true ) || ! TicketFloor::assigned( $s, $point ) || ! TicketFloor::active( $s ) ) {
+			return EventCatalog::error( 'Controlepunt gesloten.', 403 );
+		}
+		$row = TicketReport::summary( $event )[ $code ];
+		return array_intersect_key( $row, array_flip( $point === 'entry' ? [ 'admitted' ] : [ 'issued','waiting','locker' ] ) );
+	}
+
+	public function scan( $request ) {
+		$input = $request->get_json_params();
+		return TicketFloor::consume( (int) ( $input['event'] ?? 0 ), sanitize_text_field( $input['session'] ?? '' ), sanitize_text_field( $input['point'] ?? '' ), (string) ( $input['code'] ?? '' ), (string) ( $input['request'] ?? '' ) );
+	}
+
+	public function sell( $request ) {
+		return TicketFloor::issue( (int) $request->get_url_params()['event'], (array) $request->get_json_params() );
+	}
+
+	public function guests( $request ) {
+		return TicketFloor::issue( (int) $request->get_url_params()['event'], (array) $request->get_json_params(), true );
+	}
+
+	public function sale( $request ) {
+		return TicketFloor::sale( (int) $request->get_url_params()['order'], sanitize_key( $request['action'] ?? '' ), (int) $request['amount'] );
+	}
+
+	public function cancel( $request ) {
+		return TicketRefunds::cancel_session( (int) $request->get_url_params()['event'], sanitize_text_field( $request['session'] ), sanitize_text_field( $request['reason'] ) );
+	}
+
+	public function revoke( $request ) {
+		return TicketRefunds::cancel_items( (int) $request->get_url_params()['order'], (array) $request['numbers'], (int) $request['amount'], sanitize_text_field( $request['reason'] ) );
+	}
+
+	public function refund( $request ) {
+		return TicketRefunds::process( (int) $request->get_url_params()['order'], sanitize_text_field( $request['key'] ), null, $request['confirmed'] === true );
 	}
 
 	public function hold( $request ) {
