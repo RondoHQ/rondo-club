@@ -59,6 +59,9 @@ verlengen in Rondo. De verkooppagina toont steeds de ingestelde einddatum. Na de
 online dezelfde entreeprijzen als aan de kassa. De online verkoop sluit standaard bij het
 openen van de tent om 20.00 uur. De beheerder kan de sluitingstijd per avond aanpassen.
 
+Voor het lustrum verkoopt AWC uitsluitend losse entreekaarten per avond. Bezoekers kunnen
+vrijdag en zaterdag in één bestelling afrekenen. Er is geen weekendticket of combikorting.
+
 Op de verkooppagina en in de bevestiging staat voor beide avonden dezelfde tekst.
 
 > De garderobe is onbewaakt. Bij alcoholverstrekking controleren we op 18+.
@@ -274,8 +277,8 @@ tickets, afgelasting van één avond en afwijkende kasbetalingen volgens de afsp
 
 ## 5. Fase 3 — Uitbreidingen
 
-Deze onderdelen kunnen afzonderlijk worden ingepland. Besluit vóór de eerste verkoop of een
-weekendticket of vrijkaarten al voor het lustrum nodig zijn. Die keuze bepaalt welke functies al in fase 1 nodig zijn.
+Deze onderdelen kunnen afzonderlijk worden ingepland. Combitickets blijven een optie voor
+andere evenementen. Besluit vóór de eerste verkoop of vrijkaarten al in fase 1 nodig zijn.
 
 | Uitbreiding | Acceptatiecriterium |
 | --- | --- |
@@ -342,7 +345,7 @@ bespreekpunten.
 | 3 | Welke aantallen gelden per avond? | **Opzet besloten.** Een harde limiet met aparte reserveringen voor de kassa en voor gasten, sponsoren en vrijwilligers. Beide reserveringen staan standaard op nul. Alle drie de aantallen voor beide avonden staan nog open. |
 | 4 | Hoeveel kluisjes zijn er per avond? | **Verkoopregels besloten.** Maximaal één kluisje van € 2,00 per entreekaart voor dezelfde avond, alleen in dezelfde bestelling. Delen mag. De aantallen voor vrijdag en zaterdag staan nog open. |
 | 5 | Welke online prijs geldt na de actie en wanneer stopt de voorverkoop? | **Besloten.** € 15,00 op vrijdag en € 17,50 op zaterdag. De online verkoop sluit standaard om 20.00 uur op de betreffende avond, per avond aanpasbaar. |
-| 6 | Willen we vanaf de start een weekendticket? | Overweeg € 25,00 voor beide avonden. Bij akkoord moet de combifunctie naar fase 1. |
+| 6 | Willen we een weekendticket voor het lustrum? | **Besloten.** Nee. Losse kaarten voor beide avonden kunnen samen worden afgerekend tegen de geldende avondprijzen. |
 | 7 | Krijgen vrijwilligers of sponsoren vrijkaarten? | Bepaal aantallen vóór publicatie. Reserveer capaciteit of haal de uitgifte van vrijkaarten naar voren. |
 | 8 | Mogen bezoekers kaarten vrij doorgeven? | Ja, de eerste geldige scan telt. Bevestig dit vóór communicatie over delen. |
 | 9 | Wie betaalt de transactiekosten en welke Mollie-rekening ontvangt de opbrengst? | Voorstel is dat AWC de kosten draagt. Laat de penningmeester de rekening, boeking en financiële rapportage bevestigen. |
