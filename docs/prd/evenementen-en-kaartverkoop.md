@@ -44,7 +44,8 @@ gewijzigde einddatum. Tel kluisjes, onbetaalde reserveringen en geannuleerde kaa
 | Tent open | 20.00 uur | 20.00 uur |
 | Programma | Feest DJ Maarten, Daymian van Os en Nick Kosterman | Coverband One Shot met DJ Rob Toonen |
 | Early Bird via Rondo | € 12,50 | € 15,00 |
-| Online na de actie | Nog te bepalen | Nog te bepalen |
+| Online na de actie | € 15,00 | € 17,50 |
+| Online verkoop sluit standaard | Vrijdag om 20.00 uur | Zaterdag om 20.00 uur |
 | Aan de kassa | € 15,00 | € 17,50 |
 | Kluisje per avond | € 2,00 | € 2,00 |
 | Totale bezoekerscapaciteit | Nog te bepalen | Nog te bepalen |
@@ -54,8 +55,9 @@ gewijzigde einddatum. Tel kluisjes, onbetaalde reserveringen en geannuleerde kaa
 
 De verkoop start op **2 januari 2027 om 10.00 uur**. De Early Bird-prijzen gelden tot en met
 **31 januari 2027 om 23.59 uur** (Europe/Amsterdam). De beheerder kan de actie handmatig
-verlengen in Rondo. De verkooppagina toont steeds de ingestelde einddatum. De prijzen aan de
-kassa staan los van de keuze voor het online vervolgtarief.
+verlengen in Rondo. De verkooppagina toont steeds de ingestelde einddatum. Na de actie gelden
+online dezelfde entreeprijzen als aan de kassa. De online verkoop sluit standaard bij het
+openen van de tent om 20.00 uur. De beheerder kan de sluitingstijd per avond aanpassen.
 
 Op de verkooppagina en in de bevestiging staat voor beide avonden dezelfde tekst.
 
@@ -179,9 +181,12 @@ inclusief het ongeldig maken van betrokken codes vóór ingebruikname van de sca
       geen gebruiker of persoon aangemaakt. Een ingelogde koper kan dezelfde route volgen.
 - [ ] Op 2 januari 2027 om 09.59 uur is bestellen nog niet mogelijk. Om 10.00 uur opent de
       verkoop tegen de Early Bird-prijzen.
-- [ ] Op 31 januari om 23.59 uur geldt de actie nog. Zonder verlenging vervalt de actie voor
-      nieuwe bestellingen op 1 februari om 00.00 uur. Na handmatige verlenging gelden de
-      actieprijzen tot de nieuwe einddatum. Eerdere bestellingen blijven gelijk.
+- [ ] Op 31 januari om 23.59 uur geldt de actie nog. Zonder verlenging betalen kopers vanaf
+      1 februari om 00.00 uur € 15,00 voor vrijdag en € 17,50 voor zaterdag. Bij verlenging
+      verschuift de prijswissel naar het einde van de actie. Eerdere bestellingen blijven gelijk.
+- [ ] Bij de standaardinstellingen sluit vrijdag om 20.00 uur de online verkoop voor vrijdag.
+      Zaterdag blijft bij voldoende voorraad online te koop tot zaterdag 20.00 uur. Een
+      wijziging van de sluitingstijd voor één avond heeft geen invloed op de andere avond.
 - [ ] Houd op vrijdag plaatsen apart voor beide groepen. Na verkoop van de laatste online
       plaats toont vrijdag **Uitverkocht**. De apart gehouden plaatsen blijven beschikbaar
       voor hun eigen groep en de voorraad voor zaterdag blijft gelijk.
@@ -336,7 +341,7 @@ bespreekpunten.
 | 2 | Wanneer start de verkoop en hoelang geldt de Early Bird-actie? | **Besloten.** Verkoop vanaf 2 januari 2027 om 10.00 uur. Early Bird t/m 31 januari 2027 om 23.59 uur, handmatig te verlengen in Rondo. |
 | 3 | Welke aantallen gelden per avond? | **Opzet besloten.** Een harde limiet met aparte reserveringen voor de kassa en voor gasten, sponsoren en vrijwilligers. Beide reserveringen staan standaard op nul. Alle drie de aantallen voor beide avonden staan nog open. |
 | 4 | Hoeveel kluisjes zijn er per avond? | **Verkoopregels besloten.** Maximaal één kluisje van € 2,00 per entreekaart voor dezelfde avond, alleen in dezelfde bestelling. Delen mag. De aantallen voor vrijdag en zaterdag staan nog open. |
-| 5 | Welke online prijs geldt na de actie en wanneer stopt de voorverkoop? | Overweeg € 15,00 op vrijdag en € 17,50 op zaterdag. Bevestig de uiterste verkooptijd per avond. |
+| 5 | Welke online prijs geldt na de actie en wanneer stopt de voorverkoop? | **Besloten.** € 15,00 op vrijdag en € 17,50 op zaterdag. De online verkoop sluit standaard om 20.00 uur op de betreffende avond, per avond aanpasbaar. |
 | 6 | Willen we vanaf de start een weekendticket? | Overweeg € 25,00 voor beide avonden. Bij akkoord moet de combifunctie naar fase 1. |
 | 7 | Krijgen vrijwilligers of sponsoren vrijkaarten? | Bepaal aantallen vóór publicatie. Reserveer capaciteit of haal de uitgifte van vrijkaarten naar voren. |
 | 8 | Mogen bezoekers kaarten vrij doorgeven? | Ja, de eerste geldige scan telt. Bevestig dit vóór communicatie over delen. |
