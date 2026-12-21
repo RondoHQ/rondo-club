@@ -92,7 +92,9 @@ final class TicketPayment {
 				return true;
 			}
 			if ( ! $link->archived ) {
-				$link = $link->archive();
+				// The SDK's archive() omits the description required by its update request.
+				$link->archived = true;
+				$link           = $link->update();
 			}
 			if ( ! $link->archived || $link->isPaid() ) {
 				return false;

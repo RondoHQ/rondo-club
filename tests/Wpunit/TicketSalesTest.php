@@ -235,8 +235,7 @@ class TicketSalesTest extends RondoTestCase {
 				return $this->paid;
 			}
 
-			public function archive() {
-				$this->archived = true;
+			public function update() {
 				return $this;
 			}
 
@@ -335,16 +334,7 @@ class TicketSalesTest extends RondoTestCase {
 		$event  = $this->event();
 		$order  = TicketSales::reserve( $event['id'], $this->cart( $event ) );
 		$paid   = '2026-12-21T11:00:00+00:00';
-		$link   = [
-			'id'       => 'pl_example',
-			'resource' => 'payment-link',
-			'mode'     => 'test',
-			'amount'   => [
-				'currency' => 'EUR',
-				'value'    => '59.00',
-			],
-			'_links'   => [ 'paymentLink' => [ 'href' => 'https://example.org/checkout' ] ],
-		];
+		$link   = $this->sdk_link();
 		$client = \Mollie\Api\MollieApiClient::fake(
 			[
 				\Mollie\Api\Http\Requests\CreatePaymentLinkRequest::class => \Mollie\Api\Fake\MockResponse::created( $link ),
@@ -363,5 +353,45 @@ class TicketSalesTest extends RondoTestCase {
 		$invoice = Fields::get_for_post( $order, 'invoice_id' );
 		$this->assertSame( $paid, get_post_meta( $invoice, '_mollie_paid_at', true ) );
 		$this->assertCount( 6, TicketDelivery::tickets( $order ) );
+	}
+
+	private function sdk_link(): array {
+		return [
+			'description' => 'Kaartbestelling',
+			'id'          => 'pl_example',
+			'resource'    => 'payment-link',
+			'mode'        => 'test',
+			'amount'      => [
+				'currency' => 'EUR',
+				'value'    => '59.00',
+			],
+			'_links'      => [ 'paymentLink' => [ 'href' => 'https://example.org/checkout' ] ],
+		];
+	}
+
+	public function test_sdk_closes_an_unpaid_link_before_returning_stock(): void {
+		$event  = $this->event();
+		$order  = TicketSales::reserve( $event['id'], $this->cart( $event ) );
+		$link   = $this->sdk_link();
+		$client = \Mollie\Api\MollieApiClient::fake(
+			[
+				\Mollie\Api\Http\Requests\CreatePaymentLinkRequest::class => \Mollie\Api\Fake\MockResponse::created( $link ),
+				\Mollie\Api\Http\Requests\GetPaymentLinkRequest::class => \Mollie\Api\Fake\MockResponse::ok( $link ),
+				\Mollie\Api\Http\Requests\UpdatePaymentLinkRequest::class => \Mollie\Api\Fake\MockResponse::ok( $link + [ 'archived' => true ] ),
+				\Mollie\Api\Http\Requests\GetPaginatedPaymentLinkPaymentsRequest::class => \Mollie\Api\Fake\MockResponse::ok(
+					[
+						'_embedded' => [ 'payments' => [] ],
+						'count'     => 0,
+						'_links'    => [ 'next' => null ],
+					]
+				),
+			]
+		);
+		$this->assertNotWPError( TicketPayment::start( $order, $client->paymentLinks ) );
+		Fields::update_for_post( $order, 'expires', time() - 1 );
+		$this->assertTrue( TicketPayment::check( $order, $client->paymentLinks ) );
+		$client->assertSentCount( 4 );
+		$this->assertSame( 'expired', Fields::get_for_post( $order, 'state' ) );
+		$this->assertSame( [], TicketSales::usage( $event['id'] ) );
 	}
 }
