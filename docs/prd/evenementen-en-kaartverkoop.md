@@ -130,7 +130,7 @@ Reeds uitgegeven kaarten blijven bereikbaar als de verkoop sluit.
 | Tickets | Soort, voorraad, prijsperiodes, verkoopstart en verkoopstop | Kassatarieven en verkoop aan de deur |
 | Bestellingen | Zoeken op nummer, naam of e-mail, betaalstatus, tickets, verzendstatus, e-mailadres corrigeren en opnieuw mailen | Vrijkaarten uitgeven en mailen, annuleren, intrekken en terugbetalen |
 | Toegangscontrole | — | Controlepunten, bevoegde vrijwilligers en scanresultaten |
-| Instellingen | Huisstijl, campagnebeeld, contactadres, bevestigingsmail, Mollie-account, bestellimiet en reserveringstijd | Rollen voor kassa en controlepunten |
+| Instellingen | Huisstijl, campagnebeeld, contactadres, bevestigingsmail, Mollie-account, bestellimiet en reserveringstijd | Betaalmethoden aan de kassa en rollen voor kassa en controlepunten |
 
 De beheerder ziet vóór publicatie welke gegevens ontbreken. Voor verkoop zijn minimaal een datum,
 locatie, capaciteit, actieve prijsperiode, betaalrekening en contactadres nodig. Kluisjes kunnen
@@ -281,9 +281,23 @@ coördinator beoordelen. Oefen deze overgang vooraf.
 
 De kassamedewerker kiest avond, product en aantal. Rondo toont de kassaprijs, controleert
 de kassareserve en de resterende vrije voorraad en registreert bedrag, betaalwijze en medewerker.
-Plaatsen voor gasten, sponsoren en vrijwilligers blijven apart. Een bevestigde
-kassaverkoop aan de ingang kan de toegang direct registreren. Een eventueel meegekocht kluisje
-blijft apart inwisselbaar. Een mislukte betaling geeft geen toegang.
+Plaatsen voor gasten, sponsoren en vrijwilligers blijven apart.
+
+De evenementenbeheerder kan per evenement elke betaalmethode afzonderlijk inschakelen.
+De kassa toont alleen de ingeschakelde methoden. Voor het lustrum staat de keuze nog open.
+
+| Betaalmethode | Bevestiging aan de kassa |
+| --- | --- |
+| Pin | De bezoeker betaalt via de bestaande pinautomaat. Na een geslaagde betaling bevestigt de kassamedewerker dit handmatig in Rondo. |
+| Contant | De kassamedewerker bevestigt in Rondo dat het geld is ontvangen. |
+| iDEAL via QR-code | Rondo toont een QR-code met een Mollie-betaallink voor de kassabestelling. De bezoeker scant en betaalt. Rondo controleert de betaling via Mollie. |
+
+Na bevestiging kan de kassamedewerker de bezoeker direct toelaten. Een eventueel meegekocht
+kluisje blijft apart inwisselbaar. Een openstaande of mislukte betaling geeft geen toegang.
+De QR-code voor de betaling geldt nooit als toegangsbewijs.
+
+Bij de kasafsluiting toont Rondo per avond het aantal bevestigde verkopen en de ontvangen
+bedragen, uitgesplitst per betaalmethode en kassamedewerker. Toon ook het avondtotaal.
 
 Het overzicht toont per avond online verkoop, kassaverkoop, terugbetalingen, resterende capaciteit,
 unieke toegelaten bezoekers en ingeleverde kluisvouchers. Toon bruto ontvangen bedragen en
@@ -333,6 +347,11 @@ bij de toegelaten bezoekers. Vrijkaarten tellen niet mee bij de betaalde verkoop
       feestingang geven geen toegang. De juiste kaart blijft bij het juiste controlepunt bruikbaar.
 - [ ] Een kassaverkoop en een online aankoop van de laatste plaats kunnen niet beide slagen.
       Directe toelating aan de kassa telt één keer mee.
+- [ ] Een uitgeschakelde betaalmethode is niet beschikbaar aan de kassa. Pin en contant
+      vereisen handmatige bevestiging. Bij iDEAL is directe toelating pas mogelijk nadat
+      Rondo de betaling via Mollie heeft bevestigd.
+- [ ] Test de kasafsluiting met twee medewerkers en alle drie de betaalmethoden. De subtotalen
+      sluiten aan op het avondtotaal. Een mislukte betaling telt niet mee.
 - [ ] Bij een gedeeltelijke terugbetaling vervalt alleen de gekozen code. Het financiële overzicht,
       de voorraad en de overige tickets kloppen ook bij een herhaalde melding.
 - [ ] Als AWC de vrijdag van de voorbeeldbestelling afgelast, krijgt de koper € 27,00 terug.
@@ -358,7 +377,7 @@ andere evenementen.
 
 | Onderdeel | Vast te leggen gegevens en relaties |
 | --- | --- |
-| Evenement | Naam, publieke URL, huisstijl, contactgegevens, publicatiestatus, betaalrekening, bestellimiet per avond en reserveringstijd |
+| Evenement | Naam, publieke URL, huisstijl, contactgegevens, publicatiestatus, betaalrekening, betaalmethoden aan de kassa, bestellimiet per avond en reserveringstijd |
 | Sessie (avond) | Evenement, datum, locatie, openingstijd, programma en capaciteit |
 | Ticketsoort | Sessie, entree of kluisje, gedeelde of eigen voorraad, verkoopkanaal en prijsperiodes |
 | Bestelling | Nummer, koper, optionele persoonskoppeling, regels met vastgelegde prijzen in centen, reserveringstermijn en financiële referenties |
@@ -457,7 +476,7 @@ bespreekpunten.
 
 | Nr. | Vraag | Voorstel of benodigde informatie |
 | --- | --- | --- |
-| 13 | Hoe betalen bezoekers aan de kassa? | Kies pin, contant en/of een betaalverzoek en bepaal hoe de kas wordt afgesloten. |
+| 13 | Hoe betalen bezoekers aan de kassa? | **Opzet besloten.** Pin, contant en iDEAL via QR-code zijn afzonderlijk instelbaar per evenement. Kasoverzicht per avond, betaalmethode en medewerker. De keuze voor het lustrum staat nog open. |
 | 14 | Mogen bezoekers tussendoor naar buiten en weer terug? | Gebruik bij herintrede bijvoorbeeld polsbandjes. Houd de QR-code eenmalig. |
 | 15 | Hoe verloopt de sleuteluitgifte? | Bevestig of een voucher voldoende is en of borg, sleutelnummer of inname geregistreerd moet worden. |
 | 16 | Wie scant waar en wat doen we bij uitval? | Benoem een coördinator, controleer bereik en stroomvoorziening en oefen de uitwijkprocedure met de vrijwilligers. |
