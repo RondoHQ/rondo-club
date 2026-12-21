@@ -23,8 +23,8 @@ bezoeker per avond, zonder stoelkeuze of toewijzing van een specifiek kluisnumme
 | Fase | Wanneer nodig | Resultaat |
 | --- | --- | --- |
 | 1. Online verkoop | Vóór de verkoopstart | Een gast kan afrekenen, kaarten ontvangen en afzonderlijk delen. De organisatie kan bestellingen beheren. |
-| 2. Uitvoering | Vóór de eerste feestavond | Vrijwilligers kunnen scannen, kluisjes uitgeven en kassaverkoop registreren. De organisatie kan annuleringen en terugbetalingen verwerken. |
-| 3. Uitbreidingen | Na de basisversie, naar behoefte | Wallet, combitickets, kortingscodes, vrijkaarten, Mijn tickets, ledenprijzen en besloten evenementen. |
+| 2. Uitvoering | Vóór de eerste feestavond | Vrijwilligers kunnen scannen, kluisjes uitgeven en kassaverkoop registreren. De organisatie kan vrijkaarten uitgeven en annuleringen en terugbetalingen verwerken. |
+| 3. Uitbreidingen | Na de basisversie, naar behoefte | Wallet, combitickets, kortingscodes, Mijn tickets, ledenprijzen en besloten evenementen. |
 
 De lustrumgegevens hieronder komen uit de aangeleverde briefing. De uitwerking van de module is
 een voorstel. [De open vragen](#8-open-vragen-en-beslismomenten) geven aan welke keuzes de club
@@ -116,10 +116,10 @@ Reeds uitgegeven kaarten blijven bereikbaar als de verkoop sluit.
 
 | Tabblad | Beschikbaar in fase 1 | Toevoeging in fase 2 |
 | --- | --- | --- |
-| Overzicht | Verkoop per dag, omzet, gereserveerd, verkocht en beschikbaar per avond en product | Kassa, terugbetalingen, toegelaten bezoekers en uitgegeven kluisjes |
+| Overzicht | Verkoop per dag, omzet, gereserveerd, verkocht en beschikbaar per avond en product | Kassa, vrijkaarten, terugbetalingen, toegelaten bezoekers en uitgegeven kluisjes |
 | Avonden | Datum, openingstijd, locatie, programma en capaciteit | Tijden voor toegangscontrole |
 | Tickets | Soort, voorraad, prijsperiodes, verkoopstart en verkoopstop | Kassatarieven en verkoop aan de deur |
-| Bestellingen | Zoeken op nummer, naam of e-mail, betaalstatus, tickets, verzendstatus en opnieuw mailen | Annuleren, intrekken en terugbetalen |
+| Bestellingen | Zoeken op nummer, naam of e-mail, betaalstatus, tickets, verzendstatus en opnieuw mailen | Vrijkaarten uitgeven en mailen, annuleren, intrekken en terugbetalen |
 | Toegangscontrole | — | Controlepunten, bevoegde vrijwilligers en scanresultaten |
 | Instellingen | Huisstijl, campagnebeeld, contactadres, bevestigingsmail en betaalrekening | Rollen voor kassa en controlepunten |
 
@@ -262,7 +262,24 @@ zonder tweemaal terug te betalen. Andere kaarten in dezelfde bestelling blijven 
 Leg medewerker, tijdstip, reden en bedrag vast. Meld de uitkomst aan de koper. Behandel gebruikte
 tickets, afgelasting van één avond en afwijkende kasbetalingen volgens de afspraken van de club.
 
-### 4.4 Acceptatie vóór de eerste feestavond
+### 4.4 Vrijkaarten
+
+De evenementenbeheerder kiest per avond het aantal vrijkaarten en het e-mailadres van de
+ontvanger. Rondo verstuurt de kaarten zonder betaalstap. De ontvanger kan elke kaart zonder
+Rondo-account openen en tonen. Aan de entree gelden dezelfde QR-controles als voor betaalde
+kaarten, inclusief de controle op de juiste avond en eenmalig gebruik.
+
+Elke vrijkaart gebruikt één plaats uit de in fase 1 gereserveerde capaciteit voor gasten,
+sponsoren en vrijwilligers. Blokkeer uitgifte boven de resterende reserve. Toon per avond
+afzonderlijk hoeveel vrijkaarten zijn uitgegeven en gescand. Een gescande vrijkaart telt mee
+bij de toegelaten bezoekers. Vrijkaarten tellen niet mee bij de betaalde verkoop of de omzet.
+
+### 4.5 Acceptatie vóór de eerste feestavond
+
+- [ ] Een beheerder mailt de laatste beschikbare vrijkaart voor vrijdag. Een volgende uitgifte
+      voor vrijdag wordt geweigerd. De online voorraad en de zaterdagreserve blijven gelijk.
+- [ ] De ontvanger opent de vrijkaart zonder account. Alleen de eerste geldige scan telt mee.
+      Het overzicht toont één gebruikte vrijkaart en één extra toegelaten bezoeker, zonder omzet.
 
 - [ ] Twee telefoons scannen dezelfde code tegelijk. Precies één scan slaagt. De andere geeft
       het tijdstip van gebruik terug. Een kopie van de pdf werkt daarna evenmin.
@@ -278,13 +295,13 @@ tickets, afgelasting van één avond en afwijkende kasbetalingen volgens de afsp
 ## 5. Fase 3 — Uitbreidingen
 
 Deze onderdelen kunnen afzonderlijk worden ingepland. Combitickets blijven een optie voor
-andere evenementen. Besluit vóór de eerste verkoop of vrijkaarten al in fase 1 nodig zijn.
+andere evenementen.
 
 | Uitbreiding | Acceptatiecriterium |
 | --- | --- |
 | Apple Wallet en Google Wallet | Een ontvanger voegt een ticket zonder Rondo-account toe. Wallet en pdf delen dezelfde gebruiksstatus. |
 | Combitickets | Eén aankoop reserveert plaats op beide avonden of op geen van beide. De twee avondrechten zijn onafhankelijk te scannen. |
-| Kortingscodes en vrijkaarten | De organisatie begrenst geldigheid en gebruik. Ook gratis kaarten tellen mee voor de capaciteit en zijn in beheer herleidbaar. |
+| Kortingscodes | De organisatie begrenst de geldigheid en het aantal keren dat een code kan worden gebruikt. |
 | Mijn tickets | Een ingelogde gebruiker ziet alleen de eigen gekoppelde aankopen. Een gast behoudt toegang via de bestellink. |
 | Ledenprijzen en besloten evenementen | De club kan voor een specifiek aanbod het lidmaatschap controleren. De publieke lustrumverkoop blijft toegankelijk voor gasten. |
 
@@ -307,7 +324,7 @@ gedeelde caches. Neem persoonlijke links en volledige codes niet op in rapportag
 | --- | --- |
 | Koper | Eigen bestelling via de persoonlijke link, inclusief losse tickets |
 | Ontvanger | Alleen het gedeelde ticket |
-| Evenementenbeheerder | Configuratie, verkoopoverzicht, bestellingen, opnieuw versturen en toewijzing van vrijwilligers |
+| Evenementenbeheerder | Configuratie, verkoopoverzicht, bestellingen, vrijkaarten uitgeven en mailen, opnieuw versturen en toewijzing van vrijwilligers |
 | Penningmeester of gemachtigde | Betaalrekening, financiële controle, annuleringen en terugbetalingen |
 | Kassamedewerker | Kassaverkoop en resterende voorraad |
 | Scanner | Controle en inwisseling bij het toegewezen controlepunt, zonder klantenlijst of financiële gegevens |
@@ -346,7 +363,7 @@ bespreekpunten.
 | 4 | Hoeveel kluisjes zijn er per avond? | **Verkoopregels besloten.** Maximaal één kluisje van € 2,00 per entreekaart voor dezelfde avond, alleen in dezelfde bestelling. Delen mag. De aantallen voor vrijdag en zaterdag staan nog open. |
 | 5 | Welke online prijs geldt na de actie en wanneer stopt de voorverkoop? | **Besloten.** € 15,00 op vrijdag en € 17,50 op zaterdag. De online verkoop sluit standaard om 20.00 uur op de betreffende avond, per avond aanpasbaar. |
 | 6 | Willen we een weekendticket voor het lustrum? | **Besloten.** Nee. Losse kaarten voor beide avonden kunnen samen worden afgerekend tegen de geldende avondprijzen. |
-| 7 | Krijgen vrijwilligers of sponsoren vrijkaarten? | Bepaal aantallen vóór publicatie. Reserveer capaciteit of haal de uitgifte van vrijkaarten naar voren. |
+| 7 | Hoeveel vrijkaarten komen er per avond? | **Uitgifte besloten.** Vanaf fase 2 kan de beheerder vrijkaarten mailen vanuit de gereserveerde capaciteit voor gasten, sponsoren en vrijwilligers. De aantallen voor vrijdag en zaterdag staan nog open. |
 | 8 | Mogen bezoekers kaarten vrij doorgeven? | Ja, de eerste geldige scan telt. Bevestig dit vóór communicatie over delen. |
 | 9 | Wie betaalt de transactiekosten en welke Mollie-rekening ontvangt de opbrengst? | Voorstel is dat AWC de kosten draagt. Laat de penningmeester de rekening, boeking en financiële rapportage bevestigen. |
 | 10 | Welke regels gelden bij annulering, afgelasting of een verkeerd e-mailadres? | Leg vóór aankoop de voorwaarden en contactroute vast. Wijs iemand aan voor handmatige correcties en terugbetalingen tot fase 2. |
