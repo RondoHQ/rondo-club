@@ -116,7 +116,13 @@ final class TicketDelivery {
 			]
 			);
 		$pdf->WriteHTML( '<h1>' . esc_html( $event['title'] ) . '</h1><h2>' . esc_html( $ticket['label'] ) . '</h2><p>' . esc_html( $ticket['when'] ) . '</p><p>' . esc_html( $event['location'] . ' ' . $event['address'] ) . '</p><img width="260" src="' . self::qr( $ticket['code'] ) . '"><p>Nr. ' . esc_html( $ticket['number'] ) . '</p><p>De eerste geldige scan telt.</p>' );
-		$pdf->Output( 'kaart-' . $ticket['number'] . '.pdf', 'D' );
+		// mPDF's built-in download response overwrites the private cache policy.
+		$content = $pdf->OutputBinaryData();
+		nocache_headers();
+		header( 'Content-Type: application/pdf' );
+		header( 'Content-Disposition: attachment; filename="kaart-' . sanitize_file_name( $ticket['number'] ) . '.pdf"' );
+		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Binary PDF generated from escaped fields.
+		echo $content;
 		exit;
 	}
 }
