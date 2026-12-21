@@ -126,7 +126,7 @@ Reeds uitgegeven kaarten blijven bereikbaar als de verkoop sluit.
 | Tickets | Soort, voorraad, prijsperiodes, verkoopstart en verkoopstop | Kassatarieven en verkoop aan de deur |
 | Bestellingen | Zoeken op nummer, naam of e-mail, betaalstatus, tickets, verzendstatus en opnieuw mailen | Vrijkaarten uitgeven en mailen, annuleren, intrekken en terugbetalen |
 | Toegangscontrole | — | Controlepunten, bevoegde vrijwilligers en scanresultaten |
-| Instellingen | Huisstijl, campagnebeeld, contactadres, bevestigingsmail en betaalrekening | Rollen voor kassa en controlepunten |
+| Instellingen | Huisstijl, campagnebeeld, contactadres, bevestigingsmail en keuze van het Mollie-account | Rollen voor kassa en controlepunten |
 
 De beheerder ziet vóór publicatie welke gegevens ontbreken. Voor verkoop zijn minimaal een datum,
 locatie, capaciteit, actieve prijsperiode, betaalrekening en contactadres nodig. Kluisjes kunnen
@@ -163,6 +163,16 @@ toont de webshop voor die avond **Uitverkocht**, ook als er nog plaatsen apart s
   is 15 minuten. Toon de resterende tijd en beperk het aantal gelijktijdige reserveringen per koper.
 
 ### 3.4 Betaling, levering en herstel
+
+AWC draagt de transactiekosten. De koper betaalt de getoonde prijzen voor kaarten en kluisjes
+zonder toeslag. De evenementenbeheerder kiest per evenement één van de Mollie-accounts die in
+Rondo zijn geconfigureerd. Voor het lustrum staat die keuze nog open. Leg het gekozen account
+bij elke bestelling vast. Een latere wijziging geldt alleen voor nieuwe bestellingen.
+
+Gebruik de bestaande Mollie-integratie. In **Financiën** krijgt kaartverkoop een eigen
+factuurtype en nummerreeks. Leg per bestelregel de avond en ticketsoort vast, zodat de
+penningmeester de omzet per evenement, avond en ticketsoort kan bekijken, ook als iemand
+in één bestelling kaarten en kluisjes voor beide avonden koopt.
 
 Houd reservering, betaling, ticketuitgifte en e-mailbezorging afzonderlijk bij. Zo kan een
 beheerder een betaalde bestelling met een mislukte e-mail direct herkennen.
@@ -207,6 +217,10 @@ inclusief het ongeldig maken van betrokken codes vóór ingebruikname van de sca
       getest. Geen enkele route leidt tot dubbele uitgifte of verkoop boven de capaciteit.
 - [ ] De beheerder vindt de bestelling terug en verstuurt dezelfde kaarten opnieuw. De
       penningmeester kan het betaalde bedrag herleiden tot de juiste rekening en bestelling.
+- [ ] De voorbeeldbestelling kost ook bij Mollie € 59,00. De factuur valt in de eigen reeks
+      voor kaartverkoop. De omzet is € 27,00 voor vrijdag en € 32,00 voor zaterdag.
+- [ ] Na wijziging van het Mollie-account loopt een nieuwe betaling via het nieuw gekozen
+      account. Rondo verwerkt een eerdere bestelling nog via het oorspronkelijke account.
 
 ## 4. Fase 2 — Uitvoering op de feestavonden
 
@@ -330,8 +344,8 @@ gedeelde caches. Neem persoonlijke links en volledige codes niet op in rapportag
 | --- | --- |
 | Koper | Eigen bestelling via de persoonlijke link, inclusief losse tickets |
 | Ontvanger | Alleen het gedeelde ticket |
-| Evenementenbeheerder | Configuratie, verkoopoverzicht, bestellingen, vrijkaarten uitgeven en mailen, opnieuw versturen en toewijzing van vrijwilligers |
-| Penningmeester of gemachtigde | Betaalrekening, financiële controle, annuleringen en terugbetalingen |
+| Evenementenbeheerder | Configuratie inclusief keuze van het Mollie-account, verkoopoverzicht, bestellingen, vrijkaarten uitgeven en mailen, opnieuw versturen en toewijzing van vrijwilligers |
+| Penningmeester of gemachtigde | Beheer van betaalrekeningen, financiële controle, annuleringen en terugbetalingen |
 | Kassamedewerker | Kassaverkoop en resterende voorraad |
 | Scanner | Controle en inwisseling bij het toegewezen controlepunt, zonder klantenlijst of financiële gegevens |
 
@@ -371,7 +385,7 @@ bespreekpunten.
 | 6 | Willen we een weekendticket voor het lustrum? | **Besloten.** Nee. Losse kaarten voor beide avonden kunnen samen worden afgerekend tegen de geldende avondprijzen. |
 | 7 | Hoeveel vrijkaarten komen er per avond? | **Uitgifte besloten.** Vanaf fase 2 kan de beheerder vrijkaarten mailen vanuit de gereserveerde capaciteit voor gasten, sponsoren en vrijwilligers. De aantallen voor vrijdag en zaterdag staan nog open. |
 | 8 | Mogen bezoekers kaarten vrij doorgeven? | **Besloten.** Ja, alle entreekaarten, vrijkaarten en kluisvouchers zijn vrij overdraagbaar zonder tenaamstelling. Alleen de eerste geldige scan telt. |
-| 9 | Wie betaalt de transactiekosten en welke Mollie-rekening ontvangt de opbrengst? | Voorstel is dat AWC de kosten draagt. Laat de penningmeester de rekening, boeking en financiële rapportage bevestigen. |
+| 9 | Hoe regelen we betalingen en transactiekosten? | **Besloten.** AWC draagt de kosten. Het Mollie-account is per evenement instelbaar. Kaartverkoop krijgt een eigen factuurtype en nummerreeks en omzetrapportage per evenement, avond en ticketsoort. De beheerder kiest het account voor het lustrum bij de inrichting. |
 | 10 | Welke regels gelden bij annulering, afgelasting of een verkeerd e-mailadres? | Leg vóór aankoop de voorwaarden en contactroute vast. Wijs iemand aan voor handmatige correcties en terugbetalingen tot fase 2. |
 | 11 | Hoeveel kaarten mag één koper bestellen en hoelang houden we voorraad vast? | Beslis over een maximum per bestelling en toets de voorgestelde 15 minuten met Mollie. |
 | 12 | Wie beheert de verkoop en hoelang bewaren we de gegevens? | Benoem verantwoordelijken voor klantvragen, financiën en gegevensbeheer. Leg per gegevenssoort de bewaartermijn vast. |
