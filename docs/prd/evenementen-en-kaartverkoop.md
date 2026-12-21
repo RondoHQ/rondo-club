@@ -251,10 +251,16 @@ Voor het lustrum zijn er vier combinaties van avond en controlepunt.
 
 | Controlepunt | Geldig bewijs | Actie bij succesvolle scan |
 | --- | --- | --- |
-| Entree vrijdag | Vrijdagkaart | Eén bezoeker toelaten |
+| Entree vrijdag | Vrijdagkaart | Eén bezoeker toelaten en een vrijdagbandje geven |
 | Kluisjes vrijdag | Vrijdagvoucher | Eén sleutel uitgeven |
-| Entree zaterdag | Zaterdagkaart | Eén bezoeker toelaten |
+| Entree zaterdag | Zaterdagkaart | Eén bezoeker toelaten en een zaterdagbandje geven |
 | Kluisjes zaterdag | Zaterdagvoucher | Eén sleutel uitgeven |
+
+Bij de eerste binnenkomst krijgt iedere bezoeker een polsbandje voor die avond, ook bij
+directe toelating aan de kassa. Wie tussendoor naar buiten gaat, kan dezelfde avond terug
+op vertoon van het polsbandje. De vrijwilliger controleert het bandje zonder opnieuw te
+scannen. De QR-code blijft eenmalig geldig. Rondo registreert alleen de eerste binnenkomst
+en houdt vertrek en herintrede niet bij.
 
 Bij de kluisjesbalie wijst de vrijwilliger een beschikbaar kluisje toe. De reservering garandeert
 een kluisje op de gekozen avond. Sleutelnummers, borg en retourregistratie vallen vooralsnog
@@ -345,6 +351,8 @@ bij de toegelaten bezoekers. Vrijkaarten tellen niet mee bij de betaalde verkoop
       het tijdstip van gebruik terug. Een kopie van de pdf werkt daarna evenmin.
 - [ ] Een zaterdagkaart op vrijdag, een kluisvoucher bij de entree en een ledenpas aan de
       feestingang geven geen toegang. De juiste kaart blijft bij het juiste controlepunt bruikbaar.
+- [ ] Een bezoeker komt dezelfde avond met het polsbandje terug zonder nieuwe scan. De
+      bezoekerstelling blijft gelijk. De gebruikte QR-code blijft geblokkeerd.
 - [ ] Een kassaverkoop en een online aankoop van de laatste plaats kunnen niet beide slagen.
       Directe toelating aan de kassa telt één keer mee.
 - [ ] Een uitgeschakelde betaalmethode is niet beschikbaar aan de kassa. Pin en contant
@@ -477,6 +485,6 @@ bespreekpunten.
 | Nr. | Vraag | Voorstel of benodigde informatie |
 | --- | --- | --- |
 | 13 | Hoe betalen bezoekers aan de kassa? | **Opzet besloten.** Pin, contant en iDEAL via QR-code zijn afzonderlijk instelbaar per evenement. Kasoverzicht per avond, betaalmethode en medewerker. De keuze voor het lustrum staat nog open. |
-| 14 | Mogen bezoekers tussendoor naar buiten en weer terug? | Gebruik bij herintrede bijvoorbeeld polsbandjes. Houd de QR-code eenmalig. |
+| 14 | Mogen bezoekers tussendoor naar buiten en weer terug? | **Besloten.** Ja, met het polsbandje van die avond. De QR-code is eenmalig geldig. Rondo registreert alleen de eerste binnenkomst. |
 | 15 | Hoe verloopt de sleuteluitgifte? | Bevestig of een voucher voldoende is en of borg, sleutelnummer of inname geregistreerd moet worden. |
 | 16 | Wie scant waar en wat doen we bij uitval? | Benoem een coördinator, controleer bereik en stroomvoorziening en oefen de uitwijkprocedure met de vrijwilligers. |
