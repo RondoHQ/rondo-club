@@ -82,7 +82,10 @@ entreeticket geeft geen uitsluitsel over de leeftijd van de bezoeker.
 3. **Contactgegevens.** Vraag alleen naam en e-mailadres van de koper. Een ingelogde koper kan
    vooraf ingevulde gegevens aanpassen. Maak voor een gast geen account of persoonsrecord aan.
    Koppel een gastbestelling nooit automatisch op basis van een overeenkomend e-mailadres.
-4. **Betalen.** Controleer prijs en voorraad opnieuw op de server. Leg de volledige bestelling
+4. **Betalen.** Toon vóór aankoop het contactadres en de annuleringsvoorwaarden. Wie zelf
+   annuleert krijgt geen geld terug en kan de kaarten doorgeven. Als AWC een avond afgelast,
+   betaalt de club alle kaarten en kluisjes voor die avond volledig terug.
+   Controleer prijs en voorraad opnieuw op de server. Leg de volledige bestelling
    tijdelijk vast en stuur de koper naar één Mollie-betaallink. Meld gewijzigde prijzen of
    aantallen vóór het afrekenen en laat de koper de wijziging bevestigen.
 5. **Ontvangen.** De terugkeerpagina toont de actuele betaalstatus. Zolang de betaling nog niet
@@ -124,7 +127,7 @@ Reeds uitgegeven kaarten blijven bereikbaar als de verkoop sluit.
 | Overzicht | Verkoop per dag, omzet, gereserveerd, verkocht en beschikbaar per avond en product | Kassa, vrijkaarten, terugbetalingen, toegelaten bezoekers en uitgegeven kluisjes |
 | Avonden | Datum, openingstijd, locatie, programma en capaciteit | Tijden voor toegangscontrole |
 | Tickets | Soort, voorraad, prijsperiodes, verkoopstart en verkoopstop | Kassatarieven en verkoop aan de deur |
-| Bestellingen | Zoeken op nummer, naam of e-mail, betaalstatus, tickets, verzendstatus en opnieuw mailen | Vrijkaarten uitgeven en mailen, annuleren, intrekken en terugbetalen |
+| Bestellingen | Zoeken op nummer, naam of e-mail, betaalstatus, tickets, verzendstatus, e-mailadres corrigeren en opnieuw mailen | Vrijkaarten uitgeven en mailen, annuleren, intrekken en terugbetalen |
 | Toegangscontrole | — | Controlepunten, bevoegde vrijwilligers en scanresultaten |
 | Instellingen | Huisstijl, campagnebeeld, contactadres, bevestigingsmail en keuze van het Mollie-account | Rollen voor kassa en controlepunten |
 
@@ -185,6 +188,10 @@ beheerder een betaalde bestelling met een mislukte e-mail direct herkennen.
 | Termijn verstrijkt | Sluit de betaallink, controleer de betaalstatus opnieuw en geef de voorraad pas vrij als betaling is uitgesloten. Houd twijfelgevallen apart voor controle. |
 | Bevestiging komt binnen na vrijgave | Blokkeer automatische uitgifte boven de capaciteit. Meld de betaling aan beheer voor toewijzing bij beschikbare voorraad of terugbetaling. |
 | Betaling bevestigd, tickets of mail ontbreken | Herstel de ontbrekende uitgifte of verzending via een herhaalbare taak. Toon de fout en een herstelactie in beheer. |
+
+Bij een verkeerd e-mailadres kan de evenementenbeheerder na controle van de bestelling het
+adres van de koper corrigeren en de tickets opnieuw versturen. De correctie geldt alleen
+voor die bestelling en verandert de betaling en het aantal uitgegeven kaarten niet.
 
 De penningmeester moet betalingen aan bestellingen kunnen koppelen. Afgebroken aankopen leiden
 niet tot openstaande contributies of betaalherinneringen. Tot de terugbetaalfunctie uit fase 2
@@ -273,14 +280,21 @@ De organisatie kan hieruit geen actuele bezetting van de tent afleiden.
 
 ### 4.3 Annulering en terugbetaling
 
-Een bevoegde medewerker kiest de hele bestelling of afzonderlijke ongebruikte tickets, controleert
-het terug te betalen bedrag en legt een reden vast. Blokkeer de betrokken codes meteen. Houd de
-financiële afhandeling apart bij als aangevraagd, bevestigd of mislukt. Geef voorraad pas na
-definitieve annulering vrij volgens de gekozen verkoopregels. Herhaal een mislukte verwerking
-zonder tweemaal terug te betalen. Andere kaarten in dezelfde bestelling blijven werken.
+- **Annulering door de koper.** AWC geeft geen restitutie. De koper kan de kaarten en
+  kluisvouchers vrij doorgeven.
+- **Afgelasting door AWC.** Sluit de verkoop voor de afgelaste avond. Betaal per bestelling het
+  volledige bedrag terug dat de koper voor die avond heeft betaald, inclusief kluisjes.
+  Trek ook de vrijkaarten voor die avond in. De andere avond blijft ongewijzigd.
+- **Uitzondering.** De penningmeester of een daartoe gemachtigde beheerder kan afzonderlijke
+  ongebruikte tickets annuleren en via Mollie terugbetalen. Controleer het bedrag en leg de
+  reden vast. Andere tickets in dezelfde bestelling blijven geldig.
 
-Leg medewerker, tijdstip, reden en bedrag vast. Meld de uitkomst aan de koper. Behandel gebruikte
-tickets, afgelasting van één avond en afwijkende kasbetalingen volgens de afspraken van de club.
+Maak bij annulering alle exemplaren van de betrokken QR-codes direct ongeldig. Geef de plaatsen
+en kluisjes terug aan de oorspronkelijke voorraad. Een afgelaste avond blijft gesloten.
+Verwerk online terugbetalingen via het oorspronkelijke Mollie-account. Houd de status bij als
+aangevraagd, bevestigd of mislukt. Een herhaalde verwerking mag nooit leiden tot een dubbele
+terugbetaling of dubbele vrijgave van voorraad. Leg medewerker, tijdstip, reden en bedrag vast
+en meld de uitkomst aan de koper.
 
 ### 4.4 Vrijkaarten
 
@@ -309,6 +323,9 @@ bij de toegelaten bezoekers. Vrijkaarten tellen niet mee bij de betaalde verkoop
       Directe toelating aan de kassa telt één keer mee.
 - [ ] Bij een gedeeltelijke terugbetaling vervalt alleen de gekozen code. Het financiële overzicht,
       de voorraad en de overige tickets kloppen ook bij een herhaalde melding.
+- [ ] Als AWC de vrijdag van de voorbeeldbestelling afgelast, krijgt de koper € 27,00 terug.
+      De twee vrijdagkaarten en de vrijdagvoucher vervallen. De zaterdagkaarten en de
+      zaterdagvoucher blijven geldig en de vrijdagverkoop blijft gesloten.
 - [ ] Het team heeft op locatie een volledige proef gedaan met meerdere scanners, een
       verbindingsstoring, herstel en vergelijking van de totalen met de verkoopregistratie.
 
@@ -386,7 +403,7 @@ bespreekpunten.
 | 7 | Hoeveel vrijkaarten komen er per avond? | **Uitgifte besloten.** Vanaf fase 2 kan de beheerder vrijkaarten mailen vanuit de gereserveerde capaciteit voor gasten, sponsoren en vrijwilligers. De aantallen voor vrijdag en zaterdag staan nog open. |
 | 8 | Mogen bezoekers kaarten vrij doorgeven? | **Besloten.** Ja, alle entreekaarten, vrijkaarten en kluisvouchers zijn vrij overdraagbaar zonder tenaamstelling. Alleen de eerste geldige scan telt. |
 | 9 | Hoe regelen we betalingen en transactiekosten? | **Besloten.** AWC draagt de kosten. Het Mollie-account is per evenement instelbaar. Kaartverkoop krijgt een eigen factuurtype en nummerreeks en omzetrapportage per evenement, avond en ticketsoort. De beheerder kiest het account voor het lustrum bij de inrichting. |
-| 10 | Welke regels gelden bij annulering, afgelasting of een verkeerd e-mailadres? | Leg vóór aankoop de voorwaarden en contactroute vast. Wijs iemand aan voor handmatige correcties en terugbetalingen tot fase 2. |
+| 10 | Welke regels gelden bij annulering, afgelasting of een verkeerd e-mailadres? | **Besloten.** Geen restitutie bij eigen annulering. Bij afgelasting door AWC volledige terugbetaling van de betreffende avond inclusief kluisjes. Bevoegde beheerders kunnen uitzonderingen via Mollie afhandelen. Een beheerder kan het e-mailadres corrigeren en de tickets opnieuw mailen. |
 | 11 | Hoeveel kaarten mag één koper bestellen en hoelang houden we voorraad vast? | Beslis over een maximum per bestelling en toets de voorgestelde 15 minuten met Mollie. |
 | 12 | Wie beheert de verkoop en hoelang bewaren we de gegevens? | Benoem verantwoordelijken voor klantvragen, financiën en gegevensbeheer. Leg per gegevenssoort de bewaartermijn vast. |
 
