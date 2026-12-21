@@ -78,7 +78,7 @@ final class EventCatalog {
 
 	private static function normalize( array $input, ?array $old, bool $publish ): array {
 		$data = [];
-		foreach ( [ 'cash', 'pin', 'ideal' ] as $method ) {
+		foreach ( [ 'cash', 'pin', 'ideal', 'members_only', 'combo' ] as $method ) {
 			$data[ $method ] = ( $input[ $method ] ?? false ) === true;
 		}
 		foreach ( [ 'location', 'address', 'sales_start', 'early_until', 'account', 'contact', 'image' ] as $key ) {
@@ -106,6 +106,29 @@ final class EventCatalog {
 		}
 		if ( $publish && ( ! $start || ! $data['location'] || ! $data['contact'] || ! $data['account'] ) ) {
 			throw new \InvalidArgumentException( 'Vul de verkoopstart, locatie, het contactadres en het Mollie-account in voor publicatie.' );
+		}
+		$coupons = $input['coupons'] ?? [];
+		if ( ! is_array( $coupons ) ) {
+			throw new \InvalidArgumentException( 'Ongeldige kortingscodes.' );
+		}
+		$data['coupons'] = [];
+		foreach ( $coupons as $row ) {
+			$code = strtoupper( trim( sanitize_text_field( $row['code'] ?? '' ) ) );
+			$from = sanitize_text_field( $row['start'] ?? '' );
+			$to   = sanitize_text_field( $row['end'] ?? '' );
+			if ( ! preg_match( '/^[A-Z0-9_-]{3,32}$/D', $code ) || in_array( $code, array_column( $data['coupons'], 'code' ), true ) ) {
+				throw new \InvalidArgumentException( 'Gebruik een unieke kortingscode van 3 tot 32 letters, cijfers, streepjes of underscores.' );
+			}
+			if ( ! self::instant( $from ) || self::instant( $to ) < self::instant( $from ) ) {
+				throw new \InvalidArgumentException( 'Controleer de begin- en eindtijd van elke kortingscode.' );
+			}
+			$data['coupons'][] = [
+				'code'    => $code,
+				'start'   => $from,
+				'end'     => $to,
+				'percent' => self::number( $row['percent'] ?? null, 'Korting', 1, 99 ),
+				'uses'    => self::number( $row['uses'] ?? null, 'Aantal bestellingen', 1 ),
+			];
 		}
 		$rows = $input['sessions'] ?? [];
 		if ( ! is_array( $rows ) || ! $rows ) {
@@ -138,9 +161,12 @@ final class EventCatalog {
 			}
 			$s['program'] = sanitize_textarea_field( $row['program'] ?? '' );
 			$s['paused']  = ! empty( $row['paused'] );
-			foreach ( [ 'capacity', 'door', 'guests', 'lockers', 'early', 'regular', 'box', 'locker_price' ] as $key ) {
+			foreach ( [ 'capacity', 'door', 'guests', 'lockers', 'early', 'regular', 'box', 'locker_price', 'member_price', 'combo_price' ] as $key ) {
 				$value     = $row[ $key ] ?? '';
 				$s[ $key ] = $value === '' ? '' : self::number( $value, $s['name'] );
+			}
+			if ( $data['combo'] && ( count( $rows ) !== 2 || ! $s['combo_price'] ) ) {
+				throw new \InvalidArgumentException( 'Voor een combiticket zijn precies twee avonden met elk een positief prijsdeel nodig.' );
 			}
 			if ( $s['capacity'] !== '' && (int) $s['door'] + (int) $s['guests'] > $s['capacity'] ) {
 				throw new \InvalidArgumentException( esc_html( $s['name'] ) . ' heeft meer gereserveerde plaatsen dan capaciteit.' );

@@ -13,6 +13,7 @@ use Rondo\Tickets\TicketRetention;
 use Rondo\Tickets\TicketFloor;
 use Rondo\Tickets\TicketRefunds;
 use Rondo\Tickets\TicketReport;
+use Rondo\Tickets\TicketWallet;
 use Tests\Support\RondoTestCase;
 
 class TicketSalesTest extends RondoTestCase {
@@ -41,9 +42,9 @@ class TicketSalesTest extends RondoTestCase {
 			'locker_price' => 200,
 		];
 		$data  = [
-			'title'       => 'AWC Lustrum',
-			'slug'        => 'lustrum',
-			'location'    => 'AWC',
+			'title'       => 'Clubweekend',
+			'slug'        => 'clubweekend',
+			'location'    => 'Sportpark',
 			'account'     => 'test',
 			'published'   => true,
 			'contact'     => 'vragen@example.org',
@@ -396,6 +397,170 @@ class TicketSalesTest extends RondoTestCase {
 		$client->assertSentCount( 4 );
 		$this->assertSame( 'expired', Fields::get_for_post( $order, 'state' ) );
 		$this->assertSame( [], TicketSales::usage( $event['id'] ) );
+	}
+
+	private function bundle( array $event ): array {
+		$event['combo']                      = true;
+		$event['sessions'][0]['combo_price'] = 1000;
+		$event['sessions'][1]['combo_price'] = 1200;
+		$event['coupons']                    = [
+			[
+				'code'    => 'club10',
+				'start'   => $event['sales_start'],
+				'end'     => gmdate( 'Y-m-d', time() + DAY_IN_SECONDS ) . 'T23:59',
+				'percent' => 10,
+				'uses'    => 1,
+			],
+		];
+		$saved                               = EventCatalog::save( $event['id'], $event );
+		$this->assertNotWPError( $saved );
+		return $saved;
+	}
+
+	public function test_combo_requires_space_on_both_evenings_and_counts_towards_limits(): void {
+		$e  = $this->event();
+		$id = $e['id'];
+		$this->assertWPError( TicketSales::quote( $e, [], time(), 1 ) );
+		$this->assertWPError( EventCatalog::save( $id, [ 'combo' => true ] + $e ) );
+		$e['sessions'][1]['capacity'] = 5;
+		$e                            = $this->bundle( $e );
+		$cart                         = [
+			'combo' => 1,
+			'items' => [],
+			'total' => 2200,
+		] + $this->cart( $e );
+		$this->assertWPError( TicketSales::quote( $e, [ 'za' => [ 'entry' => 1 ] ], time(), 1 ) );
+		$this->assertWPError( TicketSales::quote( $e, [ 'vr' => [ 'entry' => 10 ] ], time(), 1 ) );
+		$this->assertWPError( TicketSales::reserve( $id, [ 'combo' => '1' ] + $cart ) );
+		$this->assertNotWPError( TicketSales::reserve( $id, $cart ) );
+		$this->assertWPError( TicketSales::reserve( $id, [ 'request' => bin2hex( random_bytes( 16 ) ) ] + $cart ) );
+		$this->assertSame( 1, TicketSales::usage( $id )['vr']['entry'] );
+		$this->assertSame( 1, TicketSales::usage( $id )['za']['entry'] );
+		$this->assertCount( 1, TicketSales::orders( $id ) );
+	}
+
+	public function test_code_time_limits_reserved_uses_and_net_refund_per_evening(): void {
+		$e    = $this->bundle( $this->event() );
+		$id   = $e['id'];
+		$rule = $e['coupons'][0];
+		$this->assertWPError( EventCatalog::save( $id, [ 'coupons' => [ $rule, $rule ] ] + $e ) );
+		$this->assertWPError( TicketSales::discount( $e, 'club10', EventCatalog::instant( $rule['start'] ) - 1 ) );
+		$this->assertSame( 10, TicketSales::discount( $e, 'club10', EventCatalog::instant( $rule['end'] ) + 59 )['percent'] );
+		$this->assertWPError( TicketSales::discount( $e, 'club10', EventCatalog::instant( $rule['end'] ) + 60 ) );
+		$cart = [
+			'combo'  => 1,
+			'items'  => [
+				'vr' => [
+					'entry'  => 1,
+					'locker' => 1,
+				],
+			],
+			'coupon' => ' club10 ',
+			'total'  => 3305,
+		] + $this->cart( $e );
+		$this->assertWPError( TicketSales::reserve( $id, [ 'coupon' => 'wrong' ] + $cart ) );
+		$order = TicketSales::reserve( $id, $cart );
+		$this->assertNotWPError( $order );
+		$this->assertSame( 'CLUB10', Fields::get_for_post( $order, 'coupon' ) );
+		$cart['request'] = bin2hex( random_bytes( 16 ) );
+		$this->assertWPError( TicketSales::reserve( $id, $cart ) );
+		Fields::update_for_post( $order, 'state', 'expired' );
+		$order = TicketSales::reserve( $id, $cart );
+		$this->assertNotWPError( $order );
+		Fields::update_for_post( $order, 'state', 'paid' );
+		$this->assertWPError( TicketSales::discount( $e, 'CLUB10', time() ) );
+		wp_set_current_user( self::factory()->user->create() )->add_cap( 'financieel' );
+		$this->assertSame( 2225, TicketRefunds::cancel_session( $id, 'vr', 'Storm' )['amount'] );
+		$this->assertSame( [ 4 ], array_keys( TicketDelivery::tickets( $order ) ) );
+	}
+
+	public function test_wallet_and_pdf_share_one_use_per_evening(): void {
+		$e                          = $this->festival();
+		$e['sessions'][0]['closes'] = '23:59';
+		$e['sessions'][1]['closes'] = '23:59';
+		$e                          = $this->bundle( $e );
+		$id                         = $e['id'];
+		$quote                      = TicketSales::quote( $e, [], EventCatalog::instant( $e['sessions'][0]['day'] . 'T12:00' ), 1 );
+		$order                      = TicketSales::create( $e, $quote, 'Koper', 'koper@example.org', wp_generate_uuid4() );
+		Fields::update_for_post( $order, 'state', 'paid' );
+		$tickets = TicketDelivery::tickets( $order );
+		$this->assertCount( 2, $tickets );
+		$apple  = TicketWallet::apple( $e, $tickets[1] );
+		$google = TicketWallet::google( $e, $tickets[1], '1234', 'Club' );
+		$this->assertSame( $tickets[1]['code'], $apple['barcodes'][0]['message'] );
+		$this->assertSame( $tickets[1]['code'], $google['eventTicketObjects'][0]['barcode']['value'] );
+		$this->assertStringNotContainsString( 'koper@example.org', wp_json_encode( [ $apple, $google ] ) );
+		$this->assertSame( 'valid', TicketFloor::consume( $id, 'vr', 'entry', $apple['barcodes'][0]['message'], wp_generate_uuid4() )['status'] );
+		$this->assertSame( 'used', TicketFloor::consume( $id, 'vr', 'entry', $google['eventTicketObjects'][0]['barcode']['value'], wp_generate_uuid4() )['status'] );
+		$this->assertSame( 'valid', TicketFloor::consume( $id, 'za', 'entry', $tickets[2]['code'], wp_generate_uuid4() )['status'] );
+		update_post_meta( $order, '_ticket_secret', bin2hex( random_bytes( 32 ) ) );
+		$this->assertNotSame( $apple['serialNumber'], TicketWallet::apple( $e, TicketDelivery::tickets( $order )[1] )['serialNumber'] );
+		$this->assertSame( 'invalid', TicketFloor::consume( $id, 'vr', 'entry', $tickets[1]['code'], wp_generate_uuid4() )['status'] );
+	}
+
+	public function test_only_verified_active_members_receive_the_better_price_or_private_access(): void {
+		$e                                = $this->event();
+		$e['sessions'][0]['member_price'] = 1000;
+		$e['sessions'][1]['member_price'] = 1600;
+		$e                                = EventCatalog::save( $e['id'], $e );
+		wp_set_current_user( 0 );
+		$this->assertSame( 5900, TicketSales::quote( $e, $this->cart( $e )['items'], time() )['total'] );
+		$e    = EventCatalog::save( $e['id'], [ 'members_only' => true ] + $e );
+		$cart = [ 'total' => 5400 ] + $this->cart( $e );
+		$this->assertWPError( TicketSales::reserve( $e['id'], $cart ) );
+		$user = self::factory()->user->create();
+		wp_set_current_user( $user );
+		$this->assertWPError( TicketSales::reserve( $e['id'], $cart ) );
+		$person = self::factory()->post->create(
+			[
+				'post_type'   => 'person',
+				'post_status' => 'publish',
+			]
+			);
+		update_user_meta( $user, 'rondo_linked_person_id', $person );
+		$this->assertFalse( TicketSales::member() );
+		Fields::update_for_post( $person, 'type_lid', 'Bondslid' );
+		$this->assertTrue( TicketSales::member() );
+		$this->assertNotWPError( TicketSales::reserve( $e['id'], $cart ) );
+		Fields::update_for_post( $person, 'former_member', true );
+		$this->assertFalse( TicketSales::member() );
+		$this->assertWPError( TicketSales::discount( $e, '', time() ) );
+	}
+
+	public function test_my_tickets_requires_a_purchase_with_the_current_account(): void {
+		$server  = $this->bootRestControllers( [ TicketEvents::class ] );
+		$e       = $this->event();
+		$uid     = self::factory()->user->create( [ 'user_email' => 'koper@example.org' ] );
+		$request = new \WP_REST_Request( 'GET', '/rondo/v1/my-tickets' );
+		$request->set_param( 'author', $uid );
+		wp_set_current_user( 0 );
+		$this->assertSame( 401, $server->dispatch( $request )->get_status() );
+		$cart  = [
+			'items' => [ 'vr' => [ 'entry' => 1 ] ],
+			'total' => 1250,
+		] + $this->cart( $e );
+		$guest = TicketSales::reserve( $e['id'], $cart );
+		Fields::update_for_post( $guest, 'state', 'paid' );
+		wp_set_current_user( $uid );
+		$this->assertSame( [], $server->dispatch( $request )->get_data() );
+		$cart['request'] = bin2hex( random_bytes( 16 ) );
+		$order           = TicketSales::reserve( $e['id'], $cart );
+		$this->assertSame( [], $server->dispatch( $request )->get_data() );
+		Fields::update_for_post( $order, 'state', 'paid' );
+		$mine = $server->dispatch( $request )->get_data();
+		$this->assertSame( [ $order ], array_column( $mine, 'id' ) );
+		$this->assertSame( TicketDelivery::url( $order ), $mine[0]['url'] );
+		$this->assertArrayNotHasKey( 'email', $mine[0] );
+		wp_set_current_user( self::factory()->user->create() );
+		$this->assertSame( [], $server->dispatch( $request )->get_data() );
+		wp_update_post(
+			[
+				'ID'          => $order,
+				'post_author' => get_current_user_id(),
+			]
+			);
+		$this->assertSame( [], $server->dispatch( $request )->get_data() );
+		$this->assertNotEmpty( TicketDelivery::tickets( $guest ) );
 	}
 
 	private function festival(): array {

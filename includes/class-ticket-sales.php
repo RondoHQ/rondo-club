@@ -3,6 +3,8 @@
 namespace Rondo\Tickets;
 
 use Rondo\Fields\Fields;
+use Rondo\Passes\MembershipPassService;
+use Rondo\Core\UserRoles;
 
 final class TicketSales {
 	public static function capacity( array $s, array $used = [] ): int {
@@ -51,12 +53,60 @@ final class TicketSales {
 		return $usage;
 	}
 
+	public static function member(): bool {
+		$user = get_current_user_id();
+		if ( ! $user || UserRoles::is_entree() ) {
+			return false;
+		}
+		$id = (int) get_user_meta( $user, 'rondo_linked_person_id', true );
+		return $id > 0 && get_post_type( $id ) === 'person' && get_post_status( $id ) === 'publish'
+			&& MembershipPassService::get_person_standard_member_tier( $id ) !== '';
+	}
+
+	public static function discount( array $event, $code, int $now ) {
+		if ( ! empty( $event['members_only'] ) && ! self::member() ) {
+			return EventCatalog::error( 'Deze verkoop is alleen voor actieve leden.', 403 );
+		}
+		if ( $code === '' ) {
+			return [
+				'coupon'  => '',
+				'percent' => 0,
+			];
+		}
+		$code = is_string( $code ) ? strtoupper( trim( $code ) ) : '';
+		foreach ( $event['coupons'] ?? [] as $rule ) {
+			if ( $rule['code'] !== $code || $now < EventCatalog::instant( $rule['start'] ) || $now >= EventCatalog::instant( $rule['end'] ) + 60 ) {
+				continue;
+			}
+			$remaining = $rule['uses'];
+			foreach ( self::orders( $event['id'] ) as $post ) {
+				if ( Fields::get_for_post( $post->ID, 'coupon' ) !== $code ) {
+					continue;
+				}
+				if ( in_array( Fields::get_for_post( $post->ID, 'state' ), [ 'reserved', 'paid' ], true ) ) {
+					--$remaining;
+					if ( $remaining <= 0 ) {
+						break;
+					}
+				}
+			}
+			if ( $remaining > 0 ) {
+				return [
+					'coupon'  => $code,
+					'percent' => $rule['percent'],
+				];
+			}
+		}
+		return EventCatalog::error( 'Deze kortingscode is ongeldig of niet meer beschikbaar.', 409 );
+	}
+
 	public static function offers( array $event, int $now ): array {
 		$usage    = self::usage( $event['id'] );
 		$start    = EventCatalog::instant( $event['sales_start'] );
 		$deadline = EventCatalog::instant( $event['early_until'] );
 		$early    = $deadline && $now < $deadline + 60;
 		$offers   = [];
+		$member   = self::member();
 		foreach ( $event['sessions'] as $s ) {
 			$key     = $s['code'];
 			$left    = max( 0, self::capacity( $s, $usage[ $key ] ?? [] ) - ( $usage[ $key ]['entry'] ?? 0 ) );
@@ -71,14 +121,18 @@ final class TicketSales {
 				! $left => 'Uitverkocht',
 				default => '',
 			};
+			$price          = (int) ( $early ? $s['early'] : $s['regular'] );
+			$special        = $member && ! empty( $s['member_price'] ) && $s['member_price'] < $price;
 			$offers[ $key ] = [
+				'member'            => $special,
+				'combo'             => ! empty( $event['combo'] ) ? (int) $s['combo_price'] : 0,
 				'status'            => $status,
 				'name'              => $s['name'],
 				'day'               => $s['day'],
 				'program'           => $s['program'],
 				'opens'             => $s['opens'],
 				'ends'              => $s['ends'],
-				'entry'             => (int) ( $early ? $s['early'] : $s['regular'] ),
+				'entry'             => $special ? $s['member_price'] : $price,
 				'early'             => $early,
 				'box'               => (int) $s['box'],
 				'locker'            => (int) $s['locker_price'],
@@ -92,42 +146,62 @@ final class TicketSales {
 	}
 
 	/** Only accept integer item counts. Compute every line again under the inventory lock. */
-	public static function quote( array $event, array $items, int $now ) {
+	public static function quote( array $event, array $items, int $now, $combo = 0, $coupon = '' ) {
+		$discount = self::discount( $event, $coupon, $now );
+		if ( is_wp_error( $discount ) ) {
+			return $discount;
+		}
 		$offers = self::offers( $event, $now );
-		$total  = 0;
-		$lines  = [];
+		if ( ! is_int( $combo ) || $combo < 0 || $combo > $event['limit'] || ( $combo && ( empty( $event['combo'] ) || count( $offers ) !== 2 ) ) ) {
+			return EventCatalog::error( 'Controleer het aantal combitickets.' );
+		}
+		if ( $combo ) {
+			$items += array_fill_keys( array_keys( $offers ), [] );
+		}
+		$total = 0;
+		$lines = [];
 		foreach ( $items as $code => $counts ) {
 			$offer = $offers[ $code ] ?? null;
 			if ( ! $offer || ! is_array( $counts ) || array_diff( array_keys( $counts ), [ 'entry','locker' ] ) ) {
 				return EventCatalog::error( 'Onbekende kaartsoort.' );
 			}
-			foreach ( [ 'entry', 'locker' ] as $kind ) {
-				$n = $counts[ $kind ] ?? 0;
+			foreach ( [ 'combo', 'entry', 'locker' ] as $kind ) {
+				$n = $kind === 'combo' ? $combo : ( $counts[ $kind ] ?? 0 );
 				if ( ! is_int( $n ) || $n < 0 || $n > $event['limit'] ) {
 					return EventCatalog::error( 'Controleer het aantal kaarten per avond.' );
 				}
 				if ( ! $n ) {
 					continue;
 				}
-				if ( $n > $offer['max'] || $offer[ $kind ] < 1 ) {
+				if ( $n + ( $kind === 'entry' ? $combo : 0 ) > $offer['max'] || $offer[ $kind ] < 1 ) {
 					return EventCatalog::error( 'Onvoldoende kaarten of verkoop gesloten voor ' . $offer['name'] . '.', 409 );
 				}
-				if ( $kind === 'locker' && $n > min( $counts['entry'] ?? 0, $offer['available_lockers'] ) ) {
+				if ( $kind === 'locker' && $n > min( ( $counts['entry'] ?? 0 ) + $combo, $offer['available_lockers'] ) ) {
 					return EventCatalog::error( 'Kies minder kluisjes voor ' . $offer['name'] . '. Je kunt ook zonder kluisje bestellen.', 409 );
 				}
+				$price = $offer[ $kind ];
+				if ( $kind !== 'locker' ) {
+					$price = max( 1, intdiv( $price * ( 100 - $discount['percent'] ) + 50, 100 ) );
+				}
+				$labels  = [
+					'combo'  => 'Combi · ',
+					'entry'  => 'Entree ',
+					'locker' => 'Kluisje ',
+				];
 				$lines[] = [
 					'session'  => $code,
-					'kind'     => $kind,
+					'kind'     => $kind === 'combo' ? 'entry' : $kind,
 					'quantity' => $n,
-					'price'    => $offer[ $kind ],
-					'label'    => ( $kind === 'locker' ? 'Kluisje ' : 'Entree ' ) . $offer['name'],
+					'price'    => $price,
+					'label'    => $labels[ $kind ] . $offer['name'],
 				];
-				$total  += $n * $offer[ $kind ];
+				$total  += $n * $price;
 			}
 		}
 		return $total ? [
-			'lines' => $lines,
-			'total' => $total,
+			'lines'  => $lines,
+			'coupon' => $discount['coupon'],
+			'total'  => $total,
 		] : EventCatalog::error( 'Kies minstens één entreekaart.' );
 	}
 
@@ -144,7 +218,7 @@ final class TicketSales {
 					return EventCatalog::error( 'Controleer je naam, e-mailadres en bestelling.' );
 				}
 				$now   = time();
-				$quote = self::quote( $event, $input['items'], $now );
+				$quote = self::quote( $event, $input['items'], $now, $input['combo'] ?? 0, $input['coupon'] ?? '' );
 				if ( is_wp_error( $quote ) ) {
 					return $quote;
 				}
@@ -197,6 +271,7 @@ final class TicketSales {
 			'channel'    => $channel,
 			'method'     => $method,
 			'operator'   => $channel === 'online' ? 0 : get_current_user_id(),
+			'buyer_user' => $channel === 'online' ? get_current_user_id() : 0,
 			'buyer'      => $buyer,
 			'email'      => $email,
 			'account'    => $event['account'],

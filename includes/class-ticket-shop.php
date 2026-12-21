@@ -25,7 +25,7 @@ final class TicketShop {
 		header( 'Referrer-Policy: no-referrer' );
 		header( 'X-Robots-Tag: noindex, nofollow' );
 		status_header( 200 );
-		if ( preg_match( '#^tickets/bestelling/([1-9][0-9]*)/([0-9]+)/([a-f0-9]{64})(?:/(pdf|betalen))?$#D', $path, $m ) ) {
+		if ( preg_match( '#^tickets/bestelling/([1-9][0-9]*)/([0-9]+)/([a-f0-9]{64})(?:/(pdf|betalen|apple|google))?$#D', $path, $m ) ) {
 			$this->delivery( (int) $m[1], (int) $m[2], $m[3], $m[4] ?? '' );
 		} elseif ( preg_match( '#^tickets/([a-z0-9-]+)(/voorbeeld)?$#D', $path, $m ) ) {
 			$post    = get_page_by_path( $m[1], OBJECT, [ EventCatalog::TYPE ] );
@@ -80,7 +80,7 @@ final class TicketShop {
 	private function stepper( string $kind, string $label, string $name, int $price, int $max ): void {
 		?>
 		<div class="product">
-			<div><strong><?php echo esc_html( $label ); ?></strong><br>€ <?php echo esc_html( number_format( $price / 100, 2, ',', '.' ) ); ?></div>
+			<div><strong><?php echo esc_html( $label ); ?></strong><br><span class="unit-price">€ <?php echo esc_html( number_format( $price / 100, 2, ',', '.' ) ); ?></span></div>
 			<?php if ( $max ) : ?>
 			<div class="quantity">
 				<button type="button" aria-label="<?php echo esc_attr( 'Minder ' . $label . ' ' . $name ); ?>" data-step="-1">−</button>
@@ -96,6 +96,13 @@ final class TicketShop {
 	}
 
 	private function shop( array $event, bool $preview ): void {
+		if ( ! $preview && $event['members_only'] && ! TicketSales::member() ) {
+			if ( ! is_user_logged_in() ) {
+				wp_safe_redirect( wp_login_url( $event['url'] ) );
+				exit;
+			}
+			wp_die( 'Deze verkoop is alleen voor actieve leden.', 'Kaartverkoop', [ 'response' => 403 ] );
+		}
 		$this->header( $event );
 		$now     = time();
 		$start   = EventCatalog::instant( $event['sales_start'] );
@@ -114,10 +121,20 @@ final class TicketShop {
 		<?php if ( $event['early_until'] && ( $preview || $now < EventCatalog::instant( $event['early_until'] ) + 60 ) ) : ?>
 			<p class="notice">Early Bird t/m <?php echo esc_html( $this->datetime( $event['early_until'] ) ); ?> uur</p>
 		<?php endif; ?>
-		<form method="post" id="tickets" data-url="<?php echo esc_url( rest_url( 'rondo/v1/ticket-events/' . $event['id'] . '/checkout' ) ); ?>" data-revision="<?php echo esc_attr( $event['revision'] ); ?>"
+		<?php if ( ! $preview && ! is_user_logged_in() && array_filter( array_column( $event['sessions'], 'member_price' ) ) ) : ?>
+			<p class="notice"><a href="<?php echo esc_url( wp_login_url( $event['url'] ) ); ?>">Log in voor ledenprijzen</a> of bestel hieronder als gast.</p>
+		<?php endif; ?>
+		<form method="post" id="tickets" data-discount="<?php echo esc_url( rest_url( 'rondo/v1/ticket-events/' . $event['id'] . '/discount' ) ); ?>" data-url="<?php echo esc_url( rest_url( 'rondo/v1/ticket-events/' . $event['id'] . '/checkout' ) ); ?>" data-revision="<?php echo esc_attr( $event['revision'] ); ?>"
 			data-nonce="<?php echo esc_attr( wp_create_nonce( 'ticket_checkout_' . $event['id'] ) ); ?>" data-auth="<?php echo esc_attr( is_user_logged_in() ? wp_create_nonce( 'wp_rest' ) : '' ); ?>" data-request="<?php echo esc_attr( bin2hex( random_bytes( 16 ) ) ); ?>">
+		<?php if ( $event['combo'] && count( $offers ) === 2 && ( $preview || min( array_column( $offers, 'max' ) ) ) ) : ?>
+			<section>
+				<h2>Beide avonden</h2>
+				<p><?php echo esc_html( implode( ' + ', array_column( $offers, 'name' ) ) ); ?> · Eén kaart per avond</p>
+				<?php $this->stepper( 'combo', 'Combiticket', 'beide avonden', array_sum( array_column( $offers, 'combo' ) ), $preview ? $event['limit'] : min( array_column( $offers, 'max' ) ) ); ?>
+			</section>
+		<?php endif; ?>
 		<?php foreach ( $offers as $key => $offer ) : ?>
-			<section data-session="<?php echo esc_attr( $key ); ?>">
+			<section data-combo="<?php echo (int) $offer['combo']; ?>" data-session="<?php echo esc_attr( $key ); ?>">
 				<h2><?php echo esc_html( $offer['name'] ); ?></h2>
 				<p class="when">
 				<?php
@@ -148,7 +165,7 @@ final class TicketShop {
 					if ( ! $preview && $offer['available'] <= $event['limit'] ) {
 						echo '<p>' . esc_html( 'Nog beschikbaar: ' . $offer['available'] ) . '</p>';
 					}
-					$this->stepper( 'entry', $offer['early'] ? 'Entree Early Bird' : 'Entree', $offer['name'], $offer['entry'], $preview ? $event['limit'] : $offer['max'] );
+					$this->stepper( 'entry', $offer['member'] ? 'Entree ledenprijs' : ( $offer['early'] ? 'Entree Early Bird' : 'Entree' ), $offer['name'], $offer['entry'], $preview ? $event['limit'] : $offer['max'] );
 					if ( $offer['has_lockers'] || ( $preview && $offer['locker'] ) ) {
 						$this->stepper( 'locker', 'Kluisje', $offer['name'], $offer['locker'], $preview ? $event['limit'] : $offer['available_lockers'] );
 					}
@@ -160,6 +177,14 @@ final class TicketShop {
 		<?php if ( $enabled ) : ?>
 			<section>
 				<h2>Je gegevens</h2>
+				<?php if ( $event['coupons'] && ! $preview ) : ?>
+					<details>
+						<summary>Heb je een kortingscode?</summary>
+						<label>Code<input name="coupon" type="text" autocomplete="off" maxlength="32"></label>
+						<button type="button" id="apply">Toepassen</button>
+						<p role="status" id="discount-result"></p>
+					</details>
+				<?php endif; ?>
 				<label>Naam<input name="buyer" type="text" autocomplete="name" required maxlength="120" value="<?php echo esc_attr( $user->display_name ); ?>"></label>
 				<label>E-mailadres voor je kaarten<input name="email" type="email" autocomplete="email" required maxlength="254" value="<?php echo esc_attr( $user->user_email ); ?>"></label>
 				<p>Je kunt kaarten doorgeven. Bij eigen annulering krijg je geen geld terug. Bij afgelasting krijg je het bedrag van die avond inclusief kluisjes terug.</p>
@@ -207,6 +232,12 @@ final class TicketShop {
 		if ( ! $event || ( $n && ! isset( $tickets[ $n ] ) ) ) {
 			return;
 		}
+		if ( in_array( $action, [ 'apple', 'google' ], true ) ) {
+			if ( ! $n || $tickets[ $n ]['used'] || get_post_meta( $id, '_ticket_counts', true ) || ! isset( TicketWallet::available()[ $action ] ) ) {
+				return;
+			}
+			TicketWallet::output( $action, $event, $tickets[ $n ] );
+		}
 		if ( $action === 'pdf' && $n ) {
 			TicketDelivery::pdf( $event, $tickets[ $n ] );
 		}
@@ -229,14 +260,21 @@ final class TicketShop {
 		} else {
 			?>
 			<p class="notice">De eerste geldige scan telt. Deel alleen een losse kaart.</p>
+			<?php $wallets = get_post_meta( $id, '_ticket_counts', true ) ? [] : TicketWallet::available(); ?>
 			<?php foreach ( $n ? [ $tickets[ $n ] ] : $tickets as $ticket ) : ?>
 				<section class="ticket">
 					<h2><?php echo esc_html( $ticket['label'] ); ?></h2>
 					<p><?php echo esc_html( $ticket['when'] ); ?></p>
+					<?php if ( $ticket['used'] ) : ?>
+						<p class="notice">Al gebruikt</p>
+					<?php endif; ?>
 					<img width="270" alt="QR-code" src="<?php echo esc_attr( TicketDelivery::qr( $ticket['code'] ) ); ?>">
 					<p>Nr. <?php echo esc_html( $ticket['number'] ); ?></p>
 					<nav>
 						<a href="<?php echo esc_url( $ticket['url'] . 'pdf/' ); ?>">Download pdf</a>
+						<?php foreach ( $ticket['used'] ? [] : $wallets as $provider => $label ) : ?>
+							<a rel="noreferrer" href="<?php echo esc_url( $ticket['url'] . $provider . '/' ); ?>"><?php echo esc_html( $label ); ?></a>
+						<?php endforeach; ?>
 						<a rel="noreferrer" href="<?php echo esc_url( 'https://wa.me/?text=' . rawurlencode( $ticket['url'] ) ); ?>">WhatsApp</a>
 						<a href="<?php echo esc_attr( 'mailto:?body=' . rawurlencode( $ticket['url'] ) ); ?>">E-mail</a>
 					</nav>

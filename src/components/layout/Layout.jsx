@@ -76,6 +76,7 @@ const navigation = [
   { name: 'Mijn commissies', href: '/mijn-commissies', icon: Users, requiresMyCommittees: true, personal: true },
   { name: 'Mijn team', href: '/mijn-team', icon: Shield, requiresMyTeams: true, personal: true },
   { name: 'Ruimtes', href: '/rooms', icon: CalendarDays, personal: true, requiresFeature: 'rooms' },
+  { name: 'Mijn tickets', href: '/mijn-tickets', icon: Ticket, personal: true },
   { name: 'Toernooien', href: '/mijn-toernooien', icon: Trophy, personal: true },
   { name: 'Dashboard', href: '/', icon: Home, sectionCapability: 'can_access_dashboard' },
   { name: 'Relaties', href: '/people', icon: Users, requiresKader: true },

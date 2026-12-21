@@ -169,6 +169,7 @@ export const prmApi = {
   cancelEvening: (event, data) => api.post('/rondo/v1/ticket-events/' + event + '/cancel', data),
   revokeTickets: (order, data) => api.post('/rondo/v1/ticket-orders/' + order + '/revoke', data),
   refundStatus: (order, key, confirmed) => api.post('/rondo/v1/ticket-orders/' + order + '/refund', { key, confirmed }),
+  getMyTickets: () => api.get('/rondo/v1/my-tickets'),
   getTicketEvents: () => api.get('/rondo/v1/ticket-events'),
   saveTicketEvent: (data) => api.post('/rondo/v1/ticket-events', data),
   getTicketOrders: (id) => api.get('/rondo/v1/ticket-events/' + id + '/orders'),

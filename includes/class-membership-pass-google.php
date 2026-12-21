@@ -130,6 +130,27 @@ class MembershipPassGoogle {
 		return 'https://pay.google.com/gp/v/save/' . $jwt;
 	}
 
+	public function get_add_to_wallet_url_for_ticket( array $event, array $ticket ): string {
+		if ( ! $this->is_configured() ) {
+			return '';
+		}
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		$account = json_decode( (string) file_get_contents( $this->get_service_account_path() ), true );
+		if ( empty( $account['client_email'] ) || empty( $account['private_key'] ) ) {
+			return '';
+		}
+		$claims = [
+			'iss'     => $account['client_email'],
+			'aud'     => 'google',
+			'typ'     => 'savetowallet',
+			'iat'     => time(),
+			'origins' => [ home_url() ],
+			'payload' => \Rondo\Tickets\TicketWallet::google( $event, $ticket, $this->get_issuer_id(), $this->get_issuer_name() ),
+		];
+		$jwt    = $this->create_rs256_jwt( $claims, (string) $account['private_key'] );
+		return is_wp_error( $jwt ) ? '' : 'https://pay.google.com/gp/v/save/' . $jwt;
+	}
+
 	/** Create/update a Google Wallet object for one reusable guest slot. */
 	public function get_add_to_wallet_url_for_guest( int $guest_pass_id ) {
 		$guest_service = new GuestPassService();

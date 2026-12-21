@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.189.0] - 2026-12-21
+
+### Added
+
+- Configure optional two-evening bundles, time-limited discount codes with usage limits, member rates and members-only online sales. Each evening retains its own admission, stock and refund amount.
+- Open paid online orders under Mijn tickets. Recipients can save individual tickets to Apple Wallet and Google Wallet with the club's existing wallet configuration.
+
+### Changed
+
+- Start every event with the same blank form. Removed the club-specific event shortcut and preset.
+
 ## [35.188.0] - 2026-12-21
 
 ### Added

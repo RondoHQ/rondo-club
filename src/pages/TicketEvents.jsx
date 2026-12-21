@@ -4,15 +4,14 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowUpRight, CalendarDays, Plus, Ticket } from 'lucide-react';
-import { getClubName } from '@/utils/clubLabels';
 import { prmApi } from '@/api/client';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { ContentLoadingSpinner } from '@/components/LoadingSpinner';
 
 const grid = 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3';
 const card = 'card space-y-4 p-5 sm:p-6';
-const priceKeys = ['early', 'regular', 'box', 'locker_price'];
-const amounts = ['capacity', 'guests', 'door', 'lockers', 'minutes', 'limit'];
+const priceKeys = ['early', 'regular', 'box', 'locker_price', 'member_price', 'combo_price'];
+const amounts = ['capacity', 'guests', 'door', 'lockers', 'minutes', 'limit', 'percent', 'uses'];
 const states = { reserved: 'Gereserveerd', expired: 'Verlopen', paid: 'Betaald', review: 'Controle nodig' };
 const mailStates = {
   revoked: 'Geen geldige kaarten',
@@ -24,51 +23,25 @@ const mailStates = {
   failed: 'Verzending mislukt',
 };
 
-function session(name = '') {
+function session() {
   return {
     code: crypto.randomUUID(),
-    name,
-    opens: '20:00',
-    closes: '20:00',
+    name: '',
     door: 0,
     guests: 0,
     paused: false,
   };
 }
 
-function showLustrumTemplate() {
-  return /awc/i.test(getClubName('')) || window.location.hostname === 'rondo.svawc.nl';
-}
-
-function newEvent(lustrum) {
-  const base = { title: '', slug: '', minutes: 15, limit: 10, published: false, sessions: [session()] };
-  if (!lustrum) return base;
+function newEvent() {
   return {
-    ...base,
-    title: 'AWC Lustrumfeest',
-    slug: 'lustrum',
-    location: 'AWC',
-    sales_start: '2027-01-02T10:00',
-    early_until: '2027-01-31T23:59',
-    info: 'De garderobe is onbewaakt. Bij alcoholverstrekking controleren we op 18+.',
-    sessions: [
-      {
-        ...session('Vrijdag'),
-        program: 'Feest DJ Maarten, Daymian van Os en Nick Kosterman',
-        early: 1250,
-        regular: 1500,
-        box: 1500,
-        locker_price: 200,
-      },
-      {
-        ...session('Zaterdag'),
-        program: 'Coverband One Shot met DJ Rob Toonen',
-        early: 1500,
-        regular: 1750,
-        box: 1750,
-        locker_price: 200,
-      },
-    ],
+    title: '',
+    slug: '',
+    minutes: 15,
+    limit: 10,
+    published: false,
+    sessions: [session()],
+    coupons: [],
   };
 }
 
@@ -95,7 +68,7 @@ function Field({ item, change, field, label, type = 'text', ...props }) {
   );
 }
 
-function SessionEditor({ row, change, remove, staff }) {
+function SessionEditor({ row, change, remove, staff, combo }) {
   const field = (key, label, type = 'text', props = {}) => (
     <Field field={key} item={row} change={change} label={label} type={type} {...props} />
   );
@@ -146,6 +119,8 @@ function SessionEditor({ row, change, remove, staff }) {
         {field('early', 'Early Bird (€)')}
         {field('regular', 'Online (€)')}
         {field('box', 'Kassa (€)')}
+        {field('member_price', 'Ledenprijs online (€)', 'number', { placeholder: 'Optioneel', min: 0.01 })}
+        {combo && field('combo_price', 'Deel combiprijs (€)', 'number', { min: 0.01 })}
         {field('lockers', 'Aantal kluisjes')}
         {field('locker_price', 'Per kluisje (€)')}
       </div>
@@ -188,8 +163,9 @@ function Order({ order, refresh, financeOnly }) {
         <p>
           {order.date} · {order.email}
         </p>
-        {order.lines.map((line) => (
-          <div key={line.kind + line.session}>
+        {order.coupon && <p>Kortingscode {order.coupon}</p>}
+        {order.lines.map((line, index) => (
+          <div key={index}>
             {line.quantity} × {line.label} · {euros(line.quantity * line.price)}
           </div>
         ))}
@@ -406,6 +382,83 @@ function Orders({ event, financeOnly = false }) {
   );
 }
 
+function Offers({ event, change }) {
+  const coupons = event.coupons ?? [];
+  const price = event.sessions.reduce((sum, s) => sum + Number(s.combo_price || 0), 0);
+  return (
+    <section className={card}>
+      <h2 className="text-lg font-semibold">Online aanbod</h2>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={!!event.members_only}
+          onChange={(e) => change({ members_only: e.target.checked })}
+        />
+        Alleen voor actieve leden
+      </label>
+      <p className="text-sm text-gray-500">
+        {event.members_only
+          ? 'Alleen ingelogde leden kunnen de verkoop bekijken en bestellen.'
+          : 'Ook gasten zonder account kunnen kaarten kopen.'}{' '}
+        Bij losse kaarten geldt voor leden automatisch het laagste tarief van die avond.
+      </p>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={!!event.combo}
+          disabled={!event.combo && event.sessions.length !== 2}
+          onChange={(e) => change({ combo: e.target.checked })}
+        />
+        Combiticket voor twee avonden {event.combo && ' · ' + euros(price)}
+      </label>
+      <p className="text-sm text-gray-500">
+        {event.combo
+          ? 'Vul per avond het prijsdeel in. Bij afgelasting betalen we alleen het betaalde deel van die avond terug.'
+          : 'Beschikbaar bij precies twee avonden. Elke avond krijgt een eigen kaart.'}
+      </p>
+      <h3 className="font-semibold">Kortingscodes</h3>
+      {coupons.length > 0 && (
+        <p className="text-sm text-gray-500">
+          Eén code per bestelling, ook bij combi- en ledenprijzen. De korting geldt alleen voor entree.
+          Reserveringen tellen mee tot ze vervallen.
+        </p>
+      )}
+      {coupons.map((coupon, i) => {
+        const field = (key, label, type = 'text', props = {}) => (
+          <Field
+            item={coupon}
+            change={(patch) => change({ coupons: coupons.map((c, j) => (i === j ? { ...c, ...patch } : c)) })}
+            field={key}
+            label={label}
+            type={type}
+            {...props}
+          />
+        );
+        return (
+          <div key={i} className={grid}>
+            {field('code', 'Code', 'text', { maxLength: 32 })}
+            {field('percent', 'Korting (%)', 'number', { min: 1, max: 99 })}
+            {field('uses', 'Max. bestellingen', 'number', { min: 1 })}
+            {field('start', 'Geldig vanaf', 'datetime-local')}
+            {field('end', 'Geldig t/m', 'datetime-local')}
+            <button
+              type="button"
+              className="btn-tertiary self-end text-red-600"
+              onClick={() => change({ coupons: coupons.filter((_, j) => i !== j) })}
+            >
+              Code verwijderen
+            </button>
+          </div>
+        );
+      })}
+      <button type="button" className="btn-secondary" onClick={() => change({ coupons: [...coupons, {}] })}>
+        <Plus size={16} />
+        Kortingscode toevoegen
+      </button>
+    </section>
+  );
+}
+
 function Editor({ initial, accounts, staff }) {
   const [event, setEvent] = useState(initial);
   const [orders, setOrders] = useState(false);
@@ -549,8 +602,10 @@ function Editor({ initial, accounts, staff }) {
           <section className={card}>
             <PaymentOptions event={event} change={change} />
           </section>
+          <Offers event={event} change={change} />
           {event.sessions.map((row, i) => (
             <SessionEditor
+              combo={event.combo}
               staff={staff}
               key={row.code}
               row={row}
@@ -614,10 +669,7 @@ export default function TicketEvents() {
   if (query.isError) return <p role="alert">Evenementen konden niet worden geladen.</p>;
   const { events, accounts, staff, finance_only: financeOnly } = query.data;
   if (id) {
-    const event =
-      id === 'nieuw' || id === 'lustrum'
-        ? newEvent(id === 'lustrum')
-        : events.find((e) => e.id === Number(id));
+    const event = id === 'nieuw' ? newEvent() : events.find((e) => e.id === Number(id));
     if (financeOnly)
       return event?.id ? (
         <>
@@ -641,17 +693,10 @@ export default function TicketEvents() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Evenementen</h1>
         {!financeOnly && (
-          <div className="flex flex-wrap gap-2">
-            {showLustrumTemplate() && !events.some((e) => e.slug === 'lustrum') && (
-              <Link className="btn-secondary" to="/evenementen/lustrum">
-                AWC Lustrumfeest voorbereiden
-              </Link>
-            )}
-            <Link className="btn-primary" to="/evenementen/nieuw">
-              <Plus size={18} />
-              Nieuw evenement
-            </Link>
-          </div>
+          <Link className="btn-primary" to="/evenementen/nieuw">
+            <Plus size={18} />
+            Nieuw evenement
+          </Link>
         )}
       </div>
       {!events.length && (

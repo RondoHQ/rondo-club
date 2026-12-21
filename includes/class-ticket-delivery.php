@@ -32,6 +32,7 @@ final class TicketDelivery {
 		$sessions = array_column( $event['sessions'], null, 'code' );
 		$tickets  = [];
 		$void     = TicketRefunds::voided( $order );
+		$uses     = get_post_meta( $order, '_ticket_uses', true ) ?: [];
 		foreach ( TicketSales::items( $order ) as $n => $line ) {
 			$s = $sessions[ $line['session'] ] ?? null;
 			if ( isset( $void[ $n ] ) || ! $s || $s['cancelled'] ) {
@@ -39,8 +40,10 @@ final class TicketDelivery {
 			}
 			$tickets[ $n ] = [
 				'kind'   => $line['kind'],
+				'used'   => isset( $uses[ $n ] ),
 				'label'  => $line['label'],
 				'number' => $order . '-' . $n,
+				'start'  => wp_date( DATE_ATOM, EventCatalog::instant( $s['day'] . 'T' . $s['opens'] ), new \DateTimeZone( 'Europe/Amsterdam' ) ),
 				'when'   => implode( '-', array_reverse( explode( '-', $s['day'] ) ) ) . ' · ' . $s['opens'] . ' uur',
 				'url'    => self::url( $order, $n ),
 				'code'   => 'rondo-ticket:' . $order . ':' . $n . ':' . self::token( $order, $n ),

@@ -384,8 +384,9 @@ bij de toegelaten bezoekers. Vrijkaarten tellen niet mee bij de betaalde verkoop
 
 ## 5. Fase 3 — Uitbreidingen
 
-Deze onderdelen kunnen afzonderlijk worden ingepland. Combitickets blijven een optie voor
-andere evenementen.
+Elk evenement begint met hetzelfde lege formulier. De organisator voert het programma,
+de prijzen en de verkoopperiode in. Voor het lustrum blijven ledenverkoop en combitickets uit.
+Er is geen aparte knop of clubspecifiek sjabloon.
 
 | Uitbreiding | Acceptatiecriterium |
 | --- | --- |
@@ -394,6 +395,30 @@ andere evenementen.
 | Kortingscodes | De organisatie begrenst de geldigheid en het aantal keren dat een code kan worden gebruikt. |
 | Mijn tickets | Een ingelogde gebruiker ziet alleen de eigen gekoppelde aankopen. Een gast behoudt toegang via de bestellink. |
 | Ledenprijzen en besloten evenementen | De club kan voor een specifiek aanbod het lidmaatschap controleren. De publieke lustrumverkoop blijft toegankelijk voor gasten. |
+
+### 5.1 Inrichting en controle
+
+- **Wallet.** De losse kaart toont de beschikbare Wallet-opties op basis van de bestaande
+  clubinstellingen voor passen. De scanner controleert dezelfde code voor Wallet, web en pdf.
+  Een gebruikte of ingetrokken kaart kan nog op de telefoon staan. De scanner weigert die
+  kaart. Test vóór ingebruikname op een iPhone en Android-toestel met de eigen clubconfiguratie.
+- **Combiticket.** Bij precies twee avonden stelt de organisator per avond een prijsdeel in.
+  De som is de combiprijs. Een combi telt op elke avond mee voor de bestellimiet, capaciteit
+  en het aantal bij te bestellen kluisjes. Bij afgelasting geldt het werkelijk betaalde
+  prijsdeel van die avond, met de eventuele kluisjes.
+- **Kortingscodes.** Eén code per online bestelling geeft 1 tot 99 procent korting op entree,
+  ook bij Early Bird, ledenprijzen en combitickets. Kluisjes behouden hun prijs. Rondo rondt
+  per kaart af op centen, met een minimum van één cent. Stel per code een begin- en eindtijd
+  en een maximumaantal bestellingen in. De eindminuut telt mee. Actieve reserveringen houden
+  een gebruik vast tot ze vervallen. Betaalde bestellingen blijven meetellen na terugbetaling.
+- **Mijn tickets.** Bij ingelogde online aankoop legt Rondo het kopende account vast.
+  Het overzicht toont de eigen betaalde kaarten tot de scanregistratie wordt gearchiveerd.
+  Gastbestellingen blijven bereikbaar via de bevestigingsmail. Kassa- en vrijkaarten komen
+  niet in het persoonlijke overzicht van de medewerker.
+- **Lidmaatschap.** Een gekoppeld actief bonds- of verenigingslid krijgt bij losse kaarten
+  automatisch de laagste van de actuele online prijs en de ledenprijs. Bij besloten online
+  verkoop controleert Rondo het lidmaatschap zowel bij het openen als bij het bestellen.
+  De controle geldt voor de koper. Losse kaarten blijven overdraagbaar.
 
 ## 6. Gegevens en rechten
 

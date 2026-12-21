@@ -40,6 +40,8 @@ final class TicketEvents extends Base {
 			[ '/ticket-orders/(?P<order>\d+)/resend', 'POST', 'resend', $manage ],
 			[ '/ticket-orders/(?P<order>\d+)/check', 'POST', 'check', $manage ],
 			[ '/ticket-orders/(?P<order>\d+)/hold', 'POST', 'hold', $manage ],
+			[ '/my-tickets', 'GET', 'mine', static fn()=>is_user_logged_in() && ! \Rondo\Core\UserRoles::is_entree() ],
+			[ '/ticket-events/(?P<event>\d+)/discount', 'POST', 'discount', '__return_true' ],
 			[ '/ticket-events/(?P<event>\d+)/checkout', 'POST', 'checkout', '__return_true' ],
 			[ '/ticket-orders/(?P<order>\d+)/payment', 'POST', 'payment', '__return_true' ],
 		] as [ $path, $method, $action, $permission ] ) {
@@ -115,7 +117,7 @@ final class TicketEvents extends Base {
 		$zone   = new \DateTimeZone( 'Europe/Amsterdam' );
 		foreach ( TicketSales::orders( $event['id'] ) as $post ) {
 			$data = Fields::all_for_post( $post->ID );
-			unset( $data['account'] );
+			unset( $data['account'], $data['buyer_user'] );
 			if ( ! EventCatalog::can_manage() && $data['channel'] === 'guest' ) {
 				$data['email'] = '';
 			}
@@ -206,7 +208,52 @@ final class TicketEvents extends Base {
 		return TicketPayment::check( (int) $request['order'] ) ? [ 'ok' => true ] : EventCatalog::error( 'Controleer de betaling bij Mollie.' );
 	}
 
-	public function checkout( $request ) {
+	public function mine(): array {
+		$user = get_current_user_id();
+		if ( ! $user || \Rondo\Core\UserRoles::is_entree() ) {
+			return [];
+		}
+		$orders = get_posts(
+			[
+				'post_type'      => EventCatalog::ORDER,
+				'post_status'    => 'publish',
+				'author'         => $user,
+				'posts_per_page' => -1,
+			]
+		);
+		$result = [];
+		foreach ( $orders as $post ) {
+			$id = $post->ID;
+			if ( (int) Fields::get_for_post( $id, 'buyer_user' ) !== $user || Fields::get_for_post( $id, 'channel' ) !== 'online' || get_post_meta( $id, '_ticket_counts', true ) ) {
+				continue;
+			}
+			$tickets = TicketDelivery::tickets( $id );
+			if ( ! $tickets ) {
+				continue;
+			}
+			$result[] = [
+				'id'      => $id,
+				'title'   => get_post_field( 'post_title', $post->post_parent, 'raw' ),
+				'url'     => TicketDelivery::url( $id ),
+				'tickets' => array_values( array_map( static fn( $ticket ) => array_diff_key( $ticket, [ 'code' => true ] ), $tickets ) ),
+			];
+		}
+		return $result;
+	}
+
+	public function discount( $request ) {
+		$input = $this->shop_input( $request );
+		if ( is_wp_error( $input ) ) {
+			return $input;
+		}
+		$event = EventCatalog::get( (int) $request->get_url_params()['event'] );
+		if ( ! $event || ! $event['published'] ) {
+			return EventCatalog::error( 'Verkoop niet beschikbaar.', 404 );
+		}
+		return TicketSales::discount( $event, $input['coupon'] ?? '', time() );
+	}
+
+	private function shop_input( $request ) {
 		$id    = (int) $request->get_url_params()['event'];
 		$input = $request->get_json_params();
 		if ( ! is_array( $input ) || ! is_string( $input['nonce'] ?? null ) || ! wp_verify_nonce( $input['nonce'] ?? '', 'ticket_checkout_' . $id ) ) {
@@ -218,6 +265,15 @@ final class TicketEvents extends Base {
 			return EventCatalog::error( 'Te veel pogingen. Probeer het over een minuut opnieuw.', 429 );
 		}
 		set_transient( $limit, $attempts + 1, MINUTE_IN_SECONDS );
+		return $input;
+	}
+
+	public function checkout( $request ) {
+		$input = $this->shop_input( $request );
+		if ( is_wp_error( $input ) ) {
+			return $input;
+		}
+		$id    = (int) $request->get_url_params()['event'];
 		$order = TicketSales::reserve( $id, $input );
 		if ( is_wp_error( $order ) ) {
 			return $order;

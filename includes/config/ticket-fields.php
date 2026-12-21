@@ -33,10 +33,23 @@ return ( static function () {
 			'first_deadline' => 'text',
 			'limit'          => 'number',
 			'minutes'        => 'number',
+			'members_only'   => 'true_false',
+			'combo'          => 'true_false',
+			'coupons'        => 'repeater',
 			'sessions'       => 'repeater',
 			'revision'       => 'text',
 		]
 		);
+	$event['coupons']['sub_fields']  = $fields(
+		'coupon',
+		[
+			'code'    => 'text',
+			'percent' => 'number',
+			'uses'    => 'number',
+			'start'   => 'text',
+			'end'     => 'text',
+		]
+	);
 	$event['sessions']['sub_fields'] = $fields(
 		'session',
 		[
@@ -58,6 +71,8 @@ return ( static function () {
 			'lockers'      => 'number',
 			'early'        => 'number',
 			'regular'      => 'number',
+			'member_price' => 'number',
+			'combo_price'  => 'number',
 			'box'          => 'number',
 			'locker_price' => 'number',
 			'paused'       => 'true_false',
@@ -66,9 +81,11 @@ return ( static function () {
 	$order                           = $fields(
 		'order',
 		[
+			'coupon'         => 'text',
 			'channel'        => 'text',
 			'method'         => 'text',
 			'operator'       => 'number',
+			'buyer_user'     => 'number',
 			'buyer'          => 'text',
 			'email'          => 'email',
 			'account'        => 'text',

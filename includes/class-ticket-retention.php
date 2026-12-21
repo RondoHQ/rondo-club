@@ -61,6 +61,7 @@ final class TicketRetention {
 			Fields::update_many_for_post(
 				$id,
 				[
+					'buyer_user' => 0,
 					'buyer'      => '',
 					'email'      => '',
 					'mail_state' => 'archived',

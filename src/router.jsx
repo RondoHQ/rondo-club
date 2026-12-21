@@ -35,7 +35,7 @@ import {
   TaakuitlegList, TaakuitlegForm,
   Narrowcasting, NarrowcastingDisplay, PresentationSender,
   Rooms, Training, SportparkCalendar,
-  TicketDesk, TicketEvents, TournamentsList, TournamentDetail, MyTournaments, TournamentEntry, TournamentPayments,
+  TicketDesk, TicketEvents, MyTickets, TournamentsList, TournamentDetail, MyTournaments, TournamentEntry, TournamentPayments,
 } from './lazyPages';
 
 // Page loader for Suspense fallback
@@ -597,6 +597,7 @@ const router = wrapCreateBrowserRouter(createBrowserRouter)([
           { path: 'mijn-commissies', element: <CapabilityRoute checkAccess={(user) => user?.has_my_committees}><MyCommittees /></CapabilityRoute> },
           { path: 'mijn-team', element: <CapabilityRoute checkAccess={(user) => user?.has_my_teams}><MyTeamRoute /></CapabilityRoute> },
           { path: 'mijn-gegevens/pas/:personId', element: <MembershipPass /> },
+          { path: 'mijn-tickets', element: <MyTickets /> },
           { path: 'mijn-toernooien', element: <MyTournaments /> },
           { path: 'mijn-toernooien/:id', element: <TournamentAssignmentRoute><TournamentEntry /></TournamentAssignmentRoute> },
           // Legacy: /vrijwillig/profiel is verplaatst naar /profile/iva.
