@@ -8,6 +8,7 @@
 
 namespace Rondo\REST;
 
+use Rondo\Core\AccessControl;
 use Rondo\Notifications\EmailTemplate;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -220,6 +221,9 @@ class Todos extends Base {
 		$status           = $request->get_param( 'status' );
 		$notes            = $request->get_param( 'notes' );
 		$assigned_user_id = $this->sanitize_assigned_user_id( $request->get_param( 'assigned_user_id' ) );
+		if ( ! $this->can_assign_to( $assigned_user_id ) ) {
+			return $this->assignment_denied();
+		}
 
 		// Accept person_ids array for multi-person support, fallback to URL person_id
 		$person_ids = $request->get_param( 'person_ids' );
@@ -232,6 +236,9 @@ class Todos extends Base {
 
 		if ( empty( $person_ids ) ) {
 			return new \WP_Error( 'no_person', __( 'At least one person is required.', 'rondo' ), [ 'status' => 400 ] );
+		}
+		if ( array_diff( $person_ids, AccessControl::filter_viewable_people( $person_ids ) ) ) {
+			return $this->person_denied();
 		}
 
 		if ( empty( $content ) ) {
@@ -407,6 +414,22 @@ class Todos extends Base {
 			return new \WP_Error( 'not_found', __( 'Todo not found.', 'rondo' ), [ 'status' => 404 ] );
 		}
 
+		$assigned_user_id = $this->sanitize_assigned_user_id( $assigned_user_param );
+		if ( $assigned_user_id !== $previous_assigned_user_id && ! $this->can_assign_to( $assigned_user_id ) ) {
+			return $this->assignment_denied();
+		}
+
+		if ( is_array( $person_ids ) && $person_ids ) {
+			$person_ids = array_map( 'intval', $person_ids );
+			$linked     = array_map( 'intval', (array) ( \Rondo\Fields\Fields::get_for_post( $todo_id, 'related_persons' ) ?: [] ) );
+			if ( array_diff( $person_ids, $linked, AccessControl::filter_viewable_people( $person_ids ) ) ) {
+				return $this->person_denied();
+			}
+			// People this user cannot see are left out of the response, so keep them linked.
+			$hidden     = array_diff( $linked, AccessControl::filter_viewable_people( $linked ) );
+			$person_ids = array_values( array_unique( array_merge( $person_ids, $hidden ) ) );
+		}
+
 		// Build update args
 		$update_args = [ 'ID' => $todo_id ];
 
@@ -455,7 +478,7 @@ class Todos extends Base {
 		// Update persons if provided (multi-person support)
 		if ( $person_ids !== null ) {
 			if ( is_array( $person_ids ) && ! empty( $person_ids ) ) {
-				\Rondo\Fields\Fields::update_for_post( $todo_id, 'related_persons', array_map( 'intval', $person_ids ) );
+				\Rondo\Fields\Fields::update_for_post( $todo_id, 'related_persons', $person_ids );
 			}
 		}
 
@@ -465,7 +488,6 @@ class Todos extends Base {
 		}
 
 		if ( $assigned_user_param !== null ) {
-			$assigned_user_id = $this->sanitize_assigned_user_id( $assigned_user_param );
 			if ( $assigned_user_id !== null ) {
 				update_post_meta( $todo_id, self::ASSIGNED_USER_META_KEY, $assigned_user_id );
 				$new_assigned_user_id = $assigned_user_id;
@@ -531,10 +553,7 @@ class Todos extends Base {
 	 */
 	private function format_todo( $post ) {
 		// Get persons array (new multi-person format)
-		$person_ids = \Rondo\Fields\Fields::get_for_post( $post->ID, 'related_persons' ) ?: [];
-		if ( ! is_array( $person_ids ) ) {
-			$person_ids = $person_ids ? [ $person_ids ] : [];
-		}
+		$person_ids = AccessControl::filter_viewable_people( \Rondo\Fields\Fields::get_for_post( $post->ID, 'related_persons' ) ?: [] );
 
 		// Build persons array with details
 		$persons = [];
@@ -561,7 +580,6 @@ class Todos extends Base {
 				$assignee = [
 					'id'           => (int) $user->ID,
 					'display_name' => $this->sanitize_text( $user->display_name ),
-					'email'        => sanitize_email( $user->user_email ),
 					'avatar_url'   => $this->sanitize_url( get_avatar_url( $user->ID, [ 'size' => 48 ] ) ),
 				];
 			}
@@ -576,9 +594,12 @@ class Todos extends Base {
 		$lettermint_flow       = sanitize_text_field(
 			(string) get_post_meta( $post->ID, \Rondo\Notifications\LettermintWebhook::META_FLOW, true )
 		);
-		$candidate_recipient   = $lettermint_recipient !== '' ? $lettermint_recipient : $this->find_first_email_from_persons( $person_ids );
-		$contains_bounce       = stripos( $post->post_title, 'bounce' ) !== false;
-		$can_verify_email      = $candidate_recipient !== '' && ( $lettermint_event_name !== '' || $contains_bounce );
+		$is_bounce             = $lettermint_event_name !== '' || stripos( $post->post_title, 'bounce' ) !== false;
+		$candidate_recipient   = $lettermint_recipient;
+		if ( $candidate_recipient === '' && $is_bounce ) {
+			$candidate_recipient = $this->find_first_email_from_persons( $person_ids );
+		}
+		$can_verify_email = $candidate_recipient !== '' && $is_bounce;
 
 		return [
 			'id'                 => $post->ID,
@@ -609,6 +630,19 @@ class Todos extends Base {
 				'recipient' => $candidate_recipient !== '' ? $candidate_recipient : null,
 			],
 		];
+	}
+
+	/** Members outside the kader can only give tasks to themselves; an assignment sends an e-mail. */
+	private function can_assign_to( ?int $user_id ): bool {
+		return $user_id === null || $user_id === get_current_user_id() || AccessControl::is_staff();
+	}
+
+	private function assignment_denied(): \WP_Error {
+		return new \WP_Error( 'todo_assignment_forbidden', 'Je kunt een taak alleen aan jezelf toewijzen.', [ 'status' => 403 ] );
+	}
+
+	private function person_denied(): \WP_Error {
+		return new \WP_Error( 'todo_person_forbidden', 'Je hebt geen toegang tot een van de gekozen personen.', [ 'status' => 403 ] );
 	}
 
 	/**

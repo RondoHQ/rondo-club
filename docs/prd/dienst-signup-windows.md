@@ -213,8 +213,7 @@ payload. Two mitigations, in order of preference:
 2. If the season payload proves heavy, add `fields=summary` before adding pagination — the shape is
    already a per-day rollup.
 
-Flagged, not solved: measure on production data before assuming it is fine. `PERFORMANCE-FINDINGS.md`
-exists in the repo root and this belongs in it.
+Flagged, not solved: measure on production data before assuming it is fine.
 
 ### 6.2 Beheer view
 

@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.192.0] - 2026-12-21
+
+### Added
+
+- Show received payments that do not match what was owed on the invoice, with a button to mark them as handled. Reminders and installment emails for that invoice pause until then.
+
+### Changed
+
+- Share calculated volunteer obligations, exemptions and statistics between requests until data changes. Volunteer pages, the fee list and the IVA list load faster and use much less memory.
+- Reuse an open payment link when the amount is unchanged, archive replaced links and keep recognising payments made through them.
+- Limit task lists, account search and message details to what each role needs. Staff see their own and assigned tasks on a person's timeline.
+- Update PHP and JavaScript dependencies, including the text editor.
+
+### Fixed
+
+- Settle an invoice or installment only when the received amount matches what is owed.
+- Ask Mollie to retry a notification when the payment could not be checked.
+- Prevent two simultaneous requests from creating the same invoice number or a second payment link.
+- Retry ticket emails that were interrupted while sending.
+- Close the other open links once an installment or invoice has been paid.
+- Create a new payment link before a reminder when the previous link was closed.
+
 ## [35.191.1] - 2026-12-21
 
 ### Changed

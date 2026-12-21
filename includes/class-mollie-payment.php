@@ -29,13 +29,17 @@ class MolliePayment {
 	 * persistent link that remains valid until paid or archived — unlike regular
 	 * Mollie payments (POST /v2/payments) which expire in ~15 minutes.
 	 *
-	 * Idempotent: if `_mollie_payment_link_id` and `payment_link` are both stored on
-	 * the invoice, the existing URL is returned without a new API call.
+	 * Idempotent: a stored link is returned again while the amount and account still match.
+	 * Otherwise the old link is archived and replaced.
 	 *
 	 * @param int $invoice_id Invoice post ID.
 	 * @return string|\WP_Error Checkout URL on success, WP_Error on failure.
 	 */
 	public function create_payment_link( int $invoice_id ) {
+		return MolliePaymentLinks::locked( $invoice_id, fn() => $this->create_payment_link_locked( $invoice_id ) );
+	}
+
+	private function create_payment_link_locked( int $invoice_id ) {
 		if ( get_post_meta( $invoice_id, '_invoice_kind', true ) === 'credit' ) {
 			return new \WP_Error( 'credit_no_payment_link', 'Een creditnota heeft geen betaallink.', [ 'status' => 400 ] );
 		}
@@ -50,20 +54,29 @@ class MolliePayment {
 			);
 		}
 
+		$account_id   = (string) get_post_meta( $invoice_id, '_payment_account_id', true );
+		$total_amount = (float) \Rondo\Fields\Fields::get_for_post( $invoice_id, 'total_amount' );
+
 		// 2. Idempotency check
-		$existing_link_id = get_post_meta( $invoice_id, '_mollie_payment_link_id', true );
-		if ( ! empty( $existing_link_id ) ) {
+		$existing_link_id = (string) get_post_meta( $invoice_id, '_mollie_payment_link_id', true );
+		if ( $existing_link_id !== '' ) {
+			$reusable = MolliePaymentLinks::is_reusable( $invoice_id, $existing_link_id, 0, $total_amount, $account_id );
+			if ( is_wp_error( $reusable ) ) {
+				return $reusable;
+			}
 			$existing_url = \Rondo\Fields\Fields::get_for_post( $invoice_id, 'payment_link' );
-			if ( ! empty( $existing_url ) ) {
+			if ( $reusable && ! empty( $existing_url ) ) {
 				return $existing_url;
 			}
-			// Payment link ID exists but URL is missing — fall through to create a new link.
+			if ( $reusable ) {
+				MolliePaymentLinks::archive( $invoice_id, $existing_link_id );
+			}
 		}
 
 		// 3. Guard: account API key configured
-		$account_id = (string) get_post_meta( $invoice_id, '_payment_account_id', true );
-		$api_key    = FinanceServices::mollie()->get_mollie_api_key_for_account( $account_id );
-		if ( empty( $api_key ) ) {
+		try {
+			$client = MollieClient::for_account( $account_id );
+		} catch ( \RuntimeException $e ) {
 			return new \WP_Error(
 				'mollie_not_configured',
 				__( 'Voor deze factuur is geen Mollie API-sleutel geconfigureerd.', 'rondo' ),
@@ -73,10 +86,9 @@ class MolliePayment {
 
 		// 4. Load invoice data
 		$invoice_number = \Rondo\Fields\Fields::get_for_post( $invoice_id, 'invoice_number' );
-		$total_amount   = \Rondo\Fields\Fields::get_for_post( $invoice_id, 'total_amount' );
 
 		// 5. Format amount — always use number_format() with 4 args to avoid locale issues.
-		$amount_string = number_format( (float) $total_amount, 2, '.', '' );
+		$amount_string = number_format( $total_amount, 2, '.', '' );
 
 		// 6. Determine redirect URL — configured URL or fallback to homepage.
 		$redirect_url = (string) get_post_meta( $invoice_id, '_mollie_redirect_url', true );
@@ -109,12 +121,10 @@ class MolliePayment {
 
 		// 9. Call Mollie Payment Links API — creates a persistent link (no expiry by default).
 		try {
-			$mollie_client = new MollieClient( $api_key );
-			$mollie        = $mollie_client->get();
-			$payment_link  = MollieClient::with_retry(
-				fn() => $mollie->paymentLinks->create( $payload )
+			$payment_link = MollieClient::with_retry(
+				fn() => $client->paymentLinks->create( $payload )
 			);
-		} catch ( \Mollie\Api\Exceptions\ApiException $e ) {
+		} catch ( \Mollie\Api\Exceptions\MollieException $e ) {
 			error_log( 'Mollie API exception: ' . $e->getMessage() );
 			return new \WP_Error(
 				'mollie_api_error',
@@ -136,6 +146,7 @@ class MolliePayment {
 		}
 
 		// 11. Store results
+		MolliePaymentLinks::remember( $invoice_id, $payment_link->id, 0, $total_amount, $account_id );
 		\Rondo\Fields\Fields::update_for_post( $invoice_id, 'payment_link', $checkout_url );
 		update_post_meta( $invoice_id, '_mollie_payment_link_id', $payment_link->id );
 
@@ -146,61 +157,12 @@ class MolliePayment {
 	/**
 	 * Archive all Mollie payment links for an invoice so they become unpayable.
 	 *
-	 * Covers both the full-invoice payment link (`_mollie_payment_link_id`) and any
-	 * per-installment payment links (`_installment_{N}_mollie_payment_id`). Used when
-	 * an invoice is cancelled (vervallen) so members can no longer pay via old links.
-	 *
-	 * Non-blocking: archiving failures are ignored — a link may already be archived,
-	 * paid, or the API key may be missing. The `_mollie_pid_*` reverse-lookup keys are
-	 * kept so a payment that slips through before archiving still routes via the webhook.
+	 * Non-blocking: failures are logged. A payment that slips through is still recognized,
+	 * because every issued link stays traceable to its invoice.
 	 *
 	 * @param int $invoice_id Invoice post ID.
 	 */
 	public function archive_payment_links( int $invoice_id ): void {
-		$link_ids = [];
-
-		$full_link_id = (string) get_post_meta( $invoice_id, '_mollie_payment_link_id', true );
-		if ( $full_link_id !== '' ) {
-			$link_ids[] = $full_link_id;
-		}
-
-		$installment_count = (int) get_post_meta( $invoice_id, '_installment_count', true );
-		$check_up_to       = max( $installment_count, 8 );
-		for ( $n = 1; $n <= $check_up_to; $n++ ) {
-			$installment_link_id = (string) get_post_meta( $invoice_id, '_installment_' . $n . '_mollie_payment_id', true );
-			if ( $installment_link_id !== '' ) {
-				$link_ids[] = $installment_link_id;
-			}
-		}
-
-		if ( empty( $link_ids ) ) {
-			return;
-		}
-
-		$mollie_cfg = FinanceServices::mollie();
-		$account_id = (string) get_post_meta( $invoice_id, '_payment_account_id', true );
-		if ( $account_id === '' ) {
-			$invoice_type = (string) get_post_meta( $invoice_id, 'invoice_type', true );
-			$account_id   = $mollie_cfg->get_default_mollie_account_id( $invoice_type ?: 'manual' );
-		}
-
-		$api_key = $mollie_cfg->get_mollie_api_key_for_account( $account_id );
-		if ( $api_key === '' ) {
-			return;
-		}
-
-		try {
-			$mollie = ( new MollieClient( $api_key ) )->get();
-		} catch ( \Throwable $e ) {
-			return;
-		}
-
-		foreach ( $link_ids as $link_id ) {
-			try {
-				$mollie->paymentLinks->delete( $link_id );
-			} catch ( \Throwable $e ) {
-				// Non-blocking — link may already be archived or paid.
-			}
-		}
+		MolliePaymentLinks::locked( $invoice_id, static fn() => MolliePaymentLinks::retire_all( $invoice_id ) );
 	}
 }

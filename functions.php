@@ -1970,7 +1970,15 @@ function rondo_magic_login_dutch( $translation, $text, $domain ) {
 
 	return $strings[ $text ] ?? $translation;
 }
-add_filter( 'gettext', 'rondo_magic_login_dutch', 10, 3 );
+add_filter( 'gettext_magic-login', 'rondo_magic_login_dutch', 10, 3 );
+
+/** Texts of the login screens only; hooking them everywhere costs time on every translated string. */
+function rondo_login_texts() {
+	add_filter( 'gettext_default', 'rondo_magic_login_dutch', 10, 3 );
+	add_filter( 'gettext_default', 'rondo_registration_message_filter', 20, 3 );
+	add_filter( 'gettext_default', 'rondo_change_register_notice_text', 20, 3 );
+}
+add_action( 'login_init', 'rondo_login_texts' );
 
 /**
  * Point members without an account to the activation page, below the login box.
@@ -2087,7 +2095,6 @@ function rondo_registration_message_filter( $translated_text, $text, $domain ) {
 	}
 	return $translated_text;
 }
-add_filter( 'gettext', 'rondo_registration_message_filter', 20, 3 );
 
 /**
  * Change "Register For This Site" to "Register for Rondo Club"
@@ -2103,7 +2110,6 @@ function rondo_change_register_notice_text( $translated_text, $text, $domain ) {
 	}
 	return $translated_text;
 }
-add_filter( 'gettext', 'rondo_change_register_notice_text', 20, 3 );
 
 /**
  * Change login page titles

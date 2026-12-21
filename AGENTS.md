@@ -257,24 +257,38 @@ This applies to all payments, including installments. The only exception would b
 3. Member visits public page → selects plan (full / 3 termijnen / 8 termijnen)
 4. `InstallmentPaymentService::create_payment()` creates a Mollie **payment link** (`pl_xxx`)
 5. Member is redirected to Mollie checkout
-6. Webhook fires → routes through Path 0a (installment payment link)
+6. Webhook fires → settles the installment when the amount matches
 7. For multi-installment plans: webhook marks installment paid, creates next payment link, cron sends email when due
 
 **Discipline case invoices** (created manually via admin):
 1. `MolliePayment::create_payment_link()` creates a Mollie **payment link** (`pl_xxx`)
 2. Checkout URL stored in `payment_link` and emailed directly
-3. Webhook fires → routes through Path 0b (full payment link)
+3. Webhook fires → invoice becomes `rondo_paid` when the amount matches
 
-### Webhook Routing (4 paths)
+### Webhook Routing
 
 File: `includes/class-mollie-webhook.php` — single endpoint at `POST /rondo/v1/mollie/webhook`
 
-| Path | ID prefix | Lookup | Handler |
-|------|-----------|--------|---------|
-| **0a** | `pl_xxx` | `_mollie_pid_{pl_xxx}` (EXISTS) | `handle_installment_paid()` — marks installment, checks all-paid, creates next |
-| **0b** | `pl_xxx` | `_mollie_payment_link_id` = `pl_xxx` | Direct transition to `rondo_paid` |
-| **1** | `tr_xxx` | `_mollie_pid_{tr_xxx}` (EXISTS) | `handle_installment_paid()` — legacy installments |
-| **2** | `tr_xxx` | `_mollie_payment_id` = `tr_xxx` | Direct transition to `rondo_paid` — legacy full payments |
+Every issued link keeps a `_mollie_pid_{pl_xxx}` lookup on its invoice, also after it is replaced:
+the value is the installment number, or `0` for a direct link. Older direct links are found through
+`_mollie_payment_link_id`. Legacy `tr_xxx` IDs are ignored.
+
+The amount decides what a payment settles, never the link alone:
+
+| Paid amount | Result |
+|-------------|--------|
+| Exactly the installment (including admin fee) | Marks that installment, creates the next link, completes the invoice after the last one |
+| At least the invoice total | Invoice to `rondo_paid`; anything extra is recorded for review |
+| Anything else, or already paid | Recorded in `_mollie_payment_reviews`, shown on the invoice; reminders pause until it is signed off |
+
+The webhook answers `503` when Mollie could not be reached, so that Mollie retries, and `200` otherwise.
+
+Rules for new code:
+
+- Create, replace and settle links inside `MolliePaymentLinks::locked()`.
+- Never delete a lookup. Close links with `MolliePaymentLinks::retire_all()`; Mollie's delete call only
+  works for links that were never opened.
+- Check `MollieWebhook::sync_open_links()` before replacing a link or sending a reminder.
 
 ### Key Files
 
@@ -283,6 +297,7 @@ File: `includes/class-mollie-webhook.php` — single endpoint at `POST /rondo/v1
 | `includes/class-mollie-payment.php` | `MolliePayment` — creates payment links for discipline/full invoices |
 | `includes/class-installment-payment-service.php` | `InstallmentPaymentService` — creates payment links for installments |
 | `includes/class-mollie-webhook.php` | `MollieWebhook` — handles all incoming Mollie webhook notifications |
+| `includes/class-mollie-payment-links.php` | `MolliePaymentLinks` — locks, reuses and archives links; records payments for review |
 | `includes/class-mollie-client.php` | `MollieClient` — wraps Mollie SDK initialization with API key from config |
 | `includes/class-public-payment-page.php` | `PublicPaymentPage` — standalone HTML page at `/betaling/{token}` for plan selection |
 | `includes/class-installment-email-sender.php` | `InstallmentEmailSender` — sends installment emails and reminders with payment links |
@@ -301,7 +316,10 @@ _installment_{N}_status        → pending | sent | betaald
 _installment_{N}_due_date      → Y-m-d due date
 _installment_{N}_mollie_payment_id → pl_xxx (payment link ID)
 _installment_{N}_payment_link  → Mollie checkout URL
-_mollie_pid_{pl_xxx}           → N (reverse-lookup for O(1) webhook matching)
+_mollie_pid_{pl_xxx}           → N, or 0 for a direct link (kept forever, for webhook matching)
+_mollie_terms_{pl_xxx}         → amount in cents, account and archived flag of the link
+_mollie_settled_{pl_xxx}       → when its payment was applied
+_mollie_payment_reviews        → received payments that did not match what was owed
 _payment_token                 → 64-char hex token for public payment page
 _mollie_payment_link_id        → pl_xxx (for discipline case invoices via MolliePayment)
 ```

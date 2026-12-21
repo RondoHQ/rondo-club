@@ -52,12 +52,17 @@ final class TicketDelivery {
 		return $tickets;
 	}
 
+	/** A claim older than ten minutes belongs to a request that stopped halfway. */
+	private static function is_sending( int $order, string $state ): bool {
+		return $state === 'sending' && time() - (int) get_post_meta( $order, '_ticket_mail_claimed', true ) < 10 * MINUTE_IN_SECONDS;
+	}
+
 	public static function send( int $order, string $address = '' ): bool {
 		$data = EventCatalog::locked(
 			static function () use ( $order, $address ) {
 				wp_cache_delete( $order, 'post_meta' );
 				$data = Fields::all_for_post( $order );
-				if ( $data['state'] !== 'paid' || ! $data['email'] || $data['mail_state'] === 'sending' || ( ! $address && $data['mail_state'] === 'sent' ) ) {
+				if ( $data['state'] !== 'paid' || ! $data['email'] || self::is_sending( $order, $data['mail_state'] ) || ( ! $address && $data['mail_state'] === 'sent' ) ) {
 					return false;
 				}
 				if ( ! self::tickets( $order ) ) {
@@ -79,6 +84,7 @@ final class TicketDelivery {
 					'email'      => $data['email'],
 				]
 				);
+				update_post_meta( $order, '_ticket_mail_claimed', time() );
 				return is_wp_error( $result ) ? false : $data;
 			}
 			);

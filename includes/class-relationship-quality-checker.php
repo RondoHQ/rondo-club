@@ -25,6 +25,9 @@
 namespace Rondo\Volunteer;
 
 use Rondo\Data\InverseRelationships;
+use Rondo\Fields\NativeFieldStorage;
+use Rondo\Fields\Registry;
+use Rondo\Fields\RepeaterKeys;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -84,6 +87,9 @@ class RelationshipQualityChecker {
 		delete_transient( self::CACHE_KEY );
 	}
 
+	/** Birthdate and age group of the people being checked, or null to read them one by one. */
+	private ?array $ages = null;
+
 	private function compute_suspect_pairs(): array {
 		$persons = get_posts(
 			[
@@ -95,13 +101,31 @@ class RelationshipQualityChecker {
 				'post_status'      => [ 'publish' ],
 			]
 		);
-		_prime_post_caches( $persons, false, true );
+
+		// Read only the columns used here: complete records of everyone take hundreds of megabytes.
+		$columns  = array_merge(
+			RepeaterKeys::keys( 'relationships', 'related_person' ),
+			RepeaterKeys::keys( 'relationships', 'relationship_type' )
+		);
+		$snapshot = $columns ? NativeFieldStorage::post_meta_snapshot( $persons, array_merge( [ 'relationships' ], $columns ) ) : null;
+		if ( $snapshot === null ) {
+			_prime_post_caches( $persons, false, true );
+		} else {
+			_prime_post_caches( $persons, false, false );
+			$ages = NativeFieldStorage::post_meta_snapshot( $persons, [ 'birthdate', 'leeftijdsgroep' ] );
+			// People without either value are known too.
+			$this->ages = $ages === null ? null : $ages + array_fill_keys( $persons, [] );
+		}
+		$definition = Registry::resolve( 'person', 'relationships' );
 
 		$suspects = [];
 
 		foreach ( $persons as $person_id ) {
 			$person_id = (int) $person_id;
-			$rels      = \Rondo\Fields\Fields::get_for_post( $person_id, 'relationships' );
+			if ( $snapshot !== null && ! isset( $snapshot[ $person_id ]['relationships'] ) ) {
+				continue; // Nothing stored.
+			}
+			$rels = NativeFieldStorage::read_post( $person_id, $definition, $snapshot[ $person_id ] ?? null );
 			if ( ! is_array( $rels ) ) {
 				continue;
 			}
@@ -173,8 +197,8 @@ class RelationshipQualityChecker {
 		$age_b = $this->resolve_age_years( $person_b_id );
 		$gap   = ( $age_a !== null && $age_b !== null ) ? abs( $age_a - $age_b ) : null;
 
-		$lg_a = (string) get_post_meta( $person_a_id, 'leeftijdsgroep', true );
-		$lg_b = (string) get_post_meta( $person_b_id, 'leeftijdsgroep', true );
+		$lg_a = (string) $this->age_value( $person_a_id, 'leeftijdsgroep' );
+		$lg_b = (string) $this->age_value( $person_b_id, 'leeftijdsgroep' );
 
 		$claimed = $this->claimed_relation_label( $type_id );
 		$base    = [
@@ -237,7 +261,7 @@ class RelationshipQualityChecker {
 	 */
 	private function resolve_age_years( int $person_id ): ?float {
 		// Direct post_meta — both fields are simple strings, no native field formatting needed.
-		$birthdate = get_post_meta( $person_id, 'birthdate', true );
+		$birthdate = $this->age_value( $person_id, 'birthdate' );
 		if ( is_string( $birthdate ) && $birthdate !== '' ) {
 			$ts = strtotime( $birthdate );
 			if ( $ts !== false ) {
@@ -245,7 +269,7 @@ class RelationshipQualityChecker {
 			}
 		}
 
-		$lg = (string) get_post_meta( $person_id, 'leeftijdsgroep', true );
+		$lg = (string) $this->age_value( $person_id, 'leeftijdsgroep' );
 		if ( preg_match( '/^Onder\s+(\d+)/i', $lg, $m ) ) {
 			// "Onder N" = under N years old, so an upper-bound approximation.
 			// We use N - 0.5 as a midpoint guess.
@@ -258,6 +282,13 @@ class RelationshipQualityChecker {
 			return 40.0;
 		}
 		return null;
+	}
+
+	/** People outside the checked list, such as drafts, are read individually. */
+	private function age_value( int $person_id, string $key ) {
+		return isset( $this->ages[ $person_id ] )
+			? maybe_unserialize( $this->ages[ $person_id ][ $key ][0] ?? '' )
+			: get_post_meta( $person_id, $key, true );
 	}
 
 	private function claimed_relation_label( int $type_id ): string {

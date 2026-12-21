@@ -6,9 +6,8 @@
  * These reminders are sent for both membership invoices (no plan selected yet)
  * and discipline invoices that remain unpaid.
  *
- * Unlike InstallmentEmailSender, no Mollie payment link creation is needed —
- * the betaallink (/betaling/{token}) already exists on the invoice and is valid
- * indefinitely until the member selects a plan.
+ * The link on the invoice (/betaling/{token} or a direct link) stays valid until it is paid.
+ * Only when it was closed, for example after a discount, a new direct link is created.
  *
  * @package Rondo\Finance
  */
@@ -66,6 +65,11 @@ class InvoiceReminderSender {
 	 * @return true|\WP_Error True on success, WP_Error on failure.
 	 */
 	public static function send_reminder_1( int $invoice_id ): true|\WP_Error {
+		$payable = self::ensure_payment_link( $invoice_id );
+		if ( is_wp_error( $payable ) ) {
+			return $payable;
+		}
+
 		$config = new FinanceConfig();
 
 		// Membership invoices use the contributie-specific reminder; all other
@@ -99,6 +103,11 @@ class InvoiceReminderSender {
 	 * @return true|\WP_Error True on success, WP_Error on failure.
 	 */
 	public static function send_reminder_2( int $invoice_id ): true|\WP_Error {
+		$payable = self::ensure_payment_link( $invoice_id );
+		if ( is_wp_error( $payable ) ) {
+			return $payable;
+		}
+
 		$config = new FinanceConfig();
 
 		// Membership invoices use the contributie-specific reminder; all other
@@ -117,6 +126,31 @@ class InvoiceReminderSender {
 		$subject_prefix = 'Tweede herinnering';
 
 		return self::resolve_and_send( $invoice_id, $template, $subject_prefix, true, $heading_type );
+	}
+
+	/**
+	 * Make sure there is something to pay with before a reminder counts as sent.
+	 *
+	 * The link is empty after a discount or a change of payment options closed the previous one.
+	 *
+	 * @return true|\WP_Error
+	 */
+	private static function ensure_payment_link( int $invoice_id ): true|\WP_Error {
+		if ( ! empty( \Rondo\Fields\Fields::get_for_post( $invoice_id, 'payment_link' ) ) ) {
+			return true;
+		}
+		if ( FinanceServices::mollie()->get_active_payment_provider() !== 'mollie' ) {
+			return new \WP_Error( 'no_payment_link', 'Geen betaallink gevonden op factuur ' . $invoice_id . '.' );
+		}
+		$url = ( new MolliePayment() )->create_payment_link( $invoice_id );
+		if ( is_wp_error( $url ) ) {
+			return $url;
+		}
+		$qr_code = QrCodeGenerator::generate( $url, $invoice_id );
+		if ( is_wp_error( $qr_code ) ) {
+			error_log( 'QR code generation failed for invoice ' . $invoice_id . ': ' . $qr_code->get_error_message() );
+		}
+		return true;
 	}
 
 	/**
