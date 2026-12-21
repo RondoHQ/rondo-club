@@ -5,7 +5,7 @@
 | Status | Concept ter bespreking |
 | Datum | 21 december 2026 |
 | Eerste toepassing | Lustrumfeest van AWC |
-| Gewenste verkoopstart | 2 januari 2027, jaar en tijdstip nog te bevestigen |
+| Verkoopstart | 2 januari 2027 om 10.00 uur (Europe/Amsterdam) |
 | Betrokkenen | Lustrumcommissie, penningmeester, vrijwilligers aan de deur en Rondo Club |
 
 ## 1. Doel en afbakening
@@ -28,7 +28,7 @@ bezoeker per avond, zonder stoelkeuze of toewijzing van een specifiek kluisnumme
 
 De lustrumgegevens hieronder komen uit de aangeleverde briefing. De uitwerking van de module is
 een voorstel. [De open vragen](#8-open-vragen-en-beslismomenten) geven aan welke keuzes de club
-nog moet maken. De gewenste verkoopstart is een planningsdoel.
+nog moet maken.
 
 **Hoe meten we het resultaat?** De commissie ziet per avond hoeveel entreekaarten er op de
 oorspronkelijke actiedeadline verkocht waren, hoeveel er tijdens een verlenging bijkwamen en
@@ -49,11 +49,10 @@ gewijzigde einddatum. Tel kluisjes, onbetaalde reserveringen en geannuleerde kaa
 | Kluisje per avond | € 2,00 | € 2,00 |
 | Capaciteit en aantal kluisjes | Beide nog te bepalen | Beide nog te bepalen |
 
-De verkoop start bij voorkeur op 2 januari. Voor de eerste inrichting gaan we uit van **2 t/m
-31 januari 2027** in de tijdzone Europe/Amsterdam. De commissie verwacht de actie mogelijk te
-verlengen. Toon steeds de werkelijk ingestelde einddatum. De beheerder kan die op elk moment
-wijzigen zonder codewijziging. De prijzen aan de kassa staan los van de keuze voor het online
-vervolgtarief.
+De verkoop start op **2 januari 2027 om 10.00 uur**. De Early Bird-prijzen gelden tot en met
+**31 januari 2027 om 23.59 uur** (Europe/Amsterdam). De beheerder kan de actie handmatig
+verlengen in Rondo. De verkooppagina toont steeds de ingestelde einddatum. De prijzen aan de
+kassa staan los van de keuze voor het online vervolgtarief.
 
 Op de verkooppagina en in de bevestiging staat voor beide avonden dezelfde tekst.
 
@@ -162,8 +161,11 @@ inclusief het ongeldig maken van betrokken codes vóór ingebruikname van de sca
       ontvangt zes unieke codes en kan er één delen zonder andere kaarten prijs te geven.
 - [ ] De ontvanger kan het gedeelde ticket openen en downloaden zonder in te loggen. Er is
       geen gebruiker of persoon aangemaakt. Een ingelogde koper kan dezelfde route volgen.
-- [ ] Test de start, de minuut vóór en na het einde van de actie en een verlenging. De
-      verkooppagina en het afgerekende bedrag komen overeen. Eerdere bestellingen blijven gelijk.
+- [ ] Op 2 januari 2027 om 09.59 uur is bestellen nog niet mogelijk. Om 10.00 uur opent de
+      verkoop tegen de Early Bird-prijzen.
+- [ ] Op 31 januari om 23.59 uur geldt de actie nog. Zonder verlenging vervalt de actie voor
+      nieuwe bestellingen op 1 februari om 00.00 uur. Na handmatige verlenging gelden de
+      actieprijzen tot de nieuwe einddatum. Eerdere bestellingen blijven gelijk.
 - [ ] Bij twee gelijktijdige pogingen voor het laatste kluisje slaagt er één. De andere koper
       krijgt de keuze verder te gaan zonder kluisje. Er blijft geen gedeeltelijke reservering achter.
 - [ ] Een verlopen betaling, vertraagde bevestiging, dubbele melding en mislukte mail zijn
@@ -301,15 +303,15 @@ scantests voor leden en gastpassen.
 
 ## 8. Open vragen en beslismomenten
 
-De voorstellen in de laatste kolom zijn bespreekpunten. Er zijn nog geen aantallen, bedragen
-voor de vervolgverkoop of beleidskeuzes namens de club vastgesteld.
+Bevestigde keuzes staan ook in de betreffende hoofdstukken. De overige voorstellen zijn
+bespreekpunten.
 
 ### Vóór inrichting en publicatie van fase 1
 
 | Nr. | Vraag | Voorstel of benodigde informatie |
 | --- | --- | --- |
 | 1 | Welke praktische gegevens ontbreken nog? | Beide avonden vinden plaats bij AWC. De datums, eindtijden, het adres en het contactadres voor kopers staan nog open. |
-| 2 | Klopt 2 januari 2027 als startdatum en hoe laat begint de verkoop? | Bevestig jaar en tijdstip. Eerste actie t/m 31 januari, daarna handmatig te verlengen. |
+| 2 | Wanneer start de verkoop en hoelang geldt de Early Bird-actie? | **Besloten.** Verkoop vanaf 2 januari 2027 om 10.00 uur. Early Bird t/m 31 januari 2027 om 23.59 uur, handmatig te verlengen in Rondo. |
 | 3 | Hoeveel bezoekers mogen er per avond binnen? | Stel per avond een harde limiet in en bepaal of plaatsen voor kassa, gasten of vrijwilligers apart blijven. |
 | 4 | Hoeveel kluisjes zijn er per avond? Mogen bezoekers die los kopen? | Eigen voorraad per avond. Voorstel is maximaal één kluisje per entreekaart voor die avond, met delen binnen een groep. |
 | 5 | Welke online prijs geldt na de actie en wanneer stopt de voorverkoop? | Overweeg € 15,00 op vrijdag en € 17,50 op zaterdag. Bevestig de uiterste verkooptijd per avond. |
