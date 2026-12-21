@@ -129,7 +129,7 @@ Reeds uitgegeven kaarten blijven bereikbaar als de verkoop sluit.
 | Tickets | Soort, voorraad, prijsperiodes, verkoopstart en verkoopstop | Kassatarieven en verkoop aan de deur |
 | Bestellingen | Zoeken op nummer, naam of e-mail, betaalstatus, tickets, verzendstatus, e-mailadres corrigeren en opnieuw mailen | Vrijkaarten uitgeven en mailen, annuleren, intrekken en terugbetalen |
 | Toegangscontrole | — | Controlepunten, bevoegde vrijwilligers en scanresultaten |
-| Instellingen | Huisstijl, campagnebeeld, contactadres, bevestigingsmail en keuze van het Mollie-account | Rollen voor kassa en controlepunten |
+| Instellingen | Huisstijl, campagnebeeld, contactadres, bevestigingsmail, Mollie-account, bestellimiet en reserveringstijd | Rollen voor kassa en controlepunten |
 
 De beheerder ziet vóór publicatie welke gegevens ontbreken. Voor verkoop zijn minimaal een datum,
 locatie, capaciteit, actieve prijsperiode, betaalrekening en contactadres nodig. Kluisjes kunnen
@@ -161,9 +161,14 @@ toont de webshop voor die avond **Uitverkocht**, ook als er nog plaatsen apart s
   het einde van de betaaltermijn. Een latere prijswijziging verandert betaalde bestellingen nooit.
 - Een scan maakt geen plaats vrij voor wederverkoop. Blokkeer wijzigingen in de capaciteit
   of verdeling die ten koste gaan van actieve betaalreserveringen of uitgegeven kaarten.
-- Reserveer alle regels van een bestelling in één keer of geen enkele. Ook bij gelijktijdige
-  aankopen mag het laatste kluisje maar één keer worden toegezegd. Voorgestelde betaaltermijn
-  is 15 minuten. Toon de resterende tijd en beperk het aantal gelijktijdige reserveringen per koper.
+- De beheerder stelt de bestellimiet en de reserveringstijd per evenement in. Voor het lustrum
+  geldt een maximum van **10 entreekaarten per avond per bestelling**. Tel kluisjes apart.
+  Controleer de limiet bij het kiezen van de aantallen en op de server vóór betaling.
+- Reserveer bij het starten van de betaling alle kaarten en kluisjes in één keer voor
+  **15 minuten**. Toon tijdens het afrekenen een aftelklok op basis van de vastgelegde
+  eindtijd. Herladen van de pagina verlengt de reservering niet.
+- Als één bestelregel niet meer beschikbaar is, reserveer dan niets. Ook bij gelijktijdige
+  aankopen mag het laatste kluisje maar één keer worden toegezegd.
 
 ### 3.4 Betaling, levering en herstel
 
@@ -185,7 +190,7 @@ beheerder een betaalde bestelling met een mislukte e-mail direct herkennen.
 | Betaallink aanmaken mislukt | Geef de reservering vrij zodra vaststaat dat er geen bruikbare link bestaat. Bied opnieuw proberen aan. |
 | Mollie bevestigt betaling | Controleer bestelling, rekening, bedrag en valuta. Zet de reservering om in verkoop en geef exact één ticket per gekocht exemplaar uit. |
 | Dubbele melding of herladen van de pagina | Gebruik dezelfde betaling en tickets. Hervat alleen ontbrekende stappen. |
-| Termijn verstrijkt | Sluit de betaallink, controleer de betaalstatus opnieuw en geef de voorraad pas vrij als betaling is uitgesloten. Houd twijfelgevallen apart voor controle. |
+| Termijn verstrijkt | Sluit de betaallink, controleer de betaalstatus opnieuw en geef de voorraad automatisch vrij zodra betaling is uitgesloten. Houd twijfelgevallen apart voor controle. |
 | Bevestiging komt binnen na vrijgave | Blokkeer automatische uitgifte boven de capaciteit. Meld de betaling aan beheer voor toewijzing bij beschikbare voorraad of terugbetaling. |
 | Betaling bevestigd, tickets of mail ontbreken | Herstel de ontbrekende uitgifte of verzending via een herhaalbare taak. Toon de fout en een herstelactie in beheer. |
 
@@ -216,6 +221,12 @@ inclusief het ongeldig maken van betrokken codes vóór ingebruikname van de sca
 - [ ] Houd op vrijdag plaatsen apart voor beide groepen. Na verkoop van de laatste online
       plaats toont vrijdag **Uitverkocht**. De apart gehouden plaatsen blijven beschikbaar
       voor hun eigen groep en de voorraad voor zaterdag blijft gelijk.
+- [ ] Bij voldoende voorraad kan de koper 10 vrijdagkaarten en 10 zaterdagkaarten in één keer
+      bestellen. Een elfde kaart voor dezelfde avond wordt geweigerd, ook bij minder dan
+      10 kaarten voor de andere avond.
+- [ ] De aftelklok start bij de betaalstap en toont na vijf minuten en herladen nog tien minuten.
+      Zodra de betaling definitief is verlopen, komen alle gereserveerde kaarten en kluisjes
+      automatisch vrij. Test beide instellingen ook met afwijkende waarden op een ander evenement.
 - [ ] Met twee vrijdagkaarten kan de koper nul, één of twee vrijdagkluisjes kiezen. Een derde
       kluisje, een zaterdagkluisje zonder zaterdagkaart en een losse nabestelling worden geweigerd.
 - [ ] Bij twee gelijktijdige pogingen voor het laatste kluisje slaagt er één. De andere koper
@@ -346,7 +357,7 @@ andere evenementen.
 
 | Onderdeel | Vast te leggen gegevens en relaties |
 | --- | --- |
-| Evenement | Naam, publieke URL, huisstijl, contactgegevens, publicatiestatus en betaalrekening |
+| Evenement | Naam, publieke URL, huisstijl, contactgegevens, publicatiestatus, betaalrekening, bestellimiet per avond en reserveringstijd |
 | Sessie (avond) | Evenement, datum, locatie, openingstijd, programma en capaciteit |
 | Ticketsoort | Sessie, entree of kluisje, gedeelde of eigen voorraad, verkoopkanaal en prijsperiodes |
 | Bestelling | Nummer, koper, optionele persoonskoppeling, regels met vastgelegde prijzen in centen, reserveringstermijn en financiële referenties |
@@ -404,7 +415,7 @@ bespreekpunten.
 | 8 | Mogen bezoekers kaarten vrij doorgeven? | **Besloten.** Ja, alle entreekaarten, vrijkaarten en kluisvouchers zijn vrij overdraagbaar zonder tenaamstelling. Alleen de eerste geldige scan telt. |
 | 9 | Hoe regelen we betalingen en transactiekosten? | **Besloten.** AWC draagt de kosten. Het Mollie-account is per evenement instelbaar. Kaartverkoop krijgt een eigen factuurtype en nummerreeks en omzetrapportage per evenement, avond en ticketsoort. De beheerder kiest het account voor het lustrum bij de inrichting. |
 | 10 | Welke regels gelden bij annulering, afgelasting of een verkeerd e-mailadres? | **Besloten.** Geen restitutie bij eigen annulering. Bij afgelasting door AWC volledige terugbetaling van de betreffende avond inclusief kluisjes. Bevoegde beheerders kunnen uitzonderingen via Mollie afhandelen. Een beheerder kan het e-mailadres corrigeren en de tickets opnieuw mailen. |
-| 11 | Hoeveel kaarten mag één koper bestellen en hoelang houden we voorraad vast? | Beslis over een maximum per bestelling en toets de voorgestelde 15 minuten met Mollie. |
+| 11 | Hoeveel kaarten mag één koper bestellen en hoelang houden we voorraad vast? | **Besloten.** Maximaal 10 entreekaarten per avond per bestelling. Vanaf de betaalstap geldt een reservering van 15 minuten met zichtbare aftelklok. Beide limieten zijn per evenement instelbaar. |
 | 12 | Wie beheert de verkoop en hoelang bewaren we de gegevens? | Benoem verantwoordelijken voor klantvragen, financiën en gegevensbeheer. Leg per gegevenssoort de bewaartermijn vast. |
 
 ### Vóór de praktijktest van fase 2
