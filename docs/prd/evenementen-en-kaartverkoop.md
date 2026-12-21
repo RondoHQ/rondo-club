@@ -82,6 +82,7 @@ entreeticket geeft geen uitsluitsel over de leeftijd van de bezoeker.
 3. **Contactgegevens.** Vraag alleen naam en e-mailadres van de koper. Een ingelogde koper kan
    vooraf ingevulde gegevens aanpassen. Maak voor een gast geen account of persoonsrecord aan.
    Koppel een gastbestelling nooit automatisch op basis van een overeenkomend e-mailadres.
+   Voeg kopers niet automatisch toe aan het personenbestand of aan een mailinglijst.
 4. **Betalen.** Toon vóór aankoop het contactadres en de annuleringsvoorwaarden. Wie zelf
    annuleert krijgt geen geld terug en kan de kaarten doorgeven. Als AWC een avond afgelast,
    betaalt de club alle kaarten en kluisjes voor die avond volledig terug.
@@ -385,9 +386,34 @@ Voor financiële handelingen blijven de bestaande Rondo-rechten gelden. Alleen g
 financiële schrijfbevoegdheid (`financieel`) mogen terugbetalen. Financiële leestoegang
 (`financieel_read`) of de drie evenementenrechten alleen geven die bevoegdheid niet.
 
-Controleer rechten ook op de server. Gastgegevens worden alleen voor de bestelling en de
-afhandeling ervan gebruikt. Spreek bewaartermijnen af voor contactgegevens, financiële gegevens
-en scans. Trek tijdelijke rechten van vrijwilligers na afloop in.
+Controleer rechten ook op de server. Trek tijdelijke rechten van vrijwilligers na afloop in.
+
+### Bewaartermijnen en automatische opschoning
+
+Rondo gebruikt gastgegevens alleen voor de bestelling en de afhandeling ervan. Voor de
+termijnen na het evenement telt het einde van de laatste avond, ook voor een koper die
+alleen een vrijdagkaart heeft gekocht.
+
+| Gegevens | Bewaartermijn en verwerking |
+| --- | --- |
+| Verlopen, onbetaalde bestellingen | Verwijder 7 dagen na het verstrijken van de reservering, zodra vaststaat dat er geen betaling is gedaan. |
+| Individuele scangegevens van entreekaarten, vrijkaarten en kluisvouchers | Verwijder 30 dagen na het evenement. |
+| Contactgegevens van kopers buiten de financiële administratie | Verwijder 90 dagen na het evenement uit de kaartverkoop. Laat bestaande ledenprofielen ongemoeid. |
+| Facturen en betalingen | Volg het bewaarbeleid van Financiën. |
+| Geanonimiseerde verkoop- en bezoekersstatistieken | Bewaar onbeperkt, zonder herleidbare koppeling aan personen, bestellingen of tickets. |
+
+Rondo schoont deze gegevens automatisch op. Bij een openstaand geschil of een lopende
+terugbetaling blijven de daarvoor benodigde gegevens beschikbaar. Na afhandeling verwijdert
+Rondo bij de eerstvolgende opschoning de gegevens waarvan de oorspronkelijke termijn al
+verstreken is.
+
+**Acceptatiecriteria**
+
+- [ ] Controleer voor en na elke termijn van 7, 30 en 90 dagen dat alleen de bedoelde
+      gegevens verdwijnen. De financiële administratie en geanonimiseerde totalen blijven intact.
+- [ ] Een lopende terugbetaling houdt alleen de benodigde gegevens vast. Na afronding hervat
+      de automatische opschoning zonder dat de bewaartermijn opnieuw begint.
+- [ ] Een gastbestelling maakt geen persoonsrecord of inschrijving op een mailinglijst aan.
 
 ## 7. Aansluiting op de bestaande Rondo-code
 
@@ -425,7 +451,7 @@ bespreekpunten.
 | 10 | Welke regels gelden bij annulering, afgelasting of een verkeerd e-mailadres? | **Besloten.** Geen restitutie bij eigen annulering. Bij afgelasting door AWC volledige terugbetaling van de betreffende avond inclusief kluisjes. Bevoegde beheerders kunnen uitzonderingen via Mollie afhandelen. Een beheerder kan het e-mailadres corrigeren en de tickets opnieuw mailen. |
 | 11 | Hoeveel kaarten mag één koper bestellen en hoelang houden we voorraad vast? | **Besloten.** Maximaal 10 entreekaarten per avond per bestelling. Vanaf de betaalstap geldt een reservering van 15 minuten met zichtbare aftelklok. Beide limieten zijn per evenement instelbaar. |
 | 12a | Welke rechten gelden voor de verkoop? | **Besloten.** Administrators krijgen alle drie de evenementenrechten uit hoofdstuk 6. Terugbetalingen vereisen financiële schrijfbevoegdheid. De club wijst de medewerkers voor klantvragen, financiën en gegevensbeheer nog aan. |
-| 12b | Hoelang bewaren we de gegevens? | Leg per gegevenssoort de bewaartermijn vast. |
+| 12b | Hoelang bewaren we de gegevens? | **Besloten.** Automatische opschoning volgens hoofdstuk 6, met een uitzondering voor lopende geschillen en terugbetalingen. |
 
 ### Vóór de praktijktest van fase 2
 
