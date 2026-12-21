@@ -23,6 +23,7 @@ class AdmissionService {
 	private const FINGERPRINT_SECRET_OPTION = 'rondo_access_fingerprint_secret';
 	private const CLEANUP_HOOK              = 'rondo_access_cleanup_fingerprints';
 	private const FINGERPRINT_RETENTION     = 30 * DAY_IN_SECONDS;
+	private const REQUEST_META_KEY          = '_rondo_access_attempt';
 	private const LOCK_META_KEY             = '_rondo_access_lock_key';
 	private const FINGERPRINT_ACTIVE_META   = '_rondo_access_fingerprint_active';
 
@@ -149,7 +150,7 @@ class AdmissionService {
 	 *
 	 * @return array<string,mixed>|\WP_Error
 	 */
-	public function record_admission( int $event_id, int $person_id, string $pass_type ) {
+	public function record_admission( int $event_id, int $person_id, string $pass_type, string $attempt = '' ) {
 		if ( get_post_type( $event_id ) !== 'rondo_access_event' ) {
 			return new \WP_Error( 'rondo_access_event_not_found', __( 'Toegangsevenement niet gevonden.', 'rondo' ), [ 'status' => 404 ] );
 		}
@@ -158,11 +159,11 @@ class AdmissionService {
 		}
 
 		$fingerprint = hash_hmac( 'sha256', 'person|' . $event_id . '|' . $person_id, $this->fingerprint_secret() );
-		return $this->record_with_fingerprint( $event_id, $pass_type, $fingerprint );
+		return $this->record_with_fingerprint( $event_id, $pass_type, $fingerprint, $attempt );
 	}
 
 	/** Record one stable guest slot once per event. */
-	public function record_guest_admission( int $event_id, int $guest_pass_id, int $host_person_id, int $slot, string $guest_name ) {
+	public function record_guest_admission( int $event_id, int $guest_pass_id, int $host_person_id, int $slot, string $guest_name, string $attempt = '' ) {
 		if ( get_post_type( $event_id ) !== 'rondo_access_event' ) {
 			return new \WP_Error( 'rondo_access_event_not_found', __( 'Toegangsevenement niet gevonden.', 'rondo' ), [ 'status' => 404 ] );
 		}
@@ -177,6 +178,7 @@ class AdmissionService {
 			$event_id,
 			'guest',
 			$fingerprint,
+			$attempt,
 			[
 				'guest_pass_id'  => $guest_pass_id,
 				'host_person_id' => $host_person_id,
@@ -187,13 +189,36 @@ class AdmissionService {
 	}
 
 	/** Persist an admission behind one atomic event-scoped lock. */
-	private function record_with_fingerprint( int $event_id, string $pass_type, string $fingerprint, array $extra_fields = [] ) {
+	private function record_with_fingerprint( int $event_id, string $pass_type, string $fingerprint, string $attempt, array $extra_fields = [] ) {
+		// Workers share the same filesystem. Serialize the option read/write even with cold WP caches.
+		$file = fopen( get_temp_dir() . 'rondo-admission-' . md5( ABSPATH . ':' . $event_id ) . '.lock', 'c' );
+		if ( ! $file ) {
+			return new \WP_Error( 'admission_unavailable', 'Registratie tijdelijk niet beschikbaar.', [ 'status' => 503 ] );
+		}
+		try {
+			if ( ! flock( $file, LOCK_EX ) ) {
+				return new \WP_Error( 'admission_busy', 'Registratie niet bevestigd.', [ 'status' => 503 ] );
+			}
+			return $this->persist_admission( $event_id, $pass_type, $fingerprint, $attempt, $extra_fields );
+		} finally {
+			fclose( $file );
+		}
+	}
+
+	private function persist_admission( int $event_id, string $pass_type, string $fingerprint, string $attempt, array $extra_fields ) {
 		$lock_key   = 'rondo_admission_once_' . $event_id . '_' . substr( $fingerprint, 0, 40 );
+		$receipt    = $attempt === '' ? '' : wp_hash( get_current_user_id() . ':' . $attempt );
 		$lock_value = get_option( $lock_key, false );
 
 		if ( $lock_value !== false ) {
 			$existing = $this->duplicate_result( $lock_value, $pass_type );
 			if ( $existing !== null ) {
+				if ( $attempt !== '' && empty( $existing['id'] ) ) {
+					return new \WP_Error( 'admission_pending', 'Registratie nog niet bevestigd.', [ 'status' => 503 ] );
+				}
+				if ( $receipt && ! empty( $existing['id'] ) && hash_equals( (string) get_post_meta( $existing['id'], self::REQUEST_META_KEY, true ), $receipt ) ) {
+					$existing['recovered'] = true;
+				}
 				return $existing;
 			}
 
@@ -242,6 +267,9 @@ class AdmissionService {
 			return $updated;
 		}
 
+		if ( $receipt ) {
+			update_post_meta( $admission_id, self::REQUEST_META_KEY, $receipt );
+		}
 		update_post_meta( $admission_id, self::LOCK_META_KEY, $lock_key );
 		update_post_meta( $admission_id, self::FINGERPRINT_ACTIVE_META, 1 );
 		update_option( $lock_key, $admission_id, false );
@@ -276,6 +304,9 @@ class AdmissionService {
 			]
 		);
 
+		if ( $ids ) {
+			update_meta_cache( 'post', $ids );
+		}
 		foreach ( $ids as $admission_id ) {
 			$pass_type = (string) Fields::get_for_post( (int) $admission_id, 'pass_type' );
 			if ( isset( $counts[ $pass_type ] ) ) {
@@ -351,6 +382,7 @@ class AdmissionService {
 			if ( $lock_key !== '' ) {
 				delete_option( $lock_key );
 			}
+			delete_post_meta( (int) $admission_id, self::REQUEST_META_KEY );
 			delete_post_meta( (int) $admission_id, self::LOCK_META_KEY );
 			delete_post_meta( (int) $admission_id, self::FINGERPRINT_ACTIVE_META );
 

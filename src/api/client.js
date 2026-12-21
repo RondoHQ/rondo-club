@@ -33,7 +33,9 @@ api.interceptors.response.use(
     if (error.response?.status >= 500) reportError(error);
 
     // Handle 401 - redirect to login
-    if (error.response?.status === 401) {
+    // An invalid or expired pass also returns 401. Keep the scanner's own session open.
+    const rejectedPass = String(error.response?.data?.code || '').startsWith('membership_pass_');
+    if (error.response?.status === 401 && !rejectedPass) {
       window.location.href = config.loginUrl || '/wp-login.php';
     }
     
@@ -159,7 +161,7 @@ export const prmApi = {
   // A unique URL also bypasses API responses cached by older service workers.
   getVersion: () => api.get('/rondo/v1/version', { params: { _t: Date.now() } }),
 
-  ticketStations: () => api.get('/rondo/v1/ticket-stations'),
+  ticketStations: () => api.get('/rondo/v1/ticket-stations', { timeout: 8000 }),
   ticketCounts: (params) => api.get('/rondo/v1/ticket-stations/counts', { params }),
   scanTicket: (body) => api.post('/rondo/v1/ticket-stations/scan', body, { timeout: 8000 }),
   ticketDesks: () => api.get('/rondo/v1/ticket-desk'),
@@ -315,11 +317,13 @@ export const prmApi = {
   issueMembershipPassQrToken: (personId, params = {}) =>
     api.get(`/rondo/v1/membership-passes/people/${personId}/qr-token`, { params }),
   verifyMembershipPassQrToken: (token) =>
-    api.post('/rondo/v1/membership-passes/verify', { token }),
+    api.post('/rondo/v1/membership-passes/verify', { token }, { timeout: 8000 }),
   getAccessEvents: (params) => api.get('/rondo/v1/access-events', { params }),
-  getAccessEventMatches: () => api.get('/rondo/v1/access-events/matches'),
+  getAccessEventMatches: () => api.get('/rondo/v1/access-events/matches', { timeout: 12000 }),
   selectAccessEvent: (sourceId) => api.post('/rondo/v1/access-events/select', { source_id: sourceId }),
-  scanAccessEvent: (eventId, token) => api.post(`/rondo/v1/access-events/${eventId}/scan`, { token }),
+  scanAccessEvent: (eventId, token, request) =>
+    api.post(`/rondo/v1/access-events/${eventId}/scan`, { token, request }, { timeout: 8000 }),
+  scannerSession: () => api.get('/rondo/v1/user/me', { timeout: 8000 }),
   getAccessEventStats: (eventId) => api.get(`/rondo/v1/access-events/${eventId}/stats`),
 
   // Reusable guest-pass slots for the configured team

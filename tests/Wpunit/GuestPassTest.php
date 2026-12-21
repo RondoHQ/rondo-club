@@ -293,6 +293,32 @@ class GuestPassTest extends RondoTestCase {
 		return [ $user_id, $person_id, $sponsor_id ];
 	}
 
+	public function test_scanner_retries_guest_attempt_without_recounting_or_returning_totals(): void {
+		[ $user, $person ] = $this->create_awc_one_player();
+		wp_set_current_user( $user );
+		$guests             = new GuestPassService();
+		$slot               = $guests->ensure_slot( $person, 1 );
+		$guest              = $guests->claim( $this->share_token( $slot['share_url'] ), 'Testgast' );
+		$match              = $this->home_match( 'guest-retry', 'AWC 1' );
+		$match['starts_at'] = wp_date( DATE_RFC3339 );
+		update_option( 'rondo_narrowcasting_matchday_cache', [ 'feeds' => [ 'matches' => [ 'items' => [ $match ] ] ] ] );
+		$admissions = new AdmissionService( false );
+		$event      = $admissions->select_match( $match );
+		$pass       = $this->issue_guest_token( $guest['id'] );
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'rondo_toegangscontrole' ] ) );
+		$request = new \WP_REST_Request( 'POST', '/rondo/v1/access-events/' . $event['id'] . '/scan' );
+		$request->set_param( 'id', $event['id'] );
+		$request->set_param( 'token', $pass );
+		$request->set_param( 'request', wp_generate_uuid4() );
+		$controller = new AccessEvents();
+		$first      = $controller->scan_event( $request );
+		$this->assertNotWPError( $first );
+		$this->assertTrue( $first->get_data()['admission']['counted'] );
+		$this->assertArrayNotHasKey( 'stats', $first->get_data() );
+		$this->assertTrue( $controller->scan_event( $request )->get_data()['admission']['recovered'] );
+		$this->assertSame( 1, $admissions->get_stats( $event['id'] )['counts']['guest'] );
+	}
+
 	public function test_player_can_claim_two_slots_and_each_counts_once_per_match(): void {
 		[ $user_id, $person_id ] = $this->create_awc_one_player();
 		wp_set_current_user( $user_id );

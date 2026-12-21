@@ -2,7 +2,7 @@
 
 | Kenmerk | Waarde |
 | --- | --- |
-| Status | Concept voor ontwikkeling en praktijktest |
+| Status | Fase 1 en 2 geïmplementeerd, praktijktest met apparatuur nog open |
 | Datum | 21 december 2026 |
 | Onderdeel | Rondo Club, toegangscontrole |
 | Eerste toepassingen | Thuiswedstrijden van AWC en het lustrumfeest |
@@ -174,6 +174,31 @@ evenementen de regels uit het kaartverkoop-PRD.
       kan het oordeel over de volgende bezoeker niet overschrijven.
 
 ### Fase 2 — Externe scanner en proef op het sportpark
+
+Open **Rondo Scanner** en kies **Alleen pas controleren** voor een proef zonder wedstrijd.
+Tik op **Test scanner** en lees de getoonde QR-code met de handscanner. Voor een cameratest
+toon je diezelfde code op een tweede scherm. Controleer of de invoer compleet is en beluister
+de drie geluiden. Er worden in deze stand geen passen opgevraagd of bezoeken geregistreerd.
+Kies **Test stoppen** om in de geselecteerde modus door te gaan. Alleen pas controleren
+blijft zonder registratie. Voor de wedstrijdproef gebruik je een aparte testwedstrijd.
+
+Tik op **Pauze** om de meetresultaten van de huidige invoermethode af te lezen. De
+scanner meet de tijd vanaf de volledige code tot het eerste schermbeeld met een oordeel
+en apart tot het laden van de foto. De cijfers zijn een benadering in de browser.
+De testcode en herstelpogingen tellen niet mee. Bij wisselen van invoermethode of stoppen
+vervallen de metingen. Noteer ze vooraf zonder namen, foto's of codes.
+
+| Meting per opstelling | Resultaat |
+| --- | --- |
+| Datum, locatie, toestel, besturingssysteem, browser en verbinding | |
+| Scanner, invoermethode, toetsenbordindeling, Enter en laadstation | |
+| Aantal aanbiedingen en direct leesbaar, uitgesplitst naar scherm en papier | |
+| Tijd tot volledige invoer, apart meten bij het aanbieden | |
+| Tijd tot oordeel, aantal metingen en 95e percentiel in ms | |
+| Tijd tot laden foto, aantal metingen en 95e percentiel in ms | |
+| Leesbaarheid, geluid, herstel na appwissel en stroomvoorziening | |
+| Uitkomst en vervolgactie | |
+
 
 - [ ] Test de iPad met Safari en de DS2278-HC naast de telefooncamera. Gebruik dezelfde
       reeks testpassen op iPhone, Android, in Wallet en op papier. Neem ook lange Rondo-codes,

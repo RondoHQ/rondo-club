@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.190.0] - 2026-12-21
+
+### Added
+
+- Scan membership and guest passes continuously by camera or keyboard scanner. Use a full-screen result with a photo, distinct sounds, optional vibration and a separate verification mode without admission.
+- Check keyboard input, sound and the server with a test QR. Pause on interruption, clear visitor details after five seconds and recheck access on resume.
+- Recover a match scan after a lost response using the original attempt. Continuous scanners refresh totals independently from admission decisions.
+
 ## [35.189.0] - 2026-12-21
 
 ### Added

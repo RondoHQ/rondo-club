@@ -271,16 +271,23 @@ final class TicketFloor {
 					];
 					++$count;
 				}
+				$detail = '';
+				if ( ! $direct ) {
+					$kind   = $point === 'locker' ? 'Kluisvoucher' : ( Fields::get_for_post( $id, 'channel' ) === 'guest' ? 'Vrijkaart' : 'Entree' );
+					$detail = $kind . ' · Nr. ' . $id . '-' . $m[2];
+				}
 				if ( ! $count && $used ) {
 					$when = wp_date( 'H:i:s', $used['time'], new \DateTimeZone( 'Europe/Amsterdam' ) );
 					if ( ! $direct && $used['request'] === $request && $used['user'] === get_current_user_id() ) {
 						return [
 							'status'  => 'recovered',
+							'detail'  => $detail,
 							'message' => 'Eerder goedgekeurd om ' . $when . '. Geen tweede uitgifte.',
 						];
 					}
 					return [
 						'status'  => 'used',
+						'detail'  => $detail,
 						'message' => 'Al gebruikt om ' . $when,
 					];
 				}
@@ -292,6 +299,7 @@ final class TicketFloor {
 				}
 				return [
 					'status'  => 'valid',
+					'detail'  => $detail,
 					'message' => $point === 'locker' ? 'Geef één sleutel uit' : 'Laat ' . $count . ( $count === 1 ? ' bezoeker' : ' bezoekers' ) . ' binnen',
 				];
 			}
