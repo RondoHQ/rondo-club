@@ -40,6 +40,7 @@ gewijzigde einddatum. Tel kluisjes, onbetaalde reserveringen en geannuleerde kaa
 | Onderdeel | Vrijdag | Zaterdag |
 | --- | --- | --- |
 | Datum | Nog te bepalen | Nog te bepalen |
+| Locatie | AWC | AWC |
 | Tent open | 20.00 uur | 20.00 uur |
 | Programma | Feest DJ Maarten, Daymian van Os en Nick Kosterman | Coverband One Shot met DJ Rob Toonen |
 | Early Bird via Rondo | € 12,50 | € 15,00 |
@@ -307,7 +308,7 @@ voor de vervolgverkoop of beleidskeuzes namens de club vastgesteld.
 
 | Nr. | Vraag | Voorstel of benodigde informatie |
 | --- | --- | --- |
-| 1 | Wanneer en waar vinden beide avonden plaats? | Commissie levert beide data, locatie, adres, eindtijden en het contactadres voor kopers. |
+| 1 | Welke praktische gegevens ontbreken nog? | Beide avonden vinden plaats bij AWC. De datums, eindtijden, het adres en het contactadres voor kopers staan nog open. |
 | 2 | Klopt 2 januari 2027 als startdatum en hoe laat begint de verkoop? | Bevestig jaar en tijdstip. Eerste actie t/m 31 januari, daarna handmatig te verlengen. |
 | 3 | Hoeveel bezoekers mogen er per avond binnen? | Stel per avond een harde limiet in en bepaal of plaatsen voor kassa, gasten of vrijwilligers apart blijven. |
 | 4 | Hoeveel kluisjes zijn er per avond? Mogen bezoekers die los kopen? | Eigen voorraad per avond. Voorstel is maximaal één kluisje per entreekaart voor die avond, met delen binnen een groep. |
