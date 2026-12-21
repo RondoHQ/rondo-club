@@ -90,9 +90,14 @@ entreeticket geeft geen uitsluitsel over de leeftijd van de bezoeker.
    Na bevestiging toont Rondo de kaarten en stuurt het één bevestigingsmail, ook als de koper
    het betaalvenster al heeft gesloten.
 6. **Delen.** De koper opent de bestelling via een persoonlijke link en kan elk ticket apart
-   bekijken, als pdf downloaden of via de telefoon delen, bijvoorbeeld met WhatsApp. Elk ticket
+   bekijken, als pdf downloaden of delen via WhatsApp of e-mail. Elk ticket
    toont evenement, avond, datum, locatie, soort, uniek nummer en QR-code. Een gedeelde link
    geeft uitsluitend toegang tot dat ene ticket. Toon daarop geen kopergegevens of andere kaarten.
+
+**Overdraagbaarheid.** Entreekaarten, vrijkaarten en kluisvouchers staan niet op naam.
+Iedereen mag ze afzonderlijk doorgeven. De ontvanger heeft geen Rondo-account nodig.
+Vermeld bij het delen dat de eerste geldige scan telt. Daarna zijn alle exemplaren van
+dezelfde code onbruikbaar, ook het origineel.
 
 **Voorbeeldbestelling bij de voorgestelde prijsopbouw**
 
@@ -180,7 +185,8 @@ inclusief het ongeldig maken van betrokken codes vóór ingebruikname van de sca
 
 - [ ] Een uitgelogde bezoeker voltooit op een telefoon de voorbeeldbestelling voor € 59,00,
       ontvangt zes unieke codes en kan er één delen zonder andere kaarten prijs te geven.
-- [ ] De ontvanger kan het gedeelde ticket openen en downloaden zonder in te loggen. Er is
+- [ ] De koper kan een entreekaart en een kluisvoucher afzonderlijk delen via WhatsApp of
+      e-mail. De ontvanger kan beide zonder tenaamstelling of login openen en downloaden. Er is
       geen gebruiker of persoon aangemaakt. Een ingelogde koper kan dezelfde route volgen.
 - [ ] Op 2 januari 2027 om 09.59 uur is bestellen nog niet mogelijk. Om 10.00 uur opent de
       verkoop tegen de Early Bird-prijzen.
@@ -278,7 +284,7 @@ bij de toegelaten bezoekers. Vrijkaarten tellen niet mee bij de betaalde verkoop
 
 - [ ] Een beheerder mailt de laatste beschikbare vrijkaart voor vrijdag. Een volgende uitgifte
       voor vrijdag wordt geweigerd. De online voorraad en de zaterdagreserve blijven gelijk.
-- [ ] De ontvanger opent de vrijkaart zonder account. Alleen de eerste geldige scan telt mee.
+- [ ] De ontvanger kan de vrijkaart zonder account openen en doorgeven. Alleen de eerste geldige scan telt mee.
       Het overzicht toont één gebruikte vrijkaart en één extra toegelaten bezoeker, zonder omzet.
 
 - [ ] Twee telefoons scannen dezelfde code tegelijk. Precies één scan slaagt. De andere geeft
@@ -364,7 +370,7 @@ bespreekpunten.
 | 5 | Welke online prijs geldt na de actie en wanneer stopt de voorverkoop? | **Besloten.** € 15,00 op vrijdag en € 17,50 op zaterdag. De online verkoop sluit standaard om 20.00 uur op de betreffende avond, per avond aanpasbaar. |
 | 6 | Willen we een weekendticket voor het lustrum? | **Besloten.** Nee. Losse kaarten voor beide avonden kunnen samen worden afgerekend tegen de geldende avondprijzen. |
 | 7 | Hoeveel vrijkaarten komen er per avond? | **Uitgifte besloten.** Vanaf fase 2 kan de beheerder vrijkaarten mailen vanuit de gereserveerde capaciteit voor gasten, sponsoren en vrijwilligers. De aantallen voor vrijdag en zaterdag staan nog open. |
-| 8 | Mogen bezoekers kaarten vrij doorgeven? | Ja, de eerste geldige scan telt. Bevestig dit vóór communicatie over delen. |
+| 8 | Mogen bezoekers kaarten vrij doorgeven? | **Besloten.** Ja, alle entreekaarten, vrijkaarten en kluisvouchers zijn vrij overdraagbaar zonder tenaamstelling. Alleen de eerste geldige scan telt. |
 | 9 | Wie betaalt de transactiekosten en welke Mollie-rekening ontvangt de opbrengst? | Voorstel is dat AWC de kosten draagt. Laat de penningmeester de rekening, boeking en financiële rapportage bevestigen. |
 | 10 | Welke regels gelden bij annulering, afgelasting of een verkeerd e-mailadres? | Leg vóór aankoop de voorwaarden en contactroute vast. Wijs iemand aan voor handmatige correcties en terugbetalingen tot fase 2. |
 | 11 | Hoeveel kaarten mag één koper bestellen en hoelang houden we voorraad vast? | Beslis over een maximum per bestelling en toets de voorgestelde 15 minuten met Mollie. |
