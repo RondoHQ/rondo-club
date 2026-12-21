@@ -2,7 +2,7 @@
 
 | Kenmerk | Waarde |
 | --- | --- |
-| Status | Fase 1 en 2 geïmplementeerd, praktijktest met apparatuur nog open |
+| Status | Fase 1 t/m 3 geïmplementeerd. Praktijktest met apparatuur en vrijwilligers staat open. |
 | Datum | 21 december 2026 |
 | Onderdeel | Rondo Club, toegangscontrole |
 | Eerste toepassingen | Thuiswedstrijden van AWC en het lustrumfeest |
@@ -102,7 +102,7 @@ gezichtsherkenning plaats. Toon bij overdraagbare kaarten geen foto of naam van 
 | Signaal | Betekenis en actie |
 | --- | --- |
 | Groen met vinkje | De server bevestigt de nieuwe registratie. Toon **Toegang geregistreerd** of **Geef één sleutel uit**. |
-| Blauw met informatiepictogram | Bij losse pascontrole verschijnt **Geldige pas — geen registratie**. |
+| Blauw met informatiepictogram | Bij losse pascontrole verschijnt **Geldige pas — geen registratie**. Na herstel toont **Eerder goedgekeurd** het tijdstip van de eerste registratie. Geen tweede toegang of sleutel. |
 | Oranje met klok | **Al gescand om …** bij een wedstrijd, zonder extra telling. Bij een evenement betekent **Al gebruikt** geen tweede toegang of sleutel. |
 | Rood met kruis | Toon een korte reden zoals ingetrokken pas, verkeerde avond of verkeerd controlepunt. Laat een elders geldige kaart ongebruikt. |
 | Neutraal met verbindingssymbool | **Controle niet gelukt** of **Uitkomst onbekend**. Geef geen toestemming. Bied opnieuw controleren aan. |
@@ -216,17 +216,46 @@ vervallen de metingen. Noteer ze vooraf zonder namen, foto's of codes.
 
 ### Fase 3 — Evenementen en kluisjes
 
-Deze fase hoort bij **fase 2 van kaartverkoop** en moet vóór de praktijktest voor het lustrum
-klaar zijn. De telefooncamera blijft bruikbaar als de hardwarekeuze nog openstaat.
+Kies **Evenement**, de avond en de post **Entree** of **Kluisjes**. De entree telt
+toegelaten bezoekers. De kluisjesbalie ziet hoeveel vouchers zijn verkocht, hoeveel
+sleutels zijn uitgegeven en hoeveel er nog afgehaald kunnen worden. De telling wordt
+na een scan en elke vijf seconden ververst. Volg het oordeel op de kaart als de telling
+vertraagd is.
 
-- [ ] Test vrijdag en zaterdag bij zowel entree als kluisjes. Een onjuiste combinatie laat de
-      kaart geldig bij het juiste controlepunt. Test ook vrijkaarten en ingetrokken kaarten.
-- [ ] Scan hetzelfde ticket gelijktijdig op de iPad en een telefoon. Eén post krijgt groen,
-      de andere meldt dubbel gebruik. De telling stijgt met één.
-- [ ] Een al aan de kassa toegelaten bezoeker krijgt geen tweede toegang. Een meegekochte
-      kluisvoucher is nog wel één keer bruikbaar.
-- [ ] Onderbreek de verbinding tijdens het registreren. Herstel de uitkomst zonder dubbele
-      telling. Oefen met vrijwilligers de voor de locatie gekozen noodprocedure.
+**Bij een onderbroken scan**
+
+1. Geef bij **Uitkomst onbekend** geen toegang of sleutel. Herstel de verbinding en kies
+   **Controleer dezelfde poging**. Na herladen kies je als dezelfde medewerker in hetzelfde
+   tabblad de post met **Onbevestigde scan** en start je de scanner.
+2. Bij **Eerder goedgekeurd** controleer je het ticketnummer en tijdstip. Handel die
+   eerste registratie één keer af. Verwijs bij twijfel naar de coördinator.
+3. Bij **Geen registratie bevestigd** bied je dezelfde kaart opnieuw aan. Wacht op groen.
+
+Herstel vraagt alleen de eerdere registratie op. Het tabblad bewaart daarvoor tijdelijk het
+bestelnummer en verzoeknummer per medewerker, evenement, avond en post. De QR-code wordt
+niet opgeslagen. Als de browser tabbladopslag blokkeert, werkt herstel alleen zolang het
+scanscherm openblijft.
+
+**Lokaal getest met testkaarten**
+
+- [x] Op vrijdag en zaterdag blijven kaarten na een verkeerde avond of post geldig op de
+      juiste plek. Vrijkaarten werken één keer en ingetrokken kaarten worden geweigerd.
+- [x] Twee gelijktijdige verzoeken van verschillende medewerkers leveren per kaart één
+      goedkeuring en één melding van dubbel gebruik op. Zowel de entree als de kluisjesbalie
+      telt één registratie.
+- [x] Na directe toelating bij de kassa is een tweede toegang geblokkeerd. De meegekochte
+      kluisvoucher is nog één keer bruikbaar.
+- [x] Bij uitval vóór verzending en na registratie blijft de telling juist. Ook na herladen
+      kan alleen dezelfde medewerker op dezelfde post de eerdere goedkeuring terugvinden.
+
+**Nog te oefenen op locatie**
+
+- [ ] Scan dezelfde testkaart tegelijk op de iPad en een telefoon. Controleer op beide
+      schermen dat één post groen krijgt, de andere dubbel gebruik meldt en de telling met
+      één stijgt. Herhaal met een kluisvoucher.
+- [ ] Oefen met vrijwilligers de overstap naar een hotspot en het herstel van een
+      onbevestigde scan. Spreek met de coördinator het [noodproces bij volledige uitval](evenementen-en-kaartverkoop.md#41-entree-en-kluisjes)
+      af en oefen ook het hervatten van verkoop en scans.
 
 ## 8. Open keuzes vóór ingebruikname
 

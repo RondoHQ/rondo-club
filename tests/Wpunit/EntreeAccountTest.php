@@ -70,6 +70,8 @@ class EntreeAccountTest extends RondoTestCase {
 		}
 		$this->assertSame( 403, rest_do_request( new \WP_REST_Request( 'POST', '/rondo/v1/user/me' ) )->get_status() );
 		$this->assertSame( 403, rest_do_request( new \WP_REST_Request( 'GET', '/rondo/v1/access-events/select' ) )->get_status() );
+		$this->assertSame( 400, rest_do_request( new \WP_REST_Request( 'POST', '/rondo/v1/ticket-stations/recover' ) )->get_status() );
+		$this->assertSame( 403, rest_do_request( new \WP_REST_Request( 'GET', '/rondo/v1/ticket-stations/recover' ) )->get_status() );
 		// The allowed selection route reaches normal parameter validation.
 		$this->assertSame( 400, rest_do_request( new \WP_REST_Request( 'POST', '/rondo/v1/access-events/select' ) )->get_status() );
 	}

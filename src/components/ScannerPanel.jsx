@@ -143,13 +143,25 @@ function failure(error) {
   return null;
 }
 
-function ActiveScanner({ title, prompt, ticket, initial, check, scan, refresh, children, close, feedback }) {
+function ActiveScanner({
+  title,
+  prompt,
+  ticket,
+  recovery,
+  initial,
+  check,
+  scan,
+  refresh,
+  children,
+  close,
+  feedback,
+}) {
   const { logoutUrl, userId } = useAuth();
   const dialog = useRef(null);
   const generation = useRef(0);
   const samples = useRef({ decisions: [], photos: [] });
   const [timing, setTiming] = useState('');
-  const pending = useRef(null);
+  const pending = useRef(initial.receipt);
   const running = useRef(false);
   const [mode, setMode] = useState(initial.mode);
   const [testing, setTesting] = useState(initial.testing);
@@ -157,7 +169,7 @@ function ActiveScanner({ title, prompt, ticket, initial, check, scan, refresh, c
   const [result, setResult] = useState(null);
   const [again, setAgain] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [uncertain, setUncertain] = useState(false);
+  const [uncertain, setUncertain] = useState(!!initial.receipt);
   const [phase, setPhase] = useState('checking');
   const [notice, setNotice] = useState('');
   const [online, setOnline] = useState(navigator.onLine);
@@ -293,7 +305,16 @@ function ActiveScanner({ title, prompt, ticket, initial, check, scan, refresh, c
     const turn = generation.current;
     const started = performance.now();
     const attempt = pending.current ?? { code, request: crypto.randomUUID() };
-    pending.current = attempt;
+    if (recovery && !retry) {
+      pending.current = recovery.remember(attempt);
+      if (!pending.current) {
+        setResult({ status: 'invalid', message: 'Geen geldige evenementcode' });
+        feedback.signal('invalid');
+        return;
+      }
+    } else {
+      pending.current = attempt;
+    }
     running.current = true;
     setBusy(true);
     let response;
@@ -301,9 +322,9 @@ function ActiveScanner({ title, prompt, ticket, initial, check, scan, refresh, c
       response = await scan(attempt);
       if (!Object.hasOwn(states, response.status)) throw Error();
     } catch (error) {
-      response = failure(error);
+      response = recovery && retry ? null : failure(error);
       if (!response && turn === generation.current && [401, 403].includes(error.response?.status)) {
-        pending.current = null;
+        if (!recovery) pending.current = null;
         pause('Geen toegang. Controleer je aanmelding en de gekozen post.');
       }
     } finally {
@@ -317,6 +338,7 @@ function ActiveScanner({ title, prompt, ticket, initial, check, scan, refresh, c
       return;
     }
     pending.current = null;
+    recovery?.clear();
     setUncertain(false);
     setResult({ ...response, key: attempt.request, started: retry ? undefined : started });
     feedback.signal(response.status);
@@ -328,6 +350,7 @@ function ActiveScanner({ title, prompt, ticket, initial, check, scan, refresh, c
       !window.confirm('De uitkomst is nog onbekend. Stoppen zonder controle van deze poging?')
     )
       return;
+    recovery?.clear();
     pause();
     close();
   }
@@ -375,7 +398,14 @@ function ActiveScanner({ title, prompt, ticket, initial, check, scan, refresh, c
             <button className="btn-secondary" onClick={exit}>
               Stoppen
             </button>
-            <a className="btn-tertiary" href={logoutUrl} onClick={() => pause()}>
+            <a
+              className="btn-tertiary"
+              href={logoutUrl}
+              onClick={() => {
+                recovery?.clear();
+                pause();
+              }}
+            >
               <LogOut size={18} />
               Afmelden
             </a>
@@ -433,7 +463,10 @@ function ActiveScanner({ title, prompt, ticket, initial, check, scan, refresh, c
             )}
             <div className="grid items-start gap-4 sm:grid-cols-2">
               <div className="card space-y-3 p-4">
-                <ScannerReader key={mode} camera={camera} read={read} interrupt={pause} />
+                {/* Keep the camera gate and keyboard listener active while read() blocks new scans. */}
+                <div hidden={uncertain && !camera}>
+                  <ScannerReader key={mode} camera={camera} read={read} interrupt={pause} />
+                </div>
                 <div className="flex flex-wrap gap-2">
                   <button
                     className="btn-secondary"
@@ -490,7 +523,8 @@ export default function ScannerPanel(props) {
   const feedback = useScannerFeedback();
   function start(mode, testing = false) {
     feedback.unlock();
-    setInitial({ mode, testing });
+    const receipt = props.recovery?.load();
+    setInitial({ mode, testing: testing && !receipt, receipt });
   }
   if (initial)
     return <ActiveScanner {...props} feedback={feedback} initial={initial} close={() => setInitial(null)} />;
@@ -498,6 +532,11 @@ export default function ScannerPanel(props) {
     <div className="space-y-4">
       <section className="card space-y-4 p-5">
         <h2 className="text-xl font-semibold">{props.title}</h2>
+        {props.recovery?.load() && (
+          <p role="alert" className="rounded-lg bg-amber-100 p-3 text-amber-950">
+            De vorige scan is nog niet bevestigd. Start de scanner om de uitkomst te controleren.
+          </p>
+        )}
         <div className="flex flex-wrap gap-3">
           <button className="btn-primary" onClick={() => start('camera')}>
             <Camera size={19} />

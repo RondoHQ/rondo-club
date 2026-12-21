@@ -5,6 +5,36 @@ namespace Rondo\Tickets;
 use Rondo\Fields\Fields;
 
 final class TicketReport {
+	/** Live posts do not need the cashier ledger, revenue or inventory reservations. */
+	public static function station_counts( int $event, string $session, string $point ): array {
+		$archive = get_post_meta( $event, '_ticket_archive', true ) ?: [];
+		$used    = $archive[ $session ][ $point ] ?? 0;
+		$sold    = 0;
+		foreach ( TicketSales::orders( $event ) as $post ) {
+			$uses = get_post_meta( $post->ID, '_ticket_uses', true ) ?: [];
+			if ( ( $point === 'entry' && ! $uses ) || Fields::get_for_post( $post->ID, 'state' ) !== 'paid' ) {
+				continue;
+			}
+			$void = $point === 'locker' ? TicketRefunds::voided( $post->ID ) : [];
+			foreach ( TicketSales::items( $post->ID ) as $n => $item ) {
+				if ( $item['session'] !== $session || $item['kind'] !== $point ) {
+					continue;
+				}
+				if ( isset( $uses[ $n ] ) ) {
+					++$used;
+				}
+				if ( ! isset( $void[ $n ] ) ) {
+					++$sold;
+				}
+			}
+		}
+		return $point === 'entry' ? [ 'admitted' => $used ] : [
+			'locker'  => $sold,
+			'issued'  => $used,
+			'waiting' => max( 0, $sold - $used ),
+		];
+	}
+
 	public static function summary( array $event ): array {
 		$rows    = [];
 		$usage   = TicketSales::usage( $event['id'] );

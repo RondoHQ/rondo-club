@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.191.0] - 2026-12-21
+
+### Added
+
+- Recover an interrupted entrance or locker scan at the same station after a reload without submitting the ticket again. Only the original operator can recover that decision.
+- Show a live admission count or separate sold, issued and outstanding locker totals without loading the financial report. Duplicate scans explicitly refuse a second admission or key.
+
 ## [35.190.0] - 2026-12-21
 
 ### Added

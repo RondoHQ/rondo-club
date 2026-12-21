@@ -563,6 +563,80 @@ class TicketSalesTest extends RondoTestCase {
 		$this->assertNotEmpty( TicketDelivery::tickets( $guest ) );
 	}
 
+	public function test_all_four_stations_are_independent_and_recovery_only_reads_the_original_use(): void {
+		$server   = $this->bootRestControllers( [ TicketEvents::class ] );
+		$event    = $this->festival();
+		$id       = $event['id'];
+		$operator = self::factory()->user->create( [ 'role' => 'rondo_entree' ] );
+		$other    = self::factory()->user->create( [ 'role' => 'rondo_toegangscontrole' ] );
+		foreach ( $event['sessions'] as &$row ) {
+			$row['entry_staff']  = $operator . ',' . $other;
+			$row['locker_staff'] = $operator . ',' . $other;
+		}
+		unset( $row );
+		$event = EventCatalog::save( $id, $event );
+		$this->assertNotWPError( $event );
+		$quote = TicketSales::quote( $event, $this->cart( $event )['items'], EventCatalog::instant( $event['sessions'][0]['day'] . 'T12:00' ) );
+		$order = TicketSales::create( $event, $quote, 'Proefkoper', 'koper@example.org', wp_generate_uuid4() );
+		Fields::update_for_post( $order, 'state', 'paid' );
+		$cards = TicketDelivery::tickets( $order );
+		$this->assertCount( 6, $cards );
+		$this->assertNotWPError( TicketRefunds::cancel_items( $order, [ 2 ], 1500, 'Ingetrokken' ) );
+		$call = static function ( string $action, array $input ) use ( $server ) {
+			$r = new \WP_REST_Request( 'POST', '/rondo/v1/ticket-stations/' . $action );
+			$r->set_header( 'Content-Type', 'application/json' );
+			$r->set_body( wp_json_encode( $input ) );
+			return $server->dispatch( $r );
+		};
+		wp_set_current_user( $operator );
+		$this->assertCount( 4, TicketFloor::stations( false ) );
+		$this->assertSame( 'Ingetrokken', TicketFloor::consume( $id, 'vr', 'entry', $cards[2]['code'], wp_generate_uuid4() )['message'] );
+		foreach ( [ 1, 3, 4, 6 ] as $number ) {
+			$session = $number <= 3 ? 'vr' : 'za';
+			$point   = $cards[ $number ]['kind'];
+			$wrong   = $point === 'entry' ? 'locker' : 'entry';
+			$day     = $session === 'vr' ? 'za' : 'vr';
+			$code    = $cards[ $number ]['code'];
+			$request = wp_generate_uuid4();
+			$base    = [ 'event' => $id ] + compact( 'session', 'point', 'request' );
+			$receipt = $base + compact( 'order' );
+			$scan    = $base + compact( 'code' );
+			$this->assertSame( 'Verkeerde avond', $call( 'scan', [ 'session' => $day ] + $scan )->get_data()['message'] );
+			$this->assertSame( 'Verkeerd controlepunt', $call( 'scan', [ 'point' => $wrong ] + $scan )->get_data()['message'] );
+			$this->assertSame( 'unknown', $call( 'recover', $receipt )->get_data()['status'] );
+			$this->assertSame( 'valid', $call( 'scan', $scan )->get_data()['status'] );
+			$recovered = $call( 'recover', $receipt )->get_data();
+			$this->assertSame( 'recovered', $recovered['status'] );
+			$this->assertStringContainsString( $cards[ $number ]['number'], $recovered['detail'] );
+			$this->assertStringNotContainsString( 'Proefkoper', wp_json_encode( $recovered ) );
+			foreach ( [ [ 'point' => $wrong ], [ 'session' => $day ], [ 'request' => wp_generate_uuid4() ], [ 'order' => $order + 100 ] ] as $patch ) {
+				$this->assertSame( 'unknown', $call( 'recover', $patch + $receipt )->get_data()['status'] );
+			}
+			wp_set_current_user( $other );
+			$this->assertSame( 'unknown', $call( 'recover', $receipt )->get_data()['status'] );
+			$this->assertSame( 'used', $call( 'scan', $scan )->get_data()['status'] );
+			wp_set_current_user( $operator );
+		}
+		foreach ( [ 'vr', 'za' ] as $day ) {
+			$this->assertSame( [ 'admitted' => 1 ], TicketReport::station_counts( $id, $day, 'entry' ) );
+			$this->assertSame(
+				[
+					'locker'  => 1,
+					'issued'  => 1,
+					'waiting' => 0,
+				],
+				TicketReport::station_counts( $id, $day, 'locker' )
+				);
+			$this->assertSame( 1, TicketReport::summary( $event )[ $day ]['admitted'] );
+		}
+		$this->assertSame( 400, $call( 'recover', [ 'request' => 'bad' ] + $receipt )->get_status() );
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'rondo_toegangscontrole' ] ) );
+		$this->assertSame( 403, $call( 'recover', $receipt )->get_status() );
+		wp_set_current_user( 0 );
+		$this->assertSame( 401, $call( 'recover', $receipt )->get_status() );
+	}
+
+
 	private function festival(): array {
 		$event = $this->event();
 		$id    = self::factory()->user->create( [ 'role' => 'administrator' ] );
@@ -643,11 +717,29 @@ class TicketSalesTest extends RondoTestCase {
 		$this->assertSame( 1, $r['issued'] );
 		$this->assertSame( 1, $r['waiting'] );
 		$this->assertSame( 6400, $r['desk_gross'] );
+		$this->assertSame( [ 'admitted' => 2 ], TicketReport::station_counts( $id, 'vr', 'entry' ) );
+		$this->assertSame(
+			[
+				'locker'  => 2,
+				'issued'  => 1,
+				'waiting' => 1,
+			],
+			TicketReport::station_counts( $id, 'vr', 'locker' )
+			);
 		$this->assertCount( 2, $r['cashiers'] );
 		$this->assertSame( 8, $r['online_left'] );
 		TicketRetention::cleanup_event( $id, time() + 35 * DAY_IN_SECONDS );
 		$this->assertEmpty( get_post_meta( $order, '_ticket_uses', true ) );
 		$this->assertSame( 2, TicketReport::summary( $e )['vr']['admitted'] );
+		$this->assertSame( [ 'admitted' => 2 ], TicketReport::station_counts( $id, 'vr', 'entry' ) );
+		$this->assertSame(
+			[
+				'locker'  => 2,
+				'issued'  => 1,
+				'waiting' => 1,
+			],
+			TicketReport::station_counts( $id, 'vr', 'locker' )
+			);
 	}
 
 	public function test_free_tickets_and_station_scope(): void {

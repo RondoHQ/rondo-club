@@ -28,6 +28,7 @@ final class TicketEvents extends Base {
 			[ '/ticket-stations', 'GET', 'stations', $scan ],
 			[ '/ticket-stations/counts', 'GET', 'counts', $scan ],
 			[ '/ticket-stations/scan', 'POST', 'scan', $scan ],
+			[ '/ticket-stations/recover', 'POST', 'recover', $scan ],
 			[ '/ticket-desk', 'GET', 'desk', $desk ],
 			[ '/ticket-desk/(?P<event>\d+)', 'POST', 'sell', $desk ],
 			[ '/ticket-desk/order/(?P<order>\d+)', 'POST', 'sale', $desk ],
@@ -154,13 +155,20 @@ final class TicketEvents extends Base {
 		if ( ! $s || ! $event['published'] || ! in_array( $point, [ 'entry','locker' ], true ) || ! TicketFloor::assigned( $s, $point ) || ! TicketFloor::active( $s ) ) {
 			return EventCatalog::error( 'Controlepunt gesloten.', 403 );
 		}
-		$row = TicketReport::summary( $event )[ $code ];
-		return array_intersect_key( $row, array_flip( $point === 'entry' ? [ 'admitted' ] : [ 'issued','waiting','locker' ] ) );
+		return TicketReport::station_counts( $event['id'], $code, $point );
 	}
 
 	public function scan( $request ) {
 		$input = $request->get_json_params();
 		return TicketFloor::consume( (int) ( $input['event'] ?? 0 ), sanitize_text_field( $input['session'] ?? '' ), sanitize_text_field( $input['point'] ?? '' ), (string) ( $input['code'] ?? '' ), (string) ( $input['request'] ?? '' ) );
+	}
+
+	public function recover( $request ) {
+		$input = $request->get_json_params();
+		if ( ! is_array( $input ) || ! is_int( $input['event'] ?? null ) || ! is_int( $input['order'] ?? null ) || ! is_string( $input['session'] ?? null ) || ! is_string( $input['point'] ?? null ) || ! is_string( $input['request'] ?? null ) || ! wp_is_uuid( $input['request'], 4 ) ) {
+			return EventCatalog::error( 'Ongeldige controlepoging.', 400 );
+		}
+		return TicketFloor::recover( $input['event'], $input['session'], $input['point'], $input['order'], $input['request'] );
 	}
 
 	public function sell( $request ) {

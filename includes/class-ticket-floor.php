@@ -216,6 +216,56 @@ final class TicketFloor {
 		return $result;
 	}
 
+	private static function ticket_label( int $order, int $number, string $point ): string {
+		$kind = $point === 'locker' ? 'Kluisvoucher' : ( Fields::get_for_post( $order, 'channel' ) === 'guest' ? 'Vrijkaart' : 'Entree' );
+		return $kind . ' · Nr. ' . $order . '-' . $number;
+	}
+
+	private static function previous( array $use, string $request, string $point, string $detail ): array {
+		$when   = wp_date( 'H:i:s', $use['time'], new \DateTimeZone( 'Europe/Amsterdam' ) );
+		$locker = $point === 'locker';
+		$retry  = ! $use['direct'] && $use['request'] === $request && $use['user'] === get_current_user_id();
+		return [
+			'status'  => $retry ? 'recovered' : 'used',
+			'detail'  => $detail,
+			'message' => ( $retry ? 'Eerder goedgekeurd om ' : 'Al gebruikt om ' ) . $when . ( $locker ? '. Geen tweede sleutel.' : '. Geen tweede toegang.' ),
+		];
+	}
+
+	/** Read a prior decision without resubmitting a ticket or creating a new use. */
+	public static function recover( int $event_id, string $session, string $point, int $order, string $request ) {
+		return EventCatalog::locked(
+			static function () use ( $event_id, $session, $point, $order, $request ) {
+				wp_cache_delete( $event_id, 'post_meta' );
+				$event = EventCatalog::get( $event_id );
+				$s     = self::session( $event, $session );
+				if ( ! $s || ! $event['published'] || ! in_array( $point, [ 'entry', 'locker' ], true ) || ! self::assigned( $s, $point ) || ! self::active( $s ) ) {
+					return EventCatalog::error( 'Geen toegang tot deze post.', 403 );
+				}
+
+				// Unknown requests, other operators and unrelated orders all get the same response.
+				$missing = [
+					'status'  => 'unknown',
+					'message' => 'Geen registratie bevestigd',
+					'detail'  => 'Geef geen toegang of sleutel. Scan dezelfde kaart opnieuw.',
+				];
+				if ( $order < 1 || get_post_type( $order ) !== EventCatalog::ORDER || (int) wp_get_post_parent_id( $order ) !== $event_id ) {
+					return $missing;
+				}
+				wp_cache_delete( $order, 'post_meta' );
+				$uses = get_post_meta( $order, '_ticket_uses', true ) ?: [];
+				foreach ( TicketSales::items( $order ) as $number => $line ) {
+					$use = $uses[ $number ] ?? null;
+					if ( ! $use || $use['direct'] || $use['user'] !== get_current_user_id() || $use['request'] !== $request || $line['session'] !== $session || $line['kind'] !== $point ) {
+						continue;
+					}
+					return self::previous( $use, $request, $point, self::ticket_label( $order, $number, $point ) );
+				}
+				return $missing;
+			}
+		);
+	}
+
 	public static function consume( int $event_id, string $session, string $point, string $code, string $request, int $direct = 0 ) {
 		return EventCatalog::locked(
 			static function () use ( $event_id, $session, $point, $code, $request, $direct ) {
@@ -271,25 +321,9 @@ final class TicketFloor {
 					];
 					++$count;
 				}
-				$detail = '';
-				if ( ! $direct ) {
-					$kind   = $point === 'locker' ? 'Kluisvoucher' : ( Fields::get_for_post( $id, 'channel' ) === 'guest' ? 'Vrijkaart' : 'Entree' );
-					$detail = $kind . ' · Nr. ' . $id . '-' . $m[2];
-				}
+				$detail = $direct ? '' : self::ticket_label( $id, (int) $m[2], $point );
 				if ( ! $count && $used ) {
-					$when = wp_date( 'H:i:s', $used['time'], new \DateTimeZone( 'Europe/Amsterdam' ) );
-					if ( ! $direct && $used['request'] === $request && $used['user'] === get_current_user_id() ) {
-						return [
-							'status'  => 'recovered',
-							'detail'  => $detail,
-							'message' => 'Eerder goedgekeurd om ' . $when . '. Geen tweede uitgifte.',
-						];
-					}
-					return [
-						'status'  => 'used',
-						'detail'  => $detail,
-						'message' => 'Al gebruikt om ' . $when,
-					];
+					return self::previous( $used, $request, $point, $detail );
 				}
 				if ( ! $count ) {
 					return self::invalid( 'Geen geldige kaart' );

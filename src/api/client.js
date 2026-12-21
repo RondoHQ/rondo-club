@@ -162,7 +162,8 @@ export const prmApi = {
   getVersion: () => api.get('/rondo/v1/version', { params: { _t: Date.now() } }),
 
   ticketStations: () => api.get('/rondo/v1/ticket-stations', { timeout: 8000 }),
-  ticketCounts: (params) => api.get('/rondo/v1/ticket-stations/counts', { params }),
+  ticketCounts: (params) => api.get('/rondo/v1/ticket-stations/counts', { params, timeout: 8000 }),
+  recoverTicketScan: (body) => api.post('/rondo/v1/ticket-stations/recover', body, { timeout: 8000 }),
   scanTicket: (body) => api.post('/rondo/v1/ticket-stations/scan', body, { timeout: 8000 }),
   ticketDesks: () => api.get('/rondo/v1/ticket-desk'),
   sellTickets: (event, data) => api.post('/rondo/v1/ticket-desk/' + event, data),
