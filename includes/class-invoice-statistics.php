@@ -66,7 +66,7 @@ class InvoiceStatistics {
 		);
 
 		if ( ! empty( $invoice_ids ) ) {
-			update_meta_cache( 'post', $invoice_ids );
+			_prime_post_caches( $invoice_ids, false );
 		}
 
 		foreach ( $invoice_ids as $invoice_id ) {

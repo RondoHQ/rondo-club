@@ -7,6 +7,10 @@ use Rondo\Fields\Fields;
 final class TicketReport {
 	/** Live posts do not need the cashier ledger, revenue or inventory reservations. */
 	public static function station_counts( int $event, string $session, string $point ): array {
+		return TicketSales::totals( "station:$event:$session:$point", static fn(): array => self::count_station( $event, $session, $point ) );
+	}
+
+	private static function count_station( int $event, string $session, string $point ): array {
 		$archive = get_post_meta( $event, '_ticket_archive', true ) ?: [];
 		$used    = $archive[ $session ][ $point ] ?? 0;
 		$sold    = 0;

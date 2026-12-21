@@ -88,7 +88,7 @@ class BulkInvoiceCreator {
 		// Prime all person metadata at once. The eligibility checks below use
 		// canonical fields and the persisted fee cache, so this avoids a query per
 		// person while keeping the job total aligned with the contributie overview.
-		update_meta_cache( 'post', $published_person_ids );
+		_prime_post_caches( $published_person_ids, false );
 
 		$eligible_person_ids = array_values(
 			array_filter(

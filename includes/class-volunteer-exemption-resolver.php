@@ -54,6 +54,10 @@ class VolunteerExemptionResolver {
 		$exempt         = [];
 		$required_count = 0;
 
+		// Every person is read several times below; fetch them in one batch.
+		$person_ids = array_merge( [], ...array_values( array_map( static fn( array $unit ): array => (array) ( $unit['person_ids'] ?? [] ), $units ) ) );
+		_prime_post_caches( array_unique( array_filter( array_map( 'intval', $person_ids ) ) ), false );
+
 		foreach ( $units as $unit ) {
 			$unit = self::sanitize_unit_person_ids( $unit );
 			if ( $unit === null ) {

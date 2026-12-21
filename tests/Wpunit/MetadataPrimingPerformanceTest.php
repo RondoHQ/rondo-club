@@ -185,4 +185,107 @@ class MetadataPrimingPerformanceTest extends RondoTestCase {
 		$this->assertSame( 1, $cold_shift_queries );
 		$this->assertSame( $cold_shift_queries, $shift_queries, 'Warm unit caches should not scan shifts again.' );
 	}
+
+	/** Compare the cold query count for one record with the count for eight. */
+	private function assert_does_not_scale( callable $add_record, callable $callback, string $context ): void {
+		$add_record( 1 );
+		$single = $this->count_cold_queries( $callback );
+		for ( $index = 2; $index <= 8; ++$index ) {
+			$add_record( $index );
+		}
+		$this->assert_query_count_is_constant( $single, $this->count_cold_queries( $callback ), $context );
+	}
+
+	public function test_exemption_query_count_does_not_scale_with_unit_count(): void {
+		$units = [];
+		$this->assert_does_not_scale(
+			function ( int $index ) use ( &$units ): void {
+				$person_id = $this->createPerson( [ 'post_title' => 'Plichtig ' . $index ] );
+				$units[]   = [
+					'kind'               => 'persoon',
+					'person_ids'         => [ $person_id ],
+					'trigger_person_ids' => [ $person_id ],
+					'required_count'     => 2,
+				];
+			},
+			function () use ( &$units ): void {
+				$this->assertCount( count( $units ), \Rondo\Volunteer\VolunteerExemptionResolver::partition_units( $units, '2026-2027' )['active'] );
+			},
+			'Exemption partitioning'
+		);
+	}
+
+	public function test_admission_stats_query_count_does_not_scale_with_admission_count(): void {
+		$expected = 0;
+		$this->assert_does_not_scale(
+			function () use ( &$expected ): void {
+				$id = self::factory()->post->create(
+					[
+						'post_type'   => 'rondo_admission',
+						'post_status' => 'publish',
+					]
+				);
+				update_post_meta( $id, 'event_id', 77 );
+				update_post_meta( $id, 'pass_type', 'guest' );
+				++$expected;
+			},
+			function () use ( &$expected ): void {
+				$this->assertSame( $expected, ( new \Rondo\Access\AdmissionService() )->get_stats( 77 )['counts']['guest'] );
+			},
+			'Admission statistics'
+		);
+	}
+
+	public function test_invoice_statistics_query_count_does_not_scale_with_invoice_count(): void {
+		$this->assert_does_not_scale(
+			function (): void {
+				$id = self::factory()->post->create(
+					[
+						'post_type'   => 'rondo_invoice',
+						'post_status' => 'rondo_sent',
+					]
+				);
+				update_post_meta( $id, 'total_amount', 100 );
+				update_post_meta( $id, 'invoice_type', 'membership' );
+			},
+			static fn() => ( new \Rondo\Finance\InvoiceStatistics() )->calculate(),
+			'Invoice statistics'
+		);
+	}
+
+	public function test_tournament_staff_query_count_does_not_scale_with_player_count(): void {
+		$team_id = self::factory()->post->create(
+			[
+				'post_type'   => 'team',
+				'post_status' => 'publish',
+				'post_title'  => 'JO13-1',
+			]
+		);
+		$add     = function ( string $name, string $role ) use ( $team_id ): int {
+			$person_id = $this->createPerson( [ 'post_title' => $name ] );
+			\Rondo\Fields\Fields::update_for_post(
+				$person_id,
+				'work_history',
+				[
+					[
+						'team_id'     => $team_id,
+						'entity_type' => 'team',
+						'job_title'   => $role,
+						'start_date'  => '2020-01-01',
+						'is_current'  => true,
+					],
+				]
+			);
+			return $person_id;
+		};
+		$coach   = $add( 'Coach', 'Trainer' );
+		$this->assert_does_not_scale(
+			static fn( int $index ) => $add( 'Speler ' . $index, 'Teamspeler' ),
+			function () use ( $team_id, $coach ): void {
+				$teams = array_column( ( new \Rondo\Tournaments\TournamentService() )->assignment_options(), null, 'id' );
+				$this->assertSame( [ $coach ], array_column( $teams[ $team_id ]['assignees'], 'person_id' ) );
+			},
+			'Tournament staff'
+		);
+	}
 }

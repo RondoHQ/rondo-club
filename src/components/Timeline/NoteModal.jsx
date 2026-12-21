@@ -1,9 +1,8 @@
-import { useState, useEffect, lazy, Suspense } from 'react';
+import { useState, useEffect } from 'react';
 import { X, Lock, Users } from 'lucide-react';
 import { isRichTextEmpty } from '@/utils/richTextUtils';
 import MentionInput from '@/components/MentionInput';
-
-const RichTextEditor = lazy(() => import('@/components/RichTextEditor'));
+import RichTextEditor from '@/components/LazyRichTextEditor';
 
 export default function NoteModal({
   isOpen,
@@ -73,18 +72,14 @@ export default function NoteModal({
                 workspaceIds={workspaceIds}
               />
             ) : (
-              <Suspense fallback={
-                <div className="border border-gray-300 dark:border-gray-600 rounded-md p-3 min-h-[150px] animate-pulse bg-gray-100 dark:bg-gray-700" />
-              }>
-                <RichTextEditor
-                  value={content}
-                  onChange={setContent}
-                  placeholder="Typ je notitie..."
-                  disabled={isLoading}
-                  autoFocus
-                  minHeight="150px"
-                />
-              </Suspense>
+              <RichTextEditor
+                value={content}
+                onChange={setContent}
+                placeholder="Typ je notitie..."
+                disabled={isLoading}
+                autoFocus
+                minHeight="150px"
+              />
             )}
           </div>
 

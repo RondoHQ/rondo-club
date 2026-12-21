@@ -36,7 +36,9 @@ final class VolunteerStatistics {
 		$now    = current_datetime();
 		$shifts = $this->shift_ids_for_season( $season );
 
-		update_meta_cache( 'post', $shifts );
+		_prime_post_caches( $shifts, false );
+		// Only titles, types and publication states are needed, not person metadata.
+		ShiftAssignments::prime_related( $shifts, false );
 
 		$summary               = [
 			'total_shifts'          => 0,
@@ -165,18 +167,7 @@ final class VolunteerStatistics {
 		);
 		$ids    = wp_list_pluck( $shifts, 'ID' );
 		update_meta_cache( 'post', $ids );
-		// Resolve shift types and assignees in one post query. Only titles,
-		// types and publication states are needed, not all person metadata.
-		$assignments = [];
-		$related     = [];
-		foreach ( $ids as $id ) {
-			$assignments[ $id ] = ShiftAssignments::person_ids( $id );
-			$related[]          = (int) get_post_meta( $id, 'dienst_type_id', true );
-			array_push( $related, ...$assignments[ $id ] );
-		}
-		if ( $related ) {
-			_prime_post_caches( array_unique( array_filter( $related ) ), false, false );
-		}
+		ShiftAssignments::prime_related( $ids, false );
 		$rows = [];
 		foreach ( $ids as $id ) {
 			$status = (string) get_post_meta( $id, 'status', true );
@@ -186,7 +177,7 @@ final class VolunteerStatistics {
 				$status ?: 'open',
 				$this->parse_datetime( (string) get_post_meta( $id, 'start_datetime', true ) ),
 				max( 1, (int) get_post_meta( $id, 'capacity', true ) ),
-				count( $this->valid_person_ids( $assignments[ $id ] ) ),
+				count( $this->valid_person_ids( ShiftAssignments::person_ids( (int) $id ) ) ),
 				$now
 			);
 			if ( $row !== null ) {
@@ -519,7 +510,7 @@ final class VolunteerStatistics {
 				'assignment_count' => 0,
 			];
 		}
-		$people      = get_posts(
+		$people = get_posts(
 			[
 				'post_type'        => 'person',
 				'post_status'      => 'publish',
@@ -536,6 +527,7 @@ final class VolunteerStatistics {
 				],
 			]
 		);
+		_prime_post_caches( $people, false );
 		$eligibility = new VolunteerEligibilityService();
 		$today       = current_datetime()->format( 'Ymd' );
 		$team_people = [];

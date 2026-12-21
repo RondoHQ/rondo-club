@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { X, User, ChevronDown, Search, Plus, Pencil } from 'lucide-react';
-import RichTextEditor from '@/components/RichTextEditor';
+import RichTextEditor from '@/components/LazyRichTextEditor';
 import TodoPersonOptions from './TodoPersonOptions';
 import { usePeopleByIds } from '@/hooks/usePeople';
 import { useUserSearch } from '@/hooks/useSharing';

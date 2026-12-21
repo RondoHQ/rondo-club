@@ -149,7 +149,7 @@ final class RoleEngagements {
 				'suppress_filters' => false,
 			]
 			);
-		update_meta_cache( 'post', $ids );
+		_prime_post_caches( $ids, false );
 		$totals   = [];
 		$entities = [];
 		foreach ( $ids as $id ) {
