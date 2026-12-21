@@ -27,8 +27,29 @@ final class TicketSales {
 			);
 	}
 
+	/**
+	 * Share totals over all orders between shop views, tills and scanner polls.
+	 *
+	 * Every post or metadata change gives WordPress a new version, so a sale, scan
+	 * or refund is always counted on the next read. EventCatalog::locked() refreshes
+	 * that version before stock is checked.
+	 */
+	public static function totals( string $key, callable $calculate ): array {
+		$version = wp_cache_get_last_changed( 'posts' );
+		$totals  = wp_cache_get_salted( $key, 'rondo_ticket_totals', $version );
+		if ( ! is_array( $totals ) ) {
+			$totals = $calculate();
+			wp_cache_set_salted( $key, $totals, 'rondo_ticket_totals', $version, HOUR_IN_SECONDS );
+		}
+		return $totals;
+	}
+
 	/** Expired links with a pending bank payment still occupy their places. */
 	public static function usage( int $event ): array {
+		return self::totals( 'usage:' . $event, static fn(): array => self::count_usage( $event ) );
+	}
+
+	private static function count_usage( int $event ): array {
 		$usage = [];
 		foreach ( self::orders( $event ) as $post ) {
 			$state = Fields::get_for_post( $post->ID, 'state' );

@@ -9,6 +9,9 @@ use Rondo\Fields\RepeaterKeys;
 
 class WorkHistory {
 
+	/** Everything VolunteerStatus needs to judge whether a position is current volunteer work. */
+	public const POSITION_COLUMNS = [ 'team', 'entity_type', 'start_date', 'end_date', 'is_current', 'job_title' ];
+
 	/** Narrow the existing numeric repeater query without granting access to any candidate. */
 	public static function candidates_for_teams( array $teams ): array {
 		if ( ! $teams ) {

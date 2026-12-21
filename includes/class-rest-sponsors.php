@@ -179,7 +179,12 @@ final class Sponsors extends Base {
 			$args['meta_query'] = $meta_query;
 		}
 
-		$query  = new \WP_Query( $args );
+		$query    = new \WP_Query( $args );
+		$contacts = [];
+		foreach ( $query->posts as $post ) {
+			array_push( $contacts, ...array_column( Fields::get_for_post( $post->ID, 'contacts' ) ?: [], 'person_id' ) );
+		}
+		_prime_post_caches( array_unique( array_filter( array_map( 'absint', $contacts ) ) ), false );
 		$items  = array_map( fn( \WP_Post $post ): array => $this->format_sponsor( $post ), $query->posts );
 		$search = strtolower( trim( sanitize_text_field( (string) $request->get_param( 'search' ) ) ) );
 		if ( $search !== '' ) {

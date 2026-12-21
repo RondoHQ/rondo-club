@@ -4,7 +4,7 @@ import TodoPersonOptions from './TodoPersonOptions';
 import { usePeopleByIds, useCreateTodo } from '@/hooks/usePeople';
 import { useUserSearch } from '@/hooks/useSharing';
 import { useQueryClient } from '@tanstack/react-query';
-import RichTextEditor from '@/components/RichTextEditor';
+import RichTextEditor from '@/components/LazyRichTextEditor';
 
 export default function GlobalTodoModal({ isOpen, onClose }) {
   const [content, setContent] = useState('');

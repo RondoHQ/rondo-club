@@ -3219,7 +3219,7 @@ class People extends Base {
 		$player_role_lookup = array_fill_keys( array_map( 'strval', \Rondo\Core\VolunteerStatus::get_player_roles() ), true );
 		$person_ids         = [];
 
-		update_meta_cache( 'post', $candidate_ids );
+		_prime_post_caches( $candidate_ids, false );
 
 		foreach ( $candidate_ids as $candidate_id ) {
 			$work_history            = \Rondo\Fields\Fields::get_for_post( (int) $candidate_id, 'work_history' );

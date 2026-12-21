@@ -11,7 +11,7 @@ import PersonAvatar from '@/components/PersonAvatar';
 import TabButton from '@/components/TabButton';
 import FinanceSettings from '@/pages/Finance/FinanceSettings';
 import VOGSettings from '@/pages/VOG/VOGSettings';
-import RichTextEditor from '@/components/RichTextEditor';
+import RichTextEditor from '@/components/LazyRichTextEditor';
 import { useClothingSettings, useUpdateClothingSettings } from '@/hooks/useClothing';
 import { canAccessFeature } from '@/utils/featureToggles';
 import { decodeHtml } from '@/utils/formatters';

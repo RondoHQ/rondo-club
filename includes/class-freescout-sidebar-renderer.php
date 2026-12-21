@@ -453,7 +453,7 @@ final class SidebarRenderer {
 			return [];
 		}
 
-		update_meta_cache( 'post', $invoice_ids );
+		_prime_post_caches( $invoice_ids, false );
 		$invoices          = [];
 		$total_outstanding = 0.0;
 		foreach ( $invoice_ids as $invoice_id ) {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useBeforeUnload, useBlocker, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Check, ExternalLink, Loader2, Monitor, Smartphone, Plus, Settings2, Trash2 } from 'lucide-react';
-import RichTextEditor from '@/components/RichTextEditor';
+import RichTextEditor from '@/components/LazyRichTextEditor';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { newsletterKeys, useNewsletter, useNewsletterLists, useNewsletterMetadata, useNewsletterSegments } from '@/hooks/useNewsletter';

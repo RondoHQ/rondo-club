@@ -22,6 +22,16 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class ShiftAssignments {
 
+	/** Fetch the types and assignees of already-loaded shifts in one batch, instead of one by one. */
+	public static function prime_related( array $shift_ids, bool $with_meta = true ): void {
+		$related = [];
+		foreach ( $shift_ids as $shift_id ) {
+			$related[] = (int) get_post_meta( $shift_id, 'dienst_type_id', true );
+			array_push( $related, ...self::person_ids( (int) $shift_id ) );
+		}
+		_prime_post_caches( array_unique( array_filter( $related ) ), false, $with_meta );
+	}
+
 	/** Whether this person was explicitly assigned a duty that only a coordinator can remove. */
 	public static function is_duty_assignment( int $shift_id, int $person_id ): bool {
 		return get_post_meta( $shift_id, '_shift_assignment_mode_' . $person_id, true ) === 'assigned';

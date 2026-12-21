@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.191.1] - 2026-12-21
+
+### Changed
+
+- Load the text editor only when an editor is on screen. Tasks, invoices, newsletters, task instructions, settings and finance settings download about 120 kB less before they open.
+- Share ticket stock and scanner totals between shop views, tills and scanner polls until a sale, scan or refund changes them. Stock checks refresh these totals after waiting for the inventory lock.
+- Fetch related people, shifts, invoices, sponsors and tournament staff in batches instead of one query per record. This speeds up tournament staff selection, invoice lists and statistics, volunteer statistics, the shift calendar, sponsor lists and access event statistics, mostly just after data has changed.
+- Check for assigned tournament entries on page load without looking up the account and address of every assignee.
+
 ## [35.191.0] - 2026-12-21
 
 ### Added

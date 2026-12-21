@@ -853,6 +853,7 @@ class MemberShifts extends Base {
 			]
 		);
 
+		ShiftAssignments::prime_related( wp_list_pluck( $query->posts, 'ID' ) );
 		$shifts         = [];
 		$seen_shift_ids = [];
 		foreach ( $query->posts as $shift ) {
@@ -1056,6 +1057,7 @@ class MemberShifts extends Base {
 			]
 		);
 
+		ShiftAssignments::prime_related( wp_list_pluck( $query->posts, 'ID' ) );
 		$out              = [];
 		$effective_blocks = [];
 		foreach ( $query->posts as $shift ) {
@@ -1155,6 +1157,7 @@ class MemberShifts extends Base {
 			]
 		);
 
+		ShiftAssignments::prime_related( wp_list_pluck( $query->posts, 'ID' ) );
 		$selected_type    = (int) $request->get_param( 'dienst_type_id' );
 		$types            = [];
 		$days             = [];

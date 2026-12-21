@@ -939,7 +939,9 @@ class Invoices extends Base {
 		}
 
 		// Execute query
-		$query    = new \WP_Query( $args );
+		$query   = new \WP_Query( $args );
+		$persons = NativeFieldStorage::read_post_columns( 'rondo_invoice', wp_list_pluck( $query->posts, 'ID' ), [ 'person' ] );
+		_prime_post_caches( array_unique( array_filter( array_map( 'intval', array_column( $persons, 'person' ) ) ) ), false );
 		$invoices = array_map( [ $this, 'format_invoice' ], $query->posts );
 
 		return rest_ensure_response( $invoices );

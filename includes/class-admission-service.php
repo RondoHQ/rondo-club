@@ -9,6 +9,7 @@ namespace Rondo\Access;
 
 use Rondo\Data\CredentialEncryption;
 use Rondo\Fields\Fields;
+use Rondo\Fields\NativeFieldStorage;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -304,11 +305,8 @@ class AdmissionService {
 			]
 		);
 
-		if ( $ids ) {
-			update_meta_cache( 'post', $ids );
-		}
-		foreach ( $ids as $admission_id ) {
-			$pass_type = (string) Fields::get_for_post( (int) $admission_id, 'pass_type' );
+		foreach ( NativeFieldStorage::read_post_columns( 'rondo_admission', $ids, [ 'pass_type' ] ) as $admission ) {
+			$pass_type = (string) $admission['pass_type'];
 			if ( isset( $counts[ $pass_type ] ) ) {
 				++$counts[ $pass_type ];
 			}

@@ -253,7 +253,7 @@ class Api extends Base {
 
 		$player_roles  = array_map( 'strtolower', $player_roles );
 		$candidate_ids = array_map( 'intval', (array) $wpdb->get_col( $sql ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
-		update_meta_cache( 'post', $candidate_ids );
+		_prime_post_caches( $candidate_ids, false );
 		return array_values(
 			array_filter(
 				$candidate_ids,

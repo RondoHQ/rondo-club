@@ -32,6 +32,9 @@ final class EventCatalog {
 			if ( ! flock( $file, LOCK_EX ) ) {
 				return self::error( 'Probeer het opnieuw.', 503 );
 			}
+			// An order may have been sold while this request waited. Refresh the cached
+			// version of posts, so stock is never counted from before the wait.
+			wp_cache_get( 'last_changed', 'posts', true );
 			return $action();
 		} finally {
 			fclose( $file );
