@@ -47,7 +47,10 @@ gewijzigde einddatum. Tel kluisjes, onbetaalde reserveringen en geannuleerde kaa
 | Online na de actie | Nog te bepalen | Nog te bepalen |
 | Aan de kassa | € 15,00 | € 17,50 |
 | Kluisje per avond | € 2,00 | € 2,00 |
-| Capaciteit en aantal kluisjes | Beide nog te bepalen | Beide nog te bepalen |
+| Totale bezoekerscapaciteit | Nog te bepalen | Nog te bepalen |
+| Plaatsen voor kassaverkoop | Nog te bepalen | Nog te bepalen |
+| Plaatsen voor gasten, sponsoren en vrijwilligers | Nog te bepalen | Nog te bepalen |
+| Aantal kluisjes | Nog te bepalen | Nog te bepalen |
 
 De verkoop start op **2 januari 2027 om 10.00 uur**. De Early Bird-prijzen gelden tot en met
 **31 januari 2027 om 23.59 uur** (Europe/Amsterdam). De beheerder kan de actie handmatig
@@ -121,17 +124,26 @@ afzonderlijk aan of uit. Een voorbeeldweergave start geen echte betaling.
 
 ### 3.3 Prijzen en beschikbaarheid
 
-- Een avond heeft eigen voorraden voor entree en kluisjes. Early Bird, reguliere verkoop en kassa
-  gebruiken dezelfde entreevoorraad. Elke kluisvoucher reserveert één kluisje voor één avond.
+De beheerder stelt per avond drie aantallen in. De **totale bezoekerscapaciteit** is de harde
+bovengrens. Daarbinnen kan de beheerder plaatsen apart houden voor **kassaverkoop** en voor
+**gasten, sponsoren en vrijwilligers**. Beide reserveringen staan standaard op nul en mogen
+samen nooit groter zijn dan de totale capaciteit.
+
+De overige plaatsen zijn online beschikbaar voor Early Bird en reguliere verkoop. Trek actieve
+betaalreserveringen en uitgegeven kaarten af van de voorraad waaruit ze komen. Zo telt een
+verkocht kassakaartje uit de kassareserve maar één keer mee. Zodra de online voorraad op is,
+toont de webshop voor die avond **Uitverkocht**, ook als er nog plaatsen apart staan.
+
+- Een avond heeft een eigen voorraad kluisjes. Elke kluisvoucher reserveert één kluisje voor
+  één avond en telt niet mee voor de bezoekerscapaciteit.
 - Prijsperiodes voor hetzelfde product en verkoopkanaal mogen elkaar niet overlappen. Een actie
   t/m 31 januari loopt tot 1 februari om 00.00 uur, exclusief. Bij verlenging schuift de
   aansluitende prijsperiode mee na bevestiging. Zonder geldig vervolgtarief stopt de online
   verkoop van dat product. Toon de gevolgen vóór het opslaan.
 - Bewaar de prijs bij het starten van de betaalstap. Een lopende reservering houdt die prijs tot
   het einde van de betaaltermijn. Een latere prijswijziging verandert betaalde bestellingen nooit.
-- Beschikbaar is de ingestelde capaciteit verminderd met actieve reserveringen en definitief
-  uitgegeven plaatsen. Een scan maakt geen plaats vrij voor wederverkoop. Verlaag capaciteit
-  nooit onder het al vastgelegde aantal.
+- Een scan maakt geen plaats vrij voor wederverkoop. Blokkeer wijzigingen in de capaciteit
+  of verdeling die ten koste gaan van actieve betaalreserveringen of uitgegeven kaarten.
 - Reserveer alle regels van een bestelling in één keer of geen enkele. Ook bij gelijktijdige
   aankopen mag het laatste kluisje maar één keer worden toegezegd. Voorgestelde betaaltermijn
   is 15 minuten. Toon de resterende tijd en beperk het aantal gelijktijdige reserveringen per koper.
@@ -166,6 +178,9 @@ inclusief het ongeldig maken van betrokken codes vóór ingebruikname van de sca
 - [ ] Op 31 januari om 23.59 uur geldt de actie nog. Zonder verlenging vervalt de actie voor
       nieuwe bestellingen op 1 februari om 00.00 uur. Na handmatige verlenging gelden de
       actieprijzen tot de nieuwe einddatum. Eerdere bestellingen blijven gelijk.
+- [ ] Houd op vrijdag plaatsen apart voor beide groepen. Na verkoop van de laatste online
+      plaats toont vrijdag **Uitverkocht**. De apart gehouden plaatsen blijven beschikbaar
+      voor hun eigen groep en de voorraad voor zaterdag blijft gelijk.
 - [ ] Bij twee gelijktijdige pogingen voor het laatste kluisje slaagt er één. De andere koper
       krijgt de keuze verder te gaan zonder kluisje. Er blijft geen gedeeltelijke reservering achter.
 - [ ] Een verlopen betaling, vertraagde bevestiging, dubbele melding en mislukte mail zijn
@@ -212,7 +227,8 @@ coördinator beoordelen. Oefen deze overgang vooraf.
 ### 4.2 Kassa en overzicht
 
 De kassamedewerker kiest avond, product en aantal. Rondo toont de kassaprijs, controleert
-dezelfde voorraad als de webshop en registreert bedrag, betaalwijze en medewerker. Een bevestigde
+de kassareserve en de resterende vrije voorraad en registreert bedrag, betaalwijze en medewerker.
+Plaatsen voor gasten, sponsoren en vrijwilligers blijven apart. Een bevestigde
 kassaverkoop aan de ingang kan de toegang direct registreren. Een eventueel meegekocht kluisje
 blijft apart inwisselbaar. Een mislukte betaling geeft geen toegang.
 
@@ -312,7 +328,7 @@ bespreekpunten.
 | --- | --- | --- |
 | 1 | Welke praktische gegevens ontbreken nog? | Beide avonden vinden plaats bij AWC. De datums, eindtijden, het adres en het contactadres voor kopers staan nog open. |
 | 2 | Wanneer start de verkoop en hoelang geldt de Early Bird-actie? | **Besloten.** Verkoop vanaf 2 januari 2027 om 10.00 uur. Early Bird t/m 31 januari 2027 om 23.59 uur, handmatig te verlengen in Rondo. |
-| 3 | Hoeveel bezoekers mogen er per avond binnen? | Stel per avond een harde limiet in en bepaal of plaatsen voor kassa, gasten of vrijwilligers apart blijven. |
+| 3 | Welke aantallen gelden per avond? | **Opzet besloten.** Een harde limiet met aparte reserveringen voor de kassa en voor gasten, sponsoren en vrijwilligers. Beide reserveringen staan standaard op nul. Alle drie de aantallen voor beide avonden staan nog open. |
 | 4 | Hoeveel kluisjes zijn er per avond? Mogen bezoekers die los kopen? | Eigen voorraad per avond. Voorstel is maximaal één kluisje per entreekaart voor die avond, met delen binnen een groep. |
 | 5 | Welke online prijs geldt na de actie en wanneer stopt de voorverkoop? | Overweeg € 15,00 op vrijdag en € 17,50 op zaterdag. Bevestig de uiterste verkooptijd per avond. |
 | 6 | Willen we vanaf de start een weekendticket? | Overweeg € 25,00 voor beide avonden. Bij akkoord moet de combifunctie naar fase 1. |
