@@ -3247,6 +3247,7 @@ Bedankt voor je inzet bij {dienst}. We horen graag hoe de inschrijftaak is verlo
             'discipline' => 'Tuchtzaak',
             'membership' => 'Lidmaatschapsbijdrage',
             'tournament' => 'Toernooi',
+            'ticket' => 'Kaartverkoop',
           ),
           'default_value' => 'discipline',
           'instructions' => 'Type factuur: handmatig, tuchtzaak, lidmaatschapsbijdrage of toernooi',
@@ -5431,4 +5432,5 @@ $config['contexts']['person']['fields']['role_engagements'] = [
 $config['contexts'] = array_merge( $config['contexts'], require __DIR__ . '/match-compensation-fields.php' );
 $config['contexts'] = array_merge( $config['contexts'], require __DIR__ . '/kantine-margin-fields.php' );
 $config['contexts'] = array_merge( $config['contexts'], require __DIR__ . '/survey-analysis-fields.php' );
+$config['contexts'] = array_merge( $config['contexts'], require __DIR__ . '/ticket-fields.php' );
 return $config;

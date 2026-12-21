@@ -1,0 +1,93 @@
+<?php
+/** Native field definitions for the private event catalogue and orders. */
+return ( static function () {
+	$fields                          = static function ( string $scope, array $types ): array {
+		$result = [];
+		foreach ( $types as $name => $type ) {
+			$result[ $name ] = [
+				'canonical_name' => $name,
+				'storage_name'   => $name,
+				'name'           => $name,
+				'key'            => 'field_ticket_' . $scope . '_' . $name,
+				'label'          => $name,
+				'type'           => $type,
+			];
+		}
+		return $result;
+	};
+	$event                           = $fields(
+		'event',
+		[
+			'location'       => 'text',
+			'address'        => 'text',
+			'contact'        => 'email',
+			'info'           => 'textarea',
+			'confirmation'   => 'textarea',
+			'image'          => 'url',
+			'account'        => 'text',
+			'sales_start'    => 'text',
+			'early_until'    => 'text',
+			'first_deadline' => 'text',
+			'limit'          => 'number',
+			'minutes'        => 'number',
+			'sessions'       => 'repeater',
+			'revision'       => 'text',
+		]
+		);
+	$event['sessions']['sub_fields'] = $fields(
+		'session',
+		[
+			'code'         => 'text',
+			'name'         => 'text',
+			'program'      => 'textarea',
+			'day'          => 'date_picker',
+			'opens'        => 'text',
+			'ends'         => 'text',
+			'closes'       => 'text',
+			'capacity'     => 'number',
+			'door'         => 'number',
+			'guests'       => 'number',
+			'lockers'      => 'number',
+			'early'        => 'number',
+			'regular'      => 'number',
+			'box'          => 'number',
+			'locker_price' => 'number',
+			'paused'       => 'true_false',
+		]
+		);
+	$order                           = $fields(
+		'order',
+		[
+			'buyer'          => 'text',
+			'email'          => 'email',
+			'account'        => 'text',
+			'expires'        => 'number',
+			'total'          => 'number',
+			'state'          => 'text',
+			'mail_state'     => 'text',
+			'invoice_id'     => 'number',
+			'retention_hold' => 'true_false',
+			'lines'          => 'repeater',
+		]
+		);
+	$order['lines']['sub_fields']    = $fields(
+		'line',
+		[
+			'session'  => 'text',
+			'label'    => 'text',
+			'kind'     => 'text',
+			'quantity' => 'number',
+			'price'    => 'number',
+		]
+		);
+	return [
+		'rondo_ticket_event' => [
+			'kind'   => 'post',
+			'fields' => $event,
+		],
+		'rondo_ticket_order' => [
+			'kind'   => 'post',
+			'fields' => $order,
+		],
+	];
+} )();

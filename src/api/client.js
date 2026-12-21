@@ -159,6 +159,13 @@ export const prmApi = {
   // A unique URL also bypasses API responses cached by older service workers.
   getVersion: () => api.get('/rondo/v1/version', { params: { _t: Date.now() } }),
 
+  getTicketEvents: () => api.get('/rondo/v1/ticket-events'),
+  saveTicketEvent: (data) => api.post('/rondo/v1/ticket-events', data),
+  getTicketOrders: (id) => api.get('/rondo/v1/ticket-events/' + id + '/orders'),
+  resendTickets: (id, email) => api.post('/rondo/v1/ticket-orders/' + id + '/resend', { email }),
+  holdTicketOrder: (id, hold) => api.post('/rondo/v1/ticket-orders/' + id + '/hold', { hold }),
+  checkTicketPayment: (id) => api.post('/rondo/v1/ticket-orders/' + id + '/check'),
+
   // Tournaments
   getTournamentPayments: () => api.get('/rondo/v1/tournaments/payments'),
   previewTournamentRegistrationReminder: (id, data) => api.post(`/rondo/v1/tournaments/${id}/registration-reminder/preview`, data),

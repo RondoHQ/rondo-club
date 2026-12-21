@@ -65,6 +65,8 @@ class FieldRegistryTest extends RondoTestCase {
 				'rondo_kassa_product',
 				'rondo_survey',
 				'rondo_survey_reply',
+				'rondo_ticket_event',
+				'rondo_ticket_order',
 			],
 			Registry::contexts()
 		);

@@ -421,6 +421,7 @@ function rondo_init() {
 		if ( FeatureToggles::is_available( 'rooms' ) ) {
 			new RESTRooms();
 		}
+		new \Rondo\REST\TicketEvents();
 		new RESTTournaments();
 		new RESTTwelveReports();
 		new \Rondo\REST\KantineMargins();
@@ -469,6 +470,7 @@ function rondo_init() {
 
 	// Authenticated Apple and Google Wallet actions for personal membership passes.
 	new MembershipPassService();
+	new \Rondo\Tickets\TicketShop();
 	new PublicGuestPassPage();
 
 	// Public self-service account activation - /activeren
@@ -1287,6 +1289,7 @@ function rondo_theme_template_redirect() {
 	// If this is a request for our app routes, serve index.php
 	// This includes: /, /people, /people/:id, /teams, /teams/:id, /dates, /dates/:id, /settings, /login
 	$app_routes = [
+		'evenementen',
 		'people',
 		'teams',
 		'commissies',

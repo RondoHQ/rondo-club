@@ -39,6 +39,7 @@ const typeLabels = {
   discipline: 'Tuchtzaken',
   manual: 'Handmatig',
   tournament: 'Toernooien',
+  ticket: 'Kaartverkoop',
   credit: 'Credit',
 };
 
@@ -468,6 +469,7 @@ export default function Facturen() {
           { value: 'discipline', label: 'Tuchtzaken' },
           { value: 'manual', label: 'Handmatig' },
           { value: 'tournament', label: 'Toernooien' },
+          { value: 'ticket', label: 'Kaartverkoop' },
           { value: 'credit', label: 'Credit' },
         ],
         size: 130,

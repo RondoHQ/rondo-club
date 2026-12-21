@@ -1269,6 +1269,7 @@ class UserSettings extends Base {
 			'has_my_committees'              => ! empty( \Rondo\Commissies\MyCommittees::committees_for_user( $user_id ) ),
 			'can_access_fairplay'            => current_user_can( 'fairplay' ),
 			'can_access_vog'                 => current_user_can( 'vog' ),
+			'can_manage_ticket_events'       => \Rondo\Tickets\EventCatalog::can_manage(),
 			'can_access_kassaomzet'          => \Rondo\Core\UserRoles::can_access_section( 'kassaomzet' ),
 			'can_access_financieel'          => \Rondo\Core\UserRoles::can_view_finances(),
 			'can_access_match_compensation'  => \Rondo\Matches\CompensationService::can_access(),

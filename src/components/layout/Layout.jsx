@@ -23,6 +23,7 @@ import {
   MessageSquarePlus,
   User,
   FileCheck,
+  Ticket,
   QrCode,
   Coins,
   Wallet,
@@ -109,6 +110,7 @@ const navigation = [
   { name: 'Betaalstatistieken', href: '/financien/betaalstatistieken', icon: TrendingUp, indent: true, requiresFinancieel: true },
   { name: 'Communicatie', href: '/communicatie', icon: Megaphone, requiresCommunication: true },
   ...communicationNavigation.map((item) => ({ ...item, indent: true, communicationItem: true })),
+  { name: 'Evenementen', href: '/evenementen', icon: Ticket, sectionCapability: 'can_manage_ticket_events' },
   { name: 'Lidpas Scanner', href: '/lidpas-scanner', icon: QrCode, requiresToegangscontrole: true, mobileOnly: true },
   { name: 'Taken', href: '/todos', icon: CheckSquare, requiresKader: true },
   { name: 'Feedback', href: '/feedback', icon: MessageSquare, sectionCapability: 'can_access_feedback' },
@@ -798,6 +800,7 @@ function Header({ onMenuClick, onOpenSearch, onOpenFeedback, showFeedbackIntro, 
     if (path.startsWith('/people/wijzigingslog')) return 'Wijzigingslog';
     if (path.startsWith('/people')) return 'Relaties';
     if (path.startsWith('/sponsors')) return 'Sponsoren';
+    if (path.startsWith('/evenementen')) return 'Evenementen';
     if (path === '/toernooien/betalingen') return 'Toernooibetalingen';
     if (path.startsWith('/bestuur/sportparkkalender')) return 'Sportparkkalender';
     if (path === '/bestuur') return 'Bestuur';
