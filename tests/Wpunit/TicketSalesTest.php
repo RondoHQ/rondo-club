@@ -121,6 +121,24 @@ class TicketSalesTest extends RondoTestCase {
 		$this->assertFalse( get_post_type_object( EventCatalog::TYPE )->public );
 	}
 
+	public function test_checkout_terms_are_editable_and_fall_back_to_the_standard_text(): void {
+		$event = $this->event();
+		$this->assertSame( EventCatalog::DEFAULT_TERMS, $event['terms'] );
+
+		$event = EventCatalog::save( $event['id'], [ 'terms' => "Geen restitutie.\nVragen? <b>Mail ons</b>." ] + $event );
+		$this->assertNotWPError( $event );
+		$this->assertSame( "Geen restitutie.\nVragen? Mail ons.", $event['terms'] );
+
+		// A page opened before this field existed must not reset the text.
+		$input = $event;
+		unset( $input['terms'] );
+		$event = EventCatalog::save( $event['id'], $input );
+		$this->assertSame( "Geen restitutie.\nVragen? Mail ons.", $event['terms'] );
+
+		$event = EventCatalog::save( $event['id'], [ 'terms' => ' ' ] + $event );
+		$this->assertSame( EventCatalog::DEFAULT_TERMS, $event['terms'] );
+	}
+
 	public function test_prices_cutovers_extension_and_session_limits(): void {
 		$event                       = $this->event();
 		$event['sales_start']        = '2027-01-02T10:00';

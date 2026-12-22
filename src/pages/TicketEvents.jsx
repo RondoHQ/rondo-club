@@ -459,7 +459,7 @@ function Offers({ event, change }) {
   );
 }
 
-function Editor({ initial, accounts, staff }) {
+function Editor({ initial, accounts, staff, defaultTerms }) {
   const [event, setEvent] = useState(initial);
   const [orders, setOrders] = useState(false);
   const navigate = useNavigate();
@@ -570,6 +570,20 @@ function Editor({ initial, accounts, staff }) {
                 onChange={(e) => change({ confirmation: e.target.value })}
               />
             </label>
+            <label className="block text-sm font-medium">
+              Voorwaarden bij het bestellen
+              <textarea
+                className="input mt-1 w-full"
+                rows={3}
+                value={event.terms || ''}
+                placeholder={defaultTerms}
+                onChange={(e) => change({ terms: e.target.value })}
+              />
+              <span className="mt-1 block font-normal text-gray-500">
+                Staat onder de gegevens van de koper. Laat leeg voor de standaardtekst. De tekst verandert
+                niets aan de terugbetaling: bij afgelasting betalen we die avond altijd terug.
+              </span>
+            </label>
           </section>
           <section className={card}>
             <h2 className="text-lg font-semibold">Verkoop en betaling</h2>
@@ -667,7 +681,7 @@ export default function TicketEvents() {
   });
   if (query.isLoading) return <ContentLoadingSpinner />;
   if (query.isError) return <p role="alert">Evenementen konden niet worden geladen.</p>;
-  const { events, accounts, staff, finance_only: financeOnly } = query.data;
+  const { events, accounts, staff, default_terms: defaultTerms, finance_only: financeOnly } = query.data;
   if (id) {
     const event = id === 'nieuw' ? newEvent() : events.find((e) => e.id === Number(id));
     if (financeOnly)
@@ -683,7 +697,7 @@ export default function TicketEvents() {
         <p>Evenement niet gevonden.</p>
       );
     return event ? (
-      <Editor staff={staff} key={id} initial={event} accounts={accounts} />
+      <Editor staff={staff} key={id} initial={event} accounts={accounts} defaultTerms={defaultTerms} />
     ) : (
       <p>Evenement niet gevonden.</p>
     );

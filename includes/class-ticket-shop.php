@@ -187,7 +187,7 @@ final class TicketShop {
 				<?php endif; ?>
 				<label>Naam<input name="buyer" type="text" autocomplete="name" required maxlength="120" value="<?php echo esc_attr( $user->display_name ); ?>"></label>
 				<label>E-mailadres voor je kaarten<input name="email" type="email" autocomplete="email" required maxlength="254" value="<?php echo esc_attr( $user->user_email ); ?>"></label>
-				<p>Je kunt kaarten doorgeven. Bij eigen annulering krijg je geen geld terug. Bij afgelasting krijg je het bedrag van die avond inclusief kluisjes terug.</p>
+				<p><?php echo esc_html( $event['terms'] ); ?></p>
 				<div class="sum" aria-live="polite">Totaal <strong id="total">€ 0,00</strong></div>
 				<p>Je hebt <?php echo (int) $event['minutes']; ?> minuten om te betalen.</p>
 				<p id="message" role="alert"></p>

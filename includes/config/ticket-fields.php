@@ -26,6 +26,7 @@ return ( static function () {
 			'contact'        => 'email',
 			'info'           => 'textarea',
 			'confirmation'   => 'textarea',
+			'terms'          => 'textarea',
 			'image'          => 'url',
 			'account'        => 'text',
 			'sales_start'    => 'text',

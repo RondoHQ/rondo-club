@@ -10,6 +10,9 @@ final class EventCatalog {
 	public const TYPE  = 'rondo_ticket_event';
 	public const ORDER = 'rondo_ticket_order';
 
+	/** Shown at checkout until an event has its own text. */
+	public const DEFAULT_TERMS = 'Je kunt kaarten doorgeven. Bij eigen annulering krijg je geen geld terug. Bij afgelasting krijg je het bedrag van die avond inclusief kluisjes terug.';
+
 	public static function can_manage(): bool {
 		return UserRoles::can_access_section( 'evenementenbeheer' ) && ! UserRoles::is_entree();
 	}
@@ -50,8 +53,9 @@ final class EventCatalog {
 		if ( ! $post || $post->post_type !== self::TYPE || ! in_array( $post->post_status, [ 'draft', 'publish' ], true ) ) {
 			return null;
 		}
-		$data      = Fields::all_for_post( $id );
-		$cancelled = get_post_meta( $id, '_ticket_cancelled', true );
+		$data          = Fields::all_for_post( $id );
+		$data['terms'] = ( $data['terms'] ?? '' ) ?: self::DEFAULT_TERMS;
+		$cancelled     = get_post_meta( $id, '_ticket_cancelled', true );
 		foreach ( $data['sessions'] as &$row ) {
 			$row['cancelled'] = isset( $cancelled[ $row['code'] ] );
 			$row['day']       = preg_replace( '/^(\d{4})(\d{2})(\d{2})$/', '$1-$2-$3', (string) $row['day'] );
@@ -89,6 +93,7 @@ final class EventCatalog {
 		}
 		$data['info']           = sanitize_textarea_field( $input['info'] ?? '' );
 		$data['confirmation']   = sanitize_textarea_field( $input['confirmation'] ?? '' );
+		$data['terms']          = sanitize_textarea_field( $input['terms'] ?? $old['terms'] ?? '' );
 		$data['limit']          = self::number( $input['limit'] ?? 10, 'Bestellimiet', 1, 100 );
 		$data['minutes']        = self::number( $input['minutes'] ?? 15, 'Betaaltermijn', 1, 1440 );
 		$data['revision']       = wp_generate_uuid4();
