@@ -505,91 +505,27 @@ class PublicPaymentPage {
 			exit;
 		}
 
-		// Guard: if invoice is already paid, show a success page instead of creating a new payment.
-		if ( get_post_status( $invoice_id ) === 'rondo_paid' ) {
-			$this->render_success_page( $invoice_id );
-			exit;
-		}
-
-		// Guard: if installment 1 is already confirmed paid, redirect to success page.
-		// This prevents creating a duplicate payment for a member who already paid installment 1.
-		if ( get_post_meta( $invoice_id, '_installment_1_status', true ) === 'betaald' ) {
-			$this->render_success_page( $invoice_id );
-			exit;
-		}
-
-		// Clear all previous installment data before writing new plan.
-		// A member may change their plan selection on a return visit (e.g. quarterly → full),
-		// so we must remove stale amounts, Mollie links, and reverse-lookup keys.
-		// Archive old Mollie payment links so they become unpayable — otherwise the old
-		// links remain valid and payments through them can't be routed back to the invoice.
-		$old_count   = (int) get_post_meta( $invoice_id, '_installment_count', true );
-		$clear_up_to = max( $old_count, 8 );
-
-		// Build Mollie client once for archiving old payment links.
-		$mollie_for_archive = null;
-		$mollie_cfg         = FinanceServices::mollie();
-		$account_id         = (string) get_post_meta( $invoice_id, '_payment_account_id', true );
-		if ( $account_id === '' ) {
-			$account_id = $mollie_cfg->get_default_mollie_account_id( 'membership' );
-		}
-		$archive_api_key = $mollie_cfg->get_mollie_api_key_for_account( $account_id );
-		if ( $archive_api_key !== '' ) {
-			try {
-				$mollie_for_archive = ( new MollieClient( $archive_api_key ) )->get();
-			} catch ( \Throwable $e ) {
-				// Non-blocking — continue with cleanup even if archiving fails.
-			}
-		}
-
-		for ( $n = 1; $n <= $clear_up_to; $n++ ) {
-			$old_mollie_id = get_post_meta( $invoice_id, '_installment_' . $n . '_mollie_payment_id', true );
-			if ( $old_mollie_id ) {
-				delete_post_meta( $invoice_id, '_mollie_pid_' . $old_mollie_id );
-
-				// Archive the old payment link in Mollie so it becomes unpayable.
-				if ( $mollie_for_archive !== null ) {
-					try {
-						$mollie_for_archive->paymentLinks->delete( $old_mollie_id );
-					} catch ( \Throwable $e ) {
-						// Non-blocking — old link may already be archived or paid.
-					}
-				}
-			}
-			delete_post_meta( $invoice_id, '_installment_' . $n . '_amount' );
-			delete_post_meta( $invoice_id, '_installment_' . $n . '_admin_fee' );
-			delete_post_meta( $invoice_id, '_installment_' . $n . '_status' );
-			delete_post_meta( $invoice_id, '_installment_' . $n . '_due_date' );
-			delete_post_meta( $invoice_id, '_installment_' . $n . '_mollie_payment_id' );
-			delete_post_meta( $invoice_id, '_installment_' . $n . '_payment_link' );
-		}
-
-		// Read amounts.
 		$total     = (float) \Rondo\Fields\Fields::get_for_post( $invoice_id, 'total_amount' );
-		$admin_fee = FeeServices::settings()->get_installment_admin_fee( $invoice_season );
-
-		// Store plan meta and write installment breakdown.
-		update_post_meta( $invoice_id, '_installment_plan', $plan );
-
-		if ( $plan === 'full' ) {
-			update_post_meta( $invoice_id, '_installment_count', 1 );
-			update_post_meta( $invoice_id, '_installment_1_amount', $total );
-			update_post_meta( $invoice_id, '_installment_1_admin_fee', 0 );
-			update_post_meta( $invoice_id, '_installment_1_status', 'pending' );
-		} elseif ( $plan === 'quarterly_3' ) {
+		$admin_fee = 0.0;
+		$due_dates = [];
+		$count     = 1;
+		if ( $plan === 'quarterly_3' ) {
+			$count     = 3;
 			$due_dates = self::calculate_installment_due_dates( 3, $available_dates, true );
-			update_post_meta( $invoice_id, '_installment_count', 3 );
-			$this->write_installment_meta( $invoice_id, 3, $total, $admin_fee, $due_dates );
-		} else { // monthly_8 — actual count capped at available dates.
-			$actual_count = min( 8, count( $available_dates ) );
-			$due_dates    = self::calculate_installment_due_dates( $actual_count, $available_dates );
-			update_post_meta( $invoice_id, '_installment_count', $actual_count );
-			$this->write_installment_meta( $invoice_id, $actual_count, $total, $admin_fee, $due_dates );
+		} elseif ( $plan === 'monthly_8' ) { // Actual count is capped at the available dates.
+			$count     = min( 8, count( $available_dates ) );
+			$due_dates = self::calculate_installment_due_dates( $count, $available_dates );
+		}
+		if ( $plan !== 'full' ) {
+			$admin_fee = (float) FeeServices::settings()->get_installment_admin_fee( $invoice_season );
 		}
 
-		// Create Mollie payment for the first installment via shared service.
-		$checkout_url = InstallmentPaymentService::create_payment( $invoice_id, 1 );
+		$checkout_url = self::start_plan( $invoice_id, $plan, $this->installment_schedule( $count, $total, $admin_fee, $due_dates ) );
 
+		if ( $checkout_url === true ) {
+			$this->render_success_page( $invoice_id );
+			exit;
+		}
 		if ( is_wp_error( $checkout_url ) ) {
 			$this->render_error( 'Betaling aanmaken mislukt. Probeer het later opnieuw.' );
 			exit;
@@ -600,41 +536,106 @@ class PublicPaymentPage {
 	}
 
 	/**
-	 * Write flat numbered post meta for each installment.
+	 * Switch an invoice to a payment plan and get the checkout URL of its first installment.
 	 *
-	 * Stores _installment_N_amount, _installment_N_admin_fee, _installment_N_status,
-	 * and _installment_N_due_date for each installment 1..N.
+	 * Nothing is replaced once a payment has been made: earlier links are first checked with
+	 * Mollie, because a payment can arrive before its webhook does.
 	 *
-	 * Handles rounding remainder by adjusting the last installment so amounts
-	 * sum exactly to the original total.
-	 *
-	 * @param int              $invoice_id Invoice post ID.
-	 * @param int              $count      Total number of installments.
-	 * @param float            $total      Invoice total amount.
-	 * @param float            $admin_fee  Per-installment administration fee.
-	 * @param array<int,string> $due_dates  Map of installment number => Y-m-d due date.
+	 * @param array<int, array<string, mixed>> $schedule Installment meta by number, see installment_schedule().
+	 * @return string|true|\WP_Error Checkout URL, or true when a payment was already made.
 	 */
-	private function write_installment_meta( int $invoice_id, int $count, float $total, float $admin_fee, array $due_dates ) {
-		$base_amount = round( $total / $count, 2 );
-		$accumulated = 0.0;
+	public static function start_plan( int $invoice_id, string $plan, array $schedule ) {
+		return MolliePaymentLinks::locked(
+			$invoice_id,
+			static function () use ( $invoice_id, $plan, $schedule ) {
+				$paid = static fn() => get_post_status( $invoice_id ) === 'rondo_paid'
+					|| MolliePaymentLinks::has_paid_installment( $invoice_id );
+				if ( $paid() ) {
+					return true;
+				}
+				$synced = ( new MollieWebhook() )->sync_open_links( $invoice_id );
+				if ( $synced ) {
+					return $synced;
+				}
 
-		for ( $n = 1; $n <= $count; $n++ ) {
-			if ( $n === $count ) {
-				// Last installment: use remainder to avoid rounding drift.
-				$amount = round( $total - $accumulated, 2 );
-			} else {
-				$amount       = $base_amount;
-				$accumulated += $amount;
+				if ( ! self::has_schedule( $invoice_id, $plan, $schedule ) ) {
+					if ( ! self::clear_plan( $invoice_id ) ) {
+						return new \WP_Error( 'mollie_archive_failed', 'De vorige betaallink kon niet worden gesloten.' );
+					}
+					update_post_meta( $invoice_id, '_installment_plan', $plan );
+					update_post_meta( $invoice_id, '_installment_count', count( $schedule ) );
+					foreach ( $schedule as $n => $values ) {
+						foreach ( $values as $key => $value ) {
+							update_post_meta( $invoice_id, '_installment_' . $n . '_' . $key, $value );
+						}
+						update_post_meta( $invoice_id, '_installment_' . $n . '_status', 'pending' );
+					}
+				}
+
+				return InstallmentPaymentService::create_payment( $invoice_id, 1 );
 			}
+		);
+	}
 
-			update_post_meta( $invoice_id, '_installment_' . $n . '_amount', $amount );
-			update_post_meta( $invoice_id, '_installment_' . $n . '_admin_fee', $admin_fee );
-			update_post_meta( $invoice_id, '_installment_' . $n . '_status', 'pending' );
-
-			if ( isset( $due_dates[ $n ] ) ) {
-				update_post_meta( $invoice_id, '_installment_' . $n . '_due_date', $due_dates[ $n ] );
+	/** Whether this exact plan is already in place, for example after a double click. */
+	private static function has_schedule( int $invoice_id, string $plan, array $schedule ): bool {
+		if ( get_post_meta( $invoice_id, '_installment_plan', true ) !== $plan
+			|| (int) get_post_meta( $invoice_id, '_installment_count', true ) !== count( $schedule ) ) {
+			return false;
+		}
+		foreach ( $schedule as $n => $values ) {
+			foreach ( $values as $key => $value ) {
+				if ( (string) get_post_meta( $invoice_id, '_installment_' . $n . '_' . $key, true ) !== (string) $value ) {
+					return false;
+				}
 			}
 		}
+		return true;
+	}
+
+	/**
+	 * Close the open links of the current plan and remove the plan.
+	 *
+	 * @return bool False, with the plan untouched, when a link could not be closed.
+	 */
+	public static function clear_plan( int $invoice_id ): bool {
+		if ( ! MolliePaymentLinks::retire_all( $invoice_id ) ) {
+			return false;
+		}
+		for ( $n = MolliePaymentLinks::installment_limit( $invoice_id ); $n > 0; $n-- ) {
+			foreach ( [ 'amount', 'admin_fee', 'status', 'due_date', 'sent_at', 'reminder_1_sent_at', 'reminder_2_sent_at' ] as $key ) {
+				delete_post_meta( $invoice_id, '_installment_' . $n . '_' . $key );
+			}
+		}
+		delete_post_meta( $invoice_id, '_installment_plan' );
+		delete_post_meta( $invoice_id, '_installment_count' );
+		return true;
+	}
+
+	/**
+	 * Divide the invoice total over installments.
+	 *
+	 * The last installment takes the rounding remainder, so amounts sum exactly to the total.
+	 *
+	 * @param int               $count     Total number of installments.
+	 * @param float             $total     Invoice total amount.
+	 * @param float             $admin_fee Per-installment administration fee.
+	 * @param array<int,string> $due_dates Map of installment number => Y-m-d due date.
+	 * @return array<int, array<string, mixed>> Installment meta by number.
+	 */
+	private function installment_schedule( int $count, float $total, float $admin_fee, array $due_dates ): array {
+		$base_amount = round( $total / $count, 2 );
+		$schedule    = [];
+		for ( $n = 1; $n <= $count; $n++ ) {
+			$schedule[ $n ] = [
+				'amount'    => $n === $count ? round( $total - $base_amount * ( $count - 1 ), 2 ) : $base_amount,
+				'admin_fee' => $admin_fee,
+			];
+			if ( isset( $due_dates[ $n ] ) ) {
+				$schedule[ $n ]['due_date'] = $due_dates[ $n ];
+			}
+		}
+		return $schedule;
 	}
 
 	/**

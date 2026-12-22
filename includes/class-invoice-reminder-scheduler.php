@@ -218,6 +218,24 @@ class InvoiceReminderScheduler {
 			? (int) floor( ( $today_ts - $sent_ts ) / DAY_IN_SECONDS )
 			: 0;
 
+		$number = $days_since >= 28 ? 2 : 1;
+		if ( $days_since < 14 || get_post_meta( $invoice_id, '_invoice_reminder_' . $number . '_sent_at', true ) ) {
+			return;
+		}
+
+		// Never remind someone whose payment Rondo has not processed yet.
+		$synced = MolliePaymentLinks::reviews( $invoice_id ) ? true : ( new MollieWebhook() )->sync_open_links( $invoice_id );
+		if ( $synced ) {
+			error_log(
+				sprintf(
+					'[InvoiceReminderScheduler] Invoice %d: no reminder — %s',
+					$invoice_id,
+					is_wp_error( $synced ) ? $synced->get_error_message() : 'a payment has been received.'
+				)
+			);
+			return;
+		}
+
 		// Check reminder 2 FIRST (>= 28 days also satisfies >= 14 days).
 		if ( $days_since >= 28 ) {
 			$reminder_2_sent_at = get_post_meta( $invoice_id, '_invoice_reminder_2_sent_at', true );

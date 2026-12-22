@@ -629,7 +629,8 @@ class Fees extends Base {
 
 		// Resolve access on every request. Only reuse the aggregate for the same
 		// visible people, fee rules and day (work history can expire overnight).
-		$cache_rows = $compact && ! $forecast && ! has_filter( 'get_post_metadata' );
+		$screen_rows = ! $count_only && ! $forecast && ! has_filter( 'get_post_metadata' );
+		$cache_rows  = $compact && $screen_rows;
 		if ( ( $count_only || $cache_rows ) && $query->posts ) {
 			$count_key = 'paying_' . get_current_user_id();
 			$settings  = FeeServices::settings();
@@ -665,7 +666,7 @@ class Fees extends Base {
 		if ( $count_only && $person_ids ) {
 			[ $paying, $person_ids ] = PayingMemberCount::screen( $person_ids, $season );
 			$pending                 = $person_ids;
-		} elseif ( $cache_rows && $person_ids ) {
+		} elseif ( $screen_rows && $person_ids ) {
 			// Share the badge's interval and expiry checks, retaining zero fees too.
 			[ , $pending ] = PayingMemberCount::screen(
 				$person_ids,
@@ -689,7 +690,7 @@ class Fees extends Base {
 
 		foreach ( $person_ids as $person_id ) {
 			if ( isset( $known[ $person_id ] ) ) {
-				$results[] = $this->contribution_row( $person_id, $known[ $person_id ] );
+				$results[] = $compact ? $this->contribution_row( $person_id, $known[ $person_id ] ) : $this->fee_row( $person_id, $known[ $person_id ] );
 				continue;
 			}
 			$is_former = ! empty( get_post_meta( $person_id, 'former_member', true ) );
@@ -727,36 +728,7 @@ class Fees extends Base {
 				continue;
 			}
 
-			$result = [
-				'id'                     => $person_id,
-				'first_name'             => \Rondo\Fields\Fields::get_for_post( $person_id, 'first_name' ) ?: '',
-				'infix'                  => \Rondo\Fields\Fields::get_for_post( $person_id, 'infix' ) ?: '',
-				'last_name'              => \Rondo\Fields\Fields::get_for_post( $person_id, 'last_name' ) ?: '',
-				'category'               => $fee_data['category'],
-				'leeftijdsgroep'         => $fee_data['leeftijdsgroep'] ?? null,
-				'base_fee'               => $fee_data['base_fee'],
-				'family_discount_rate'   => $fee_data['family_discount_rate'] ?? 0.0,
-				'family_discount_amount' => $fee_data['family_discount_amount'] ?? 0,
-				'fee_after_discount'     => $fee_data['fee_after_discount'] ?? $fee_data['final_fee'],
-				'prorata_percentage'     => $fee_data['prorata_percentage'] ?? 1.0,
-				'final_fee'              => $fee_data['final_fee'],
-				'family_key'             => $fee_data['family_key'] ?? null,
-				'family_size'            => $fee_data['family_size'] ?? null,
-				'family_position'        => $fee_data['family_position'] ?? null,
-				'lid_sinds'              => $fee_data['registration_date'] ?? null,
-				'from_cache'             => $fee_data['from_cache'] ?? true,
-				'calculated_at'          => $fee_data['calculated_at'] ?? null,
-				'is_former_member'       => $is_former,
-			];
-
-			if ( ! $forecast ) {
-				$nikki_total           = get_post_meta( $person_id, '_nikki_' . $nikki_year . '_total', true );
-				$nikki_saldo           = get_post_meta( $person_id, '_nikki_' . $nikki_year . '_saldo', true );
-				$result['nikki_total'] = $nikki_total !== '' ? (float) $nikki_total : null;
-				$result['nikki_saldo'] = $nikki_saldo !== '' ? (float) $nikki_saldo : null;
-			}
-
-			$results[] = $result;
+			$results[] = $this->fee_row( $person_id, $fee_data );
 		}
 
 		if ( $count_only ) {
@@ -766,76 +738,45 @@ class Fees extends Base {
 			return rest_ensure_response( [ 'count' => $paying ] );
 		}
 
-		// Fallback: calculate fees for uncached members (rare after background recalculation)
+		// Only a forecast leaves members without a stored calculation here.
 		foreach ( $uncached_ids as $person_id ) {
-			if ( $forecast ) {
-				$fee_data = FeeServices::fee_calculator()->calculate_fee_with_family_discount( $person_id, $season );
-				if ( $fee_data === null ) {
-					continue;
-				}
-				$fee_data['prorata_percentage'] = 1.0;
-				$fee_data['final_fee']          = $fee_data['fee_after_discount'] ?? $fee_data['final_fee'];
-				$fee_data['registration_date']  = null;
-				$fee_data['from_cache']         = false;
-				$fee_data['calculated_at']      = current_time( 'Y-m-d H:i:s' );
-			} else {
-				$fee_data = FeeServices::fee_cache()->get_fee_for_person_cached( $person_id, $season );
-				if ( $fee_data === null ) {
-					continue;
-				}
+			$fee_data = FeeServices::fee_calculator()->calculate_fee_with_family_discount( $person_id, $season );
+			if ( $fee_data === null ) {
+				continue;
 			}
+			$fee_data['prorata_percentage'] = 1.0;
+			$fee_data['final_fee']          = $fee_data['fee_after_discount'] ?? $fee_data['final_fee'];
+			$fee_data['registration_date']  = null;
+			$fee_data['from_cache']         = false;
+			$fee_data['calculated_at']      = current_time( 'Y-m-d H:i:s' );
 
-			$result = [
-				'id'                     => $person_id,
-				'first_name'             => \Rondo\Fields\Fields::get_for_post( $person_id, 'first_name' ) ?: '',
-				'infix'                  => \Rondo\Fields\Fields::get_for_post( $person_id, 'infix' ) ?: '',
-				'last_name'              => \Rondo\Fields\Fields::get_for_post( $person_id, 'last_name' ) ?: '',
-				'category'               => $fee_data['category'],
-				'leeftijdsgroep'         => $fee_data['leeftijdsgroep'] ?? null,
-				'base_fee'               => $fee_data['base_fee'],
-				'family_discount_rate'   => $fee_data['family_discount_rate'] ?? 0.0,
-				'family_discount_amount' => $fee_data['family_discount_amount'] ?? 0,
-				'fee_after_discount'     => $fee_data['fee_after_discount'] ?? $fee_data['final_fee'],
-				'prorata_percentage'     => $fee_data['prorata_percentage'] ?? 1.0,
-				'final_fee'              => $fee_data['final_fee'],
-				'family_key'             => $fee_data['family_key'] ?? null,
-				'family_size'            => $fee_data['family_size'] ?? null,
-				'family_position'        => $fee_data['family_position'] ?? null,
-				'lid_sinds'              => $fee_data['registration_date'] ?? null,
-				'from_cache'             => $fee_data['from_cache'] ?? false,
-				'calculated_at'          => $fee_data['calculated_at'] ?? null,
-				'is_former_member'       => false,
-			];
-
-			if ( ! $forecast ) {
-				$nikki_total           = get_post_meta( $person_id, '_nikki_' . $nikki_year . '_total', true );
-				$nikki_saldo           = get_post_meta( $person_id, '_nikki_' . $nikki_year . '_saldo', true );
-				$result['nikki_total'] = $nikki_total !== '' ? (float) $nikki_total : null;
-				$result['nikki_saldo'] = $nikki_saldo !== '' ? (float) $nikki_saldo : null;
-			}
-
-			$results[] = $result;
+			$results[] = $this->fee_row( $person_id, $fee_data );
 		}
 
-		if ( $compact && ! $forecast ) {
-			$ids   = array_column( $results, 'id' );
-			$names = NativeFieldStorage::read_post_columns( 'person', $ids, [ 'first_name', 'infix', 'last_name' ] );
-			$keys  = [
-				'nikki_total' => "_nikki_{$nikki_year}_total",
-				'nikki_saldo' => "_nikki_{$nikki_year}_saldo",
-			];
-			$nikki = NativeFieldStorage::post_meta_snapshot( $ids, array_values( $keys ) );
-			foreach ( $results as &$result ) {
-				$id = $result['id'];
-				foreach ( $names[ $id ] as $field => $value ) {
-					$result[ $field ] = $value ?: '';
-				}
-				foreach ( $keys as $field => $key ) {
-					$value            = $nikki === null ? get_post_meta( $id, $key, true ) : maybe_unserialize( $nikki[ $id ][ $key ][0] ?? '' );
-					$result[ $field ] = $value !== '' ? (float) $value : null;
-				}
+		$ids   = array_column( $results, 'id' );
+		$names = NativeFieldStorage::read_post_columns( 'person', $ids, [ 'first_name', 'infix', 'last_name' ] );
+		$keys  = $forecast ? [] : [
+			'nikki_total' => "_nikki_{$nikki_year}_total",
+			'nikki_saldo' => "_nikki_{$nikki_year}_saldo",
+		];
+		$raw   = NativeFieldStorage::post_meta_snapshot( $ids, array_merge( array_values( $keys ), [ 'former_member' ] ) );
+		$meta  = static fn( int $id, string $key ) => $raw === null ? get_post_meta( $id, $key, true ) : maybe_unserialize( $raw[ $id ][ $key ][0] ?? '' );
+		foreach ( $results as &$result ) {
+			$id = $result['id'];
+			foreach ( $names[ $id ] as $field => $value ) {
+				$result[ $field ] = $value ?: '';
 			}
-			unset( $result );
+			foreach ( $keys as $field => $key ) {
+				$value            = $meta( $id, $key );
+				$result[ $field ] = $value !== '' ? (float) $value : null;
+			}
+			if ( ! $compact || $forecast ) {
+				$result['is_former_member'] = ! empty( $meta( $id, 'former_member' ) );
+			}
+		}
+		unset( $result );
+
+		if ( $compact && ! $forecast ) {
 			if ( isset( $salt ) ) {
 				wp_cache_set_salted( $row_key, $results, 'rondo_fee_rows', $salt, MINUTE_IN_SECONDS );
 			}
@@ -879,6 +820,19 @@ class Fees extends Base {
 		);
 
 		return $this->format_fee_list( $season, $forecast, $results );
+	}
+
+	/** The columns of contribution_row(), plus how the fee was calculated. Names are added in one batch. */
+	private function fee_row( int $id, array $fee ): array {
+		return [
+			'fee_after_discount' => $fee['fee_after_discount'] ?? $fee['final_fee'],
+			'family_key'         => $fee['family_key'] ?? null,
+			'family_size'        => $fee['family_size'] ?? null,
+			'family_position'    => $fee['family_position'] ?? null,
+			'lid_sinds'          => $fee['registration_date'] ?? null,
+			'from_cache'         => $fee['from_cache'] ?? true,
+			'calculated_at'      => $fee['calculated_at'] ?? null,
+		] + $this->contribution_row( $id, $fee );
 	}
 
 	private function contribution_row( int $id, array $fee ): array {

@@ -289,6 +289,19 @@ export function useRegeneratePaymentLink() {
 }
 
 /**
+ * Mark received payments that did not match the invoice as dealt with
+ * @returns {object} Mutation object
+ */
+export function useClosePaymentReviews() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id) => prmApi.closePaymentReviews(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['invoice'] }),
+  });
+}
+
+/**
  * Delete a draft invoice
  * @returns {object} Mutation object for deleting invoices
  */

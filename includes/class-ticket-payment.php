@@ -61,7 +61,7 @@ final class TicketPayment {
 		}
 		$data = Fields::all_for_post( $order );
 		if ( $data['state'] === 'paid' ) {
-			if ( in_array( $data['mail_state'], [ 'pending','failed' ], true ) ) {
+			if ( in_array( $data['mail_state'], [ 'pending', 'failed', 'sending' ], true ) ) {
 				TicketDelivery::send( $order );
 			}
 			return true;
@@ -134,7 +134,7 @@ final class TicketPayment {
 		}
 		$ok    = self::check( $order );
 		$state = Fields::get_for_post( $order, 'state' );
-		if ( $state === 'reserved' || ( $state === 'paid' && in_array( Fields::get_for_post( $order, 'mail_state' ), [ 'pending', 'failed' ], true ) ) ) {
+		if ( $state === 'reserved' || ( $state === 'paid' && in_array( Fields::get_for_post( $order, 'mail_state' ), [ 'pending', 'failed', 'sending' ], true ) ) ) {
 			$attempt = (int) get_post_meta( $order, '_ticket_retries', true );
 			if ( $attempt < 12 ) {
 				update_post_meta( $order, '_ticket_retries', $attempt + 1 );
