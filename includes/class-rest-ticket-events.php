@@ -95,9 +95,10 @@ final class TicketEvents extends Base {
 			];
 		}
 		return [
-			'events'   => $events,
-			'staff'    => $staff,
-			'accounts' => EventCatalog::accounts(),
+			'events'        => $events,
+			'staff'         => $staff,
+			'accounts'      => EventCatalog::accounts(),
+			'default_terms' => EventCatalog::DEFAULT_TERMS,
 		];
 	}
 
