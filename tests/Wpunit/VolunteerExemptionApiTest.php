@@ -98,7 +98,10 @@ class VolunteerExemptionApiTest extends RondoTestCase {
 		);
 
 		$this->assertSame( 400, $response->get_status() );
-		$this->assertSame( '', get_post_meta( $person_id, 'vrijgesteld_handmatig', true ) );
+		// A registered default can be false even when no metadata was written.
+		foreach ( [ 'vrijgesteld_handmatig', 'vrijstelling_reden', 'vrijstelling_seizoen' ] as $key ) {
+			$this->assertFalse( metadata_exists( 'post', $person_id, $key ), $key );
+		}
 	}
 
 	public function test_unknown_person_is_rejected(): void {
