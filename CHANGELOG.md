@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.193.11] - 2026-12-24
+
+### Security
+
+- Update vulnerable dependencies in the Club build and mobile app, including Sharp, React Router and Capacitor.
+
 ## [35.193.10] - 2026-12-24
 
 ### Maintenance

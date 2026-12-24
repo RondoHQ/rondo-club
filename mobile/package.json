@@ -13,21 +13,26 @@
     "prepare:pilot": "node scripts/prepare-pilot.mjs"
   },
   "dependencies": {
-    "@capacitor/android": "8.5.1",
+    "@capacitor/android": "8.7.2",
     "@capacitor/app": "8.1.1",
     "@capacitor/browser": "8.0.4",
-    "@capacitor/core": "8.5.1",
-    "@capacitor/ios": "8.5.1",
+    "@capacitor/core": "8.7.2",
+    "@capacitor/ios": "8.7.2",
     "@tanstack/react-query": "5.90.16",
     "i18n-iso-countries": "7.14.0",
     "qrcode": "1.5.4",
     "react": "19.2.8",
     "react-dom": "19.2.8",
-    "react-router-dom": "7.18.3"
+    "react-router-dom": "7.18.8"
   },
   "devDependencies": {
-    "@capacitor/cli": "8.5.1",
+    "@capacitor/cli": "8.7.2",
     "@vitejs/plugin-react": "6.0.3",
-    "vite": "8.1.4"
+    "vite": "8.4.6"
+  },
+  "overrides": {
+    "rimraf": {
+      "glob": "^14.0.6"
+    }
   }
 }
