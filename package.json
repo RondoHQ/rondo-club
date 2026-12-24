@@ -1,6 +1,6 @@
 {
   "name": "rondo-club-theme",
-  "version": "35.193.7",
+  "version": "35.193.8",
   "private": true,
   "type": "module",
   "scripts": {
@@ -31,7 +31,6 @@
     "@tiptap/starter-kit": "^3.35.3",
     "@uiw/react-color-sketch": "^2.10.3",
     "axios": "^1.6.0",
-    "clsx": "^2.1.0",
     "date-fns": "^3.2.0",
     "jsqr": "^1.4.0",
     "lucide-react": "^1.28.0",
@@ -58,7 +57,6 @@
     "globals": "^16.5.0",
     "husky": "^9.1.7",
     "lint-staged": "^17.2.0",
-    "rollup-plugin-visualizer": "^6.0.5",
     "sharp": "^0.34.5",
     "tailwindcss": "^4.3.2",
     "vite": "^8.1.4",
