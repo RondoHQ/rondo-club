@@ -298,7 +298,7 @@ reload_remote_php() {
 cleanup_deployment() {
     local status=$?
     trap - EXIT
-    rm -f "$LOCAL_ARCHIVE"
+    rm -f "$LOCAL_ARCHIVE" "$LOCAL_ARCHIVE.receipt" "$LOCAL_ARCHIVE.receipt.sig"
     if [ "$DEPLOY_FINISHED" = false ] && [ "$HELPER_UPLOADED" = true ]; then
         echo "Deployment failed; restoring the previous release if activated." >&2
         if remote_release rollback; then
@@ -351,6 +351,15 @@ while IFS= read -r loader; do
     retry_remote "${SCP_CMD[@]}" "$PROJECT_ROOT/mu-plugins/$loader" "$REMOTE_TARGET:$RELEASE_ROOT/$RELEASE_ID-$loader"
 done <<< "$mu_plugins"
 
+# Only the production workflow holds the key trusted by the host monitor.
+SIGN_RELEASE=false
+if [ "${GITHUB_ACTIONS:-}" = true ] && [ "$DEPLOY_SSH_USER" = rondo-prod ] &&
+    [ "$SKIP_HEALTH_CHECK" = false ] && [ -n "${DEPLOY_PRODUCTION_URL:-}" ]; then
+    python3 "$SCRIPT_DIR/deployment-receipt.py" "$RELEASE_ID" "$LOCAL_ARCHIVE" \
+        "$PROJECT_ROOT/mu-plugins" "$mu_plugins" > "$LOCAL_ARCHIVE.receipt"
+    SIGN_RELEASE=true
+fi
+
 echo "Preparing and checking the inactive release..."
 remote_release prepare "$REMOTE_ARCHIVE" "$ARCHIVE_SHA" "$PRUNE_DELETED"
 echo "Activating the complete release..."
@@ -389,4 +398,8 @@ if [ -n "${DEPLOY_COMMIT_SHA:-}" ]; then
 fi
 remote_release finish
 DEPLOY_FINISHED=true
+if [ "$SIGN_RELEASE" = true ]; then
+    ssh-keygen -Y sign -f "$DEPLOY_SSH_IDENTITY_FILE" -n rondo-prod-release-v1 "$LOCAL_ARCHIVE.receipt"
+    retry_remote "${SCP_CMD[@]}" "$LOCAL_ARCHIVE.receipt.sig" "$REMOTE_TARGET:$RELEASE_ROOT/$RELEASE_ID.sig"
+fi
 echo -e "${GREEN}=== Deployment complete and verified ===${NC}"

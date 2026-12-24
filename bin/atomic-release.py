@@ -232,6 +232,7 @@ def run(action, live, root, release_id, args):
             if created < time.time() - 3600 and directory != candidate.parent and directory != previous.parent:
                 if directory.is_dir() and not directory.is_symlink():
                     shutil.rmtree(directory)
+                    (root / (identifier + ".sig")).unlink(missing_ok=True)
         for suffix in ('.tar.gz',):
             (root / ('upload-' + release_id + suffix)).unlink(missing_ok=True)
     else:
