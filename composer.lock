@@ -973,16 +973,16 @@
         },
         {
             "name": "lettermint/lettermint-php",
-            "version": "3.1.0",
+            "version": "3.4.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/lettermint/lettermint-php.git",
-                "reference": "42a0cb622b4205a06744b0298080a4bc555b0e97"
+                "reference": "7a07b2c177878b6bbc694ba419e8fdc59b826c08"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/lettermint/lettermint-php/zipball/42a0cb622b4205a06744b0298080a4bc555b0e97",
-                "reference": "42a0cb622b4205a06744b0298080a4bc555b0e97",
+                "url": "https://api.github.com/repos/lettermint/lettermint-php/zipball/7a07b2c177878b6bbc694ba419e8fdc59b826c08",
+                "reference": "7a07b2c177878b6bbc694ba419e8fdc59b826c08",
                 "shasum": ""
             },
             "require": {
@@ -1027,9 +1027,9 @@
             ],
             "support": {
                 "issues": "https://github.com/lettermint/lettermint-php/issues",
-                "source": "https://github.com/lettermint/lettermint-php/tree/3.1.0"
+                "source": "https://github.com/lettermint/lettermint-php/tree/3.4.0"
             },
-            "time": "2026-10-11T09:59:25+00:00"
+            "time": "2026-12-02T15:24:10+00:00"
         },
         {
             "name": "maennchen/zipstream-php",
@@ -7713,5 +7713,5 @@
     "platform-overrides": {
         "php": "8.2.30"
     },
-    "plugin-api-version": "2.6.0"
+    "plugin-api-version": "2.9.0"
 }
