@@ -314,6 +314,7 @@ function rondo_init() {
 	// Turns the Magic Login email form into the single login/activation entry point.
 	new \Rondo\Users\MagicLoginActivation();
 	new \Rondo\Users\AccountSwitcher();
+	new \Rondo\Users\LoginStatistics();
 	// First-party OIDC provider for FreeScout login and durable exact-email proof.
 	new \Rondo\Identity\OidcIdentity();
 	new \Rondo\Identity\OidcProvider();

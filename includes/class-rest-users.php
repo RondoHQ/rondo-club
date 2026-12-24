@@ -63,6 +63,16 @@ class Users extends Base {
 			]
 		);
 
+		register_rest_route(
+			'rondo/v1',
+			'/users/login-statistics',
+			[
+				'methods'             => \WP_REST_Server::READABLE,
+				'callback'            => [ \Rondo\Users\LoginStatistics::class, 'daily' ],
+				'permission_callback' => [ $this, 'check_admin_permission' ],
+			]
+		);
+
 		// Recent public activation errors (admin only).
 		register_rest_route(
 			'rondo/v1',

@@ -246,6 +246,7 @@ class AccountSwitcherTest extends RondoTestCase {
 		$this->assertWPError( AccountSwitcher::switch_account( $first_person ) );
 		$_COOKIE[ LOGGED_IN_COOKIE ] = $switched_cookie;
 		$this->assertIsArray( AccountSwitcher::switch_account( $first_person ) );
+		$this->assertSame( [], \Rondo\Users\LoginStatistics::daily() );
 		$this->assertSame( $first, get_current_user_id() );
 	}
 
