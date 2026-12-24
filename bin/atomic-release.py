@@ -24,6 +24,7 @@ MU_PLUGINS = (
     'rondo-error-monitoring.php',
     'rondo-admin-two-factor.php',
     'rondo-sync-origin.php',
+    'rondo-sync-service.php',
 )
 
 
