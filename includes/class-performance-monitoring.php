@@ -70,7 +70,7 @@ class PerformanceMonitoring {
 				$context->setOp( 'http.server' );
 				$context->setStartTimestamp( microtime( true ) );
 				self::$transaction = \Sentry\startTransaction( $context );
-				\Sentry\SentrySdk::getCurrentHub()->setSpan( self::$transaction );
+				\Sentry\SentrySdk::getIsolationScope()->setSpan( self::$transaction );
 				break;
 			}
 		} catch ( \Throwable $error ) { // Monitoring must never change a REST result.
@@ -165,7 +165,7 @@ class PerformanceMonitoring {
 			} finally {
 				self::$transaction = null;
 				self::$http        = [];
-				\Sentry\SentrySdk::getCurrentHub()->setSpan( null );
+				\Sentry\SentrySdk::getIsolationScope()->setSpan( null );
 			}
 		}
 		return $response;
