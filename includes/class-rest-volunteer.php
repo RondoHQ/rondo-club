@@ -360,31 +360,6 @@ class Volunteer extends Base {
 			]
 		);
 
-		// No-show endpoint (admin / coordinator only).
-		register_rest_route(
-			'rondo/v1',
-			'/shifts/(?P<id>\d+)/no-show',
-			[
-				'methods'             => \WP_REST_Server::CREATABLE,
-				'callback'            => [ $this, 'mark_no_show' ],
-				'permission_callback' => [ $this, 'check_admin_permission' ],
-				'args'                => [
-					'id'        => [
-						'required'          => true,
-						'sanitize_callback' => 'absint',
-					],
-					'person_id' => [
-						'required'          => true,
-						'sanitize_callback' => 'absint',
-					],
-					'revert'    => [
-						'required' => false,
-						'default'  => false,
-					],
-				],
-			]
-		);
-
 		// IVA admin overview — every person who has uploaded a cert, has a datum-iva,
 		// or has been approved. Keeps the result set small enough that we don't need
 		// pagination (typical clubs have ~30–100 IVA-relevant people, not the full
@@ -487,6 +462,20 @@ class Volunteer extends Base {
 		return rest_ensure_response( [ 'people' => $people ] );
 	}
 
+	/**
+	 * Read a few meta keys of many people, without loading everything stored about them.
+	 *
+	 * @return callable(int, string): mixed First value, or an empty string.
+	 */
+	private function person_meta_reader( array $person_ids, array $keys ): callable {
+		$meta = \Rondo\Fields\NativeFieldStorage::post_meta_snapshot( $person_ids, $keys );
+		if ( $meta === null ) {
+			update_meta_cache( 'post', $person_ids );
+			return static fn( int $id, string $key ) => get_post_meta( $id, $key, true );
+		}
+		return static fn( int $id, string $key ) => maybe_unserialize( $meta[ $id ][ $key ][0] ?? '' );
+	}
+
 	/** Find the post IDs of every person with any IVA-relevant meta set. */
 	private function collect_iva_person_ids(): array {
 		$ids = [];
@@ -507,9 +496,9 @@ class Volunteer extends Base {
 				]
 			);
 
-			update_meta_cache( 'post', $candidates );
+			$value_of = $this->person_meta_reader( $candidates, [ $meta_key ] );
 			foreach ( $candidates as $person_id ) {
-				$value = get_post_meta( $person_id, $meta_key, true );
+				$value = $value_of( $person_id, $meta_key );
 				if ( $value !== '' && $value !== '0' ) {
 					$ids[] = (int) $person_id;
 				}
@@ -947,15 +936,10 @@ class Volunteer extends Base {
 
 		$units     = $eligibility->get_eligible_units( $season );
 		$decorated = $calculator->decorate_units( $units, $season );
-		$decorated = array_map(
-			static function ( array $unit ) use ( $season ): array {
-				$exemption         = VolunteerExemptionResolver::resolve_unit( $unit, $season );
-				$unit['is_exempt'] = $exemption !== null;
-				$unit['exemption'] = $exemption;
-				return $unit;
-			},
-			$decorated
-		);
+		foreach ( VolunteerExemptionResolver::resolve_units( $decorated, $season ) as $index => $exemption ) {
+			$decorated[ $index ]['is_exempt'] = $exemption !== null;
+			$decorated[ $index ]['exemption'] = $exemption;
+		}
 		$aggregate = $calculator->aggregate( $decorated );
 
 		return rest_ensure_response(
@@ -996,49 +980,6 @@ class Volunteer extends Base {
 		$data                     = ( new VolunteerStatistics() )->for_season( $season );
 		$data['role_engagements'] = \Rondo\People\RoleEngagements::statistics();
 		return rest_ensure_response( $data );
-	}
-
-	/**
-	 * POST /rondo/v1/shifts/{id}/no-show
-	 *
-	 * Marks a person as a no-show on a given shift (or reverts the mark when
-	 * `revert=true`). Triggers the `rondo_volunteer_no_show_marked` action so the
-	 * boete pipeline can fire — see ShiftScheduler.
-	 */
-	public function mark_no_show( \WP_REST_Request $request ) {
-		$shift_id  = (int) $request->get_param( 'id' );
-		$person_id = (int) $request->get_param( 'person_id' );
-		$revert    = filter_var( $request->get_param( 'revert' ), FILTER_VALIDATE_BOOLEAN );
-
-		if ( $revert ) {
-			$ok = VolunteerObligationCalculator::unmark_no_show( $shift_id, $person_id );
-			return rest_ensure_response(
-				[
-					'shift_id'  => $shift_id,
-					'person_id' => $person_id,
-					'reverted'  => (bool) $ok,
-				]
-			);
-		}
-
-		$result = VolunteerObligationCalculator::mark_no_show( $shift_id, $person_id );
-		if ( is_wp_error( $result ) ) {
-			return $result;
-		}
-
-		/**
-		 * Fires after a person is marked no-show on a shift.
-		 * Available to volunteer-obligation integrations.
-		 */
-		do_action( 'rondo_volunteer_no_show_marked', $shift_id, $person_id, get_current_user_id() );
-
-		return rest_ensure_response(
-			[
-				'shift_id'  => $shift_id,
-				'person_id' => $person_id,
-				'marked'    => true,
-			]
-		);
 	}
 
 	public function get_iva_status( \WP_REST_Request $request ) {
@@ -1469,7 +1410,11 @@ class Volunteer extends Base {
 	 * @return int[] Person post IDs.
 	 */
 	private function get_no_email_person_ids(): array {
-		$query = new \WP_Query(
+		return \Rondo\Core\PersonDerivedCache::remember( 'no_email', '', fn() => $this->find_no_email_person_ids() );
+	}
+
+	private function find_no_email_person_ids(): array {
+		$query    = new \WP_Query(
 			[
 				'post_type'        => 'person',
 				'posts_per_page'   => -1,
@@ -1479,19 +1424,19 @@ class Volunteer extends Base {
 				'post_status'      => [ 'publish' ],
 			]
 		);
-		update_meta_cache( 'post', $query->posts );
+		$value_of = $this->person_meta_reader( $query->posts, [ 'former_member', 'email_1', 'email_2' ] );
 
 		$ids = [];
 		foreach ( $query->posts as $pid ) {
 			$pid = (int) $pid;
 
-			$former = get_post_meta( $pid, 'former_member', true );
+			$former = $value_of( $pid, 'former_member' );
 			if ( $former === '1' || $former === 1 || $former === true ) {
 				continue;
 			}
 
-			$email_1 = (string) get_post_meta( $pid, 'email_1', true );
-			$email_2 = (string) get_post_meta( $pid, 'email_2', true );
+			$email_1 = (string) $value_of( $pid, 'email_1' );
+			$email_2 = (string) $value_of( $pid, 'email_2' );
 			if ( is_email( $email_1 ) || is_email( $email_2 ) ) {
 				continue;
 			}

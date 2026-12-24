@@ -8,6 +8,8 @@
 namespace Rondo\REST;
 
 use Rondo\Fields\Fields;
+use Rondo\Teams\RosterIndex;
+use Rondo\Fields\RepeaterKeys;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -157,50 +159,29 @@ class Teams extends Base {
 			);
 		}
 
-		// Query people who have work_history data
-		// We filter at database level by checking for work_history count > 0
-		// This reduces the dataset before PHP filtering
-		// Also exclude former members from team rosters
+		// Narrow to this team's history before reading complete positions.
 		$people = get_posts(
 			[
-				'post_type'      => 'person',
-				'posts_per_page' => -1,
-				'post_status'    => 'publish',
-				'meta_query'     => [
-					'relation' => 'AND',
-					[
-						'key'     => 'work_history',
-						'value'   => 0,
-						'compare' => '>',
-						'type'    => 'NUMERIC',
-					],
-					[
-						'relation' => 'OR',
-						[
-							'key'     => 'former_member',
-							'compare' => 'NOT EXISTS',
-						],
-						[
-							'key'     => 'former_member',
-							'value'   => '1',
-							'compare' => '!=',
-						],
-					],
-				],
-				'fields'         => 'ids', // Only get IDs first for efficiency
+				'post_type'              => 'person',
+				'posts_per_page'         => -1,
+				'post_status'            => 'publish',
+				'meta_query'             => [ RepeaterKeys::teams( [ $team_id ] ) ],
+				'update_post_term_cache' => false,
 			]
 		);
-
-		// Convert IDs back to post objects for processing
-		$people = array_map( 'get_post', $people );
 
 		$current = [];
 		$former  = [];
 
-		// Loop through all people and check their work history
+		\Rondo\People\RosterPerson::prime_thumbnails( wp_list_pluck( $people, 'ID' ) );
+		// Check the already primed flag instead of joining all former-member rows.
 		foreach ( $people as $person ) {
+			if ( Fields::get_for_post( $person->ID, 'former_member' ) ) {
+				continue;
+			}
 			$work_history = \Rondo\Fields\Fields::get_for_post( $person->ID, 'work_history' ) ?: [];
 			$former_match = null;
+			$summary      = null;
 
 			if ( empty( $work_history ) ) {
 				continue;
@@ -212,7 +193,8 @@ class Teams extends Base {
 				$job_team_id = isset( $job['team'] ) ? (int) $job['team'] : 0;
 
 				if ( $job_team_id === $team_id ) {
-					$person_data               = $this->format_person_summary( $person );
+					$summary                 ??= $this->format_person_summary( $person );
+					$person_data               = $summary;
 					$person_data['job_title']  = $job['job_title'] ?? '';
 					$person_data['start_date'] = $job['start_date'] ?? '';
 					$person_data['end_date']   = $job['end_date'] ?? '';
@@ -392,86 +374,73 @@ class Teams extends Base {
 	}
 
 	/**
-	 * Sportlink player position job titles.
-	 * These come from the Players API endpoint (UnionTeamPlayers/ClubTeamPlayers).
-	 * Everything else is considered staff (from NonPlayers endpoint).
-	 */
-	private const PLAYER_POSITIONS = [
-		'Teamspeler',
-		'Keeper',
-		'Verdediger',
-		'Middenvelder',
-		'Aanvaller',
-	];
-
-	/**
 	 * Get current member counts for all teams and commissies.
 	 *
-	 * WordPress selects only active people with work history and primes their post
-	 * meta in one pass. Counting the native repeater rows in PHP avoids the costly
-	 * self-joins that previously made every team and commissie response wait on a
-	 * multi-second aggregate query.
-	 * Results are cached in a static variable for the duration of the request.
+	 * Select IDs separately to avoid a NOT EXISTS/OR join on former members.
+	 * Only read position fields needed to distinguish players from staff.
 	 *
 	 * @param bool $refresh Recalculate after work-history changes within the request.
 	 * @return array<int, array{total: int, players: int, staff: int}> Map of entity_id => counts.
 	 */
 	public static function get_all_member_counts( bool $refresh = false ) {
-		static $counts = null;
-
-		if ( $counts !== null && ! $refresh ) {
-			return $counts;
+		static $memo = null;
+		$today       = current_time( 'Ymd' );
+		$salt        = [ wp_cache_get_last_changed( 'posts' ), $today, get_current_user_id() ];
+		$filtered    = has_filter( 'get_post_metadata' );
+		if ( ! $refresh && $memo !== null && $memo['salt'] === $salt && $memo['filtered'] === $filtered ) {
+			return $memo['counts'];
 		}
 
-		$people = get_posts(
-			[
-				'post_type'      => 'person',
-				'post_status'    => 'publish',
-				'posts_per_page' => -1,
-				'no_found_rows'  => true,
-				'meta_query'     => [
-					'relation' => 'AND',
+		$args       = [
+			'post_type'      => 'person',
+			'post_status'    => 'publish',
+			'posts_per_page' => -1,
+			'fields'         => 'ids',
+			'no_found_rows'  => true,
+		];
+		$people     = get_posts(
+			$args + [
+				'meta_query' => [
 					[
 						'key'     => 'work_history',
 						'value'   => 0,
 						'compare' => '>',
 						'type'    => 'NUMERIC',
 					],
-					[
-						'relation' => 'OR',
-						[
-							'key'     => 'former_member',
-							'compare' => 'NOT EXISTS',
-						],
-						[
-							'key'     => 'former_member',
-							'value'   => '1',
-							'compare' => '!=',
-						],
-					],
 				],
 			]
-		);
+			);
+		$former     = get_posts(
+			$args + [
+				'meta_key'   => 'former_member',
+				'meta_value' => '1',
+			]
+			);
+		$ids        = array_values( array_diff( $people, $former ) );
+		$key        = 'counts_' . get_current_user_id();
+		$cache_salt = array_merge( $salt, [ md5( implode( ',', $ids ) ) ] );
+		$counts     = $refresh || $filtered ? false : wp_cache_get_salted( $key, 'rondo_roster_counts', $cache_salt );
+		if ( ! is_array( $counts ) ) {
+			$counts = self::count_positions( $ids, $today );
+			if ( ! $filtered && $ids ) {
+				wp_cache_set_salted( $key, $counts, 'rondo_roster_counts', $cache_salt, 5 * MINUTE_IN_SECONDS );
+			}
+		}
+		$memo = compact( 'salt', 'filtered', 'counts' );
+		return $counts;
+	}
 
-		$today             = current_time( 'Ymd' );
+	private static function count_positions( array $ids, string $today ): array {
 		$members_by_entity = [];
-
-		foreach ( $people as $person ) {
-			$work_history = Fields::get_for_post( $person->ID, 'work_history' ) ?: [];
-
-			foreach ( $work_history as $job ) {
-				$entity_id = isset( $job['team'] ) ? (int) $job['team'] : 0;
-				$end_date  = preg_replace( '/\D/', '', (string) ( $job['end_date'] ?? '' ) );
-
-				if ( $entity_id <= 0 || \Rondo\Core\WorkHistory::is_inactive_without_end_date( $job ) || ( $end_date !== '' && $end_date < $today ) ) {
+		foreach ( RosterIndex::for_people( $ids ) as $person_id => $rows ) {
+			foreach ( $rows as [ $entity_id, $is_player, $end_date ] ) {
+				if ( $end_date !== '' && $end_date < $today ) {
 					continue;
 				}
-
-				$is_player = in_array( $job['job_title'] ?? '', self::PLAYER_POSITIONS, true );
-				if ( ! isset( $members_by_entity[ $entity_id ][ $person->ID ] ) ) {
-					$members_by_entity[ $entity_id ][ $person->ID ] = $is_player;
+				if ( ! isset( $members_by_entity[ $entity_id ][ $person_id ] ) ) {
+					$members_by_entity[ $entity_id ][ $person_id ] = $is_player;
 				} elseif ( $is_player ) {
-					$members_by_entity[ $entity_id ][ $person->ID ] = true;
+					$members_by_entity[ $entity_id ][ $person_id ] = true;
 				}
 			}
 		}

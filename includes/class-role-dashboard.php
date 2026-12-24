@@ -3,6 +3,7 @@
 
 namespace Rondo\Dashboard;
 
+use Rondo\Fields\RepeaterKeys;
 use Rondo\Core\AccessControl;
 use Rondo\Core\UserRoles;
 use Rondo\Core\VolunteerStatus;
@@ -61,13 +62,7 @@ final class RoleDashboard {
 					'suppress_filters' => false,
 					'no_found_rows'    => true,
 					'meta_query'       => [
-						[
-							'key'         => '^work_history_[0-9]+_team$',
-							'compare_key' => 'REGEXP',
-							'value'       => $ids,
-							'compare'     => 'IN',
-							'type'        => 'NUMERIC',
-						],
+						RepeaterKeys::teams( $ids ),
 					],
 				]
 				);
@@ -121,7 +116,7 @@ final class RoleDashboard {
 		if ( UserRoles::can_access_section( 'jubilarissen' ) ) {
 			$celebrations['anniversaries'] = array_values(
 				array_filter(
-					( new Reminders() )->get_upcoming_anniversaries_data( 89, 0 ),
+					( new Reminders() )->get_upcoming_anniversaries_data( 89, 0, 0, true ),
 					static fn( array $item ): bool => $item['type'] === 'member' && AccessControl::can_view_person( (int) $item['person']['id'] )
 				)
 			);

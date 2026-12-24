@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, normalizePath } from 'vite';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
 import { readFileSync } from 'node:fs';
 const themeVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url))).version;
@@ -7,6 +7,31 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { resolve } from 'path';
+
+// Keep the app entry and the helpers shared by the profile and other pages in
+// one module. Follow only static imports so dialogs and the profile page itself
+// remain lazy. Package dependencies are grouped by Rolldown.
+function appChunk() {
+  const root = normalizePath(resolve(__dirname, 'src')) + '/';
+  const initial = new Set();
+  const profile = new Set();
+  function collect(id, context, modules) {
+    if (modules.has(id)) return;
+    modules.add(id);
+    for (const dependency of context.getModuleInfo(id)?.importedIds ?? []) {
+      if (dependency.startsWith(root)) collect(dependency, context, modules);
+    }
+  }
+  return (id, context) => {
+    if (!initial.size) {
+      collect(root + 'main.jsx', context, initial);
+      collect(root + 'pages/People/PersonDetail.jsx', context, profile);
+    }
+    if (initial.has(id) || (profile.has(id) && context.getModuleInfo(id)?.importers.length > 1)) {
+      return 'shell';
+    }
+  };
+}
 
 export default defineConfig({
   plugins: [
@@ -57,7 +82,7 @@ export default defineConfig({
         globPatterns: [
           'assets/montserrat-latin-{600,700}-normal-*.woff2',
           'assets/main-*.css',
-          'assets/{main,vendor,utils,rolldown-runtime,createLucideIcon}-*.js',
+          'assets/{main,vendor,rolldown-runtime}-*.js',
           'offline.html',
           'icons/**/*',
         ],
@@ -135,19 +160,16 @@ export default defineConfig({
     rollupOptions: {
       input: resolve(__dirname, 'src/main.jsx'),
       output: {
-        manualChunks(id) {
-          const packageGroups = {
-            vendor: ['react', 'react-dom', 'react-router', 'react-router-dom', '@tanstack/react-query'],
-            utils: ['date-fns', 'clsx', 'axios', 'react-hook-form'],
-          };
-
-          for (const [chunk, packages] of Object.entries(packageGroups)) {
-            if (packages.some((packageName) => id.includes(`/node_modules/${packageName}/`))) {
-              return chunk;
-            }
-          }
-
-          return undefined;
+        codeSplitting: {
+          groups: [
+            // Keep stable libraries cacheable across releases. Group the remaining
+            // static imports so the shell doesn't wait on individual helper files.
+            {
+              name: 'vendor',
+              test: /[\\/]node_modules[\\/](?:react|react-dom|react-router|react-router-dom|@tanstack[\\/]react-query|lucide-react|@icons-pack|date-fns|axios|react-hook-form)[\\/]/,
+            },
+            { name: appChunk() },
+          ],
         },
       },
     },

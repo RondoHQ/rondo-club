@@ -217,6 +217,66 @@ class TournamentOperationsTest extends RondoTestCase {
 		$this->assertContains( 'planner_note_changed', $actions );
 	}
 
+	public function test_program_rejects_a_file_serialized_as_json_without_saving_or_sending(): void {
+		$this->bootRestControllers( [ Tournaments::class ] );
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$tournament_id = $this->create_tournament();
+		$request       = new WP_REST_Request( 'POST', '/rondo/v1/tournaments/' . $tournament_id . '/program' );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+			[
+				'action'       => 'send',
+				'program_url'  => 'https://example.test/programma',
+				'program_file' => new \stdClass(),
+			]
+			)
+			);
+		$response = rest_do_request( $request );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'rondo_tournament_program_upload_invalid', $response->get_data()['code'] );
+		$this->assertEmpty( Fields::get_for_post( $tournament_id, 'program_url' ) );
+		$this->assertEmpty( Fields::get_for_post( $tournament_id, 'program_sent_at' ) );
+	}
+
+	public function test_saved_pdf_is_visible_to_participants_and_attached_to_every_program_email(): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$tournament_id = $this->create_tournament();
+		$entry_id      = $this->create_entry( $tournament_id, 'AWC O15-1', 'O15', 'submitted' );
+		Fields::update_for_post( $entry_id, 'contact_email', 'contact@example.test' );
+		$file = wp_tempnam( 'programma.pdf' );
+		file_put_contents( $file, '%PDF-1.4 test program' );
+		$attachment_id = self::factory()->post->create(
+			[
+				'post_type'      => 'attachment',
+				'post_status'    => 'inherit',
+				'post_mime_type' => 'application/pdf',
+				'post_parent'    => $tournament_id,
+			]
+			);
+		update_attached_file( $attachment_id, $file );
+		$program = new TournamentProgramService();
+		$program->save( $tournament_id, [ 'program_message' => 'Hierbij het programmaboekje.' ], get_current_user_id(), $attachment_id );
+		$tournament = $this->service->format_tournament( $tournament_id );
+		$this->assertSame( $attachment_id, $tournament['program_attachment_id'] );
+		$this->assertNotEmpty( $tournament['program_attachment_url'] );
+		$this->assertSame( 'Hierbij het programmaboekje.', $tournament['program_message'] );
+		$mails  = [];
+		$filter = static function ( $return, array $atts ) use ( &$mails ) {
+			$mails[] = $atts;
+			return true;
+		};
+		add_filter( 'pre_wp_mail', $filter, 10, 2 );
+		try {
+			$sent = $program->send( $tournament_id, [], get_current_user_id() );
+		} finally {
+			remove_filter( 'pre_wp_mail', $filter, 10 );
+			wp_delete_file( $file );
+		}
+		$this->assertSame( 1, $sent['sent_count'] );
+		$this->assertSame( [ $file ], $mails[0]['attachments'] );
+	}
+
 	public function test_operational_routes_require_a_tournament_manager(): void {
 		$server        = $this->bootRestControllers( [ Tournaments::class ] );
 		$tournament_id = $this->create_tournament();

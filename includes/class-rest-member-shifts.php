@@ -161,8 +161,81 @@ class MemberShifts extends Base {
 		$data['duty_assigned_person_ids'] = array_values( array_filter( $assigned, static fn( int $person_id ): bool => ShiftAssignments::is_duty_assignment( $post->ID, $person_id ) ) );
 		$data['retroactive_person_ids']   = array_values( array_filter( $assigned, static fn( int $person_id ): bool => (bool) get_post_meta( $post->ID, '_shift_retroactive_at_' . $person_id, true ) ) );
 		$data['can_record_attendance']    = $this->can_record_attendance( $post->ID );
+		if ( $this->check_vrijwilligers_permission() ) {
+			$data['no_shows']         = VolunteerObligationCalculator::no_shows( $post->ID );
+			$data['can_mark_no_show'] = VolunteerObligationCalculator::no_show_window( $post->ID ) === true;
+			$response->header( 'Cache-Control', 'private, no-store' );
+		}
 		$response->set_data( $data );
 		return $response;
+	}
+
+	/** Only load shifts with absence markers, newest first. */
+	public function get_no_shows() {
+		$shifts = get_posts(
+			[
+				'post_type'      => 'dienst_shift',
+				'post_status'    => 'publish',
+				'posts_per_page' => -1,
+				'meta_key'       => 'start_datetime',
+				'orderby'        => 'meta_value',
+				'order'          => 'DESC',
+				'meta_query'     => [
+					[
+						'key'         => '^_no_show_[0-9]+$',
+						'compare_key' => 'REGEXP',
+						'compare'     => 'EXISTS',
+					],
+				],
+			]
+		);
+		$rows   = [];
+		foreach ( $shifts as $shift ) {
+			if ( Fields::get_for_post( $shift->ID, 'status' ) === 'geannuleerd' && get_post_meta( $shift->ID, ShiftCancellationService::META_VARIANT, true ) !== ShiftCancellationService::VARIANT_CORRECTION ) {
+				continue;
+			}
+			foreach ( VolunteerObligationCalculator::no_shows( $shift->ID ) as $id => $note ) {
+				$rows[] = [
+					'shift_id'       => $shift->ID,
+					'title'          => PostTitle::plain( $shift->ID ),
+					'start_datetime' => get_post_meta( $shift->ID, 'start_datetime', true ),
+					'person_id'      => $id,
+					'name'           => $this->sanitize_text( GuardianAccountService::display_name_for_person( $id ) ),
+					'note'           => $note,
+				];
+			}
+		}
+		return new \WP_REST_Response( $rows, 200, [ 'Cache-Control' => 'private, no-store' ] );
+	}
+
+	/** Serialize absence changes with transfers and assignment edits. */
+	public function mark_no_show( \WP_REST_Request $request ) {
+		$shift_id  = (int) $request['id'];
+		$person_id = (int) $request['person_id'];
+		if ( get_post_type( $shift_id ) !== 'dienst_shift' || get_post_status( $shift_id ) !== 'publish' ) {
+			return new \WP_Error( 'invalid_shift', 'Inschrijftaak bestaat niet.', [ 'status' => 404 ] );
+		}
+		return $this->with_shift_write_lock(
+			$shift_id,
+			function () use ( $shift_id, $person_id, $request ) {
+				$result = [
+					'shift_id'  => $shift_id,
+					'person_id' => $person_id,
+				];
+				if ( $request['revert'] ) {
+					if ( ! VolunteerObligationCalculator::unmark_no_show( $shift_id, $person_id ) ) {
+						return new \WP_Error( 'no_show_missing', 'Geen no-show gevonden. Vernieuw de inschrijftaak.', [ 'status' => 409 ] );
+					}
+					return $result + [ 'reverted' => true ];
+				}
+				$saved = VolunteerObligationCalculator::mark_no_show( $shift_id, $person_id, get_current_user_id(), $request['note'] );
+				if ( is_wp_error( $saved ) ) {
+					return $saved;
+				}
+				do_action( 'rondo_volunteer_no_show_marked', $shift_id, $person_id, get_current_user_id() );
+				return $result + [ 'marked' => true ];
+			}
+		);
 	}
 
 	/**
@@ -235,6 +308,47 @@ class MemberShifts extends Base {
 
 	public function register_routes() {
 		$this->register_shift_transfer_routes();
+		// No-show endpoint (admin / coordinator only).
+		register_rest_route(
+			'rondo/v1',
+			'/shifts/(?P<id>\d+)/no-show',
+			[
+				'methods'             => \WP_REST_Server::CREATABLE,
+				'callback'            => [ $this, 'mark_no_show' ],
+				'permission_callback' => [ $this, 'check_vrijwilligers_permission' ],
+				'args'                => [
+					'id'        => [
+						'required'          => true,
+						'sanitize_callback' => 'absint',
+					],
+					'person_id' => [
+						'required'          => true,
+						'sanitize_callback' => 'absint',
+					],
+					'note'      => [
+						'type'      => 'string',
+						'maxLength' => 1000,
+						'default'   => '',
+					],
+					'revert'    => [
+						'type'     => 'boolean',
+						'required' => false,
+						'default'  => false,
+					],
+				],
+			]
+		);
+
+		register_rest_route(
+			'rondo/v1',
+			'/shifts/no-shows',
+			[
+				'methods'             => \WP_REST_Server::READABLE,
+				'callback'            => [ $this, 'get_no_shows' ],
+				'permission_callback' => [ $this, 'check_vrijwilligers_permission' ],
+			]
+		);
+
 		register_rest_field(
 			'dienst_shift',
 			'cancellation',
@@ -406,11 +520,12 @@ class MemberShifts extends Base {
 					return current_user_can( 'manage_options' ) || current_user_can( 'vrijwilligers' );
 				},
 				'args'                => [
-					'id'     => [
+					'id'                => [
 						'required'          => true,
 						'sanitize_callback' => 'absint',
 					],
-					'reason' => [
+					'correction_credit' => [ 'type' => 'boolean' ],
+					'reason'            => [
 						'required'          => false,
 						'default'           => '',
 						'sanitize_callback' => 'sanitize_textarea_field',
@@ -660,7 +775,7 @@ class MemberShifts extends Base {
 		$upcoming = [];
 		$recent   = [];
 
-		foreach ( $this->query_shifts_for_person( $person_id, false, -1 ) as $shift ) {
+		foreach ( $this->query_shifts_for_person( $person_id, false, -1, $now ) as $shift ) {
 			$start = $this->shift_start_timestamp( (int) $shift['id'] );
 			if ( $start === null ) {
 				continue;
@@ -738,6 +853,7 @@ class MemberShifts extends Base {
 			]
 		);
 
+		ShiftAssignments::prime_related( wp_list_pluck( $query->posts, 'ID' ) );
 		$shifts         = [];
 		$seen_shift_ids = [];
 		foreach ( $query->posts as $shift ) {
@@ -941,6 +1057,7 @@ class MemberShifts extends Base {
 			]
 		);
 
+		ShiftAssignments::prime_related( wp_list_pluck( $query->posts, 'ID' ) );
 		$out              = [];
 		$effective_blocks = [];
 		foreach ( $query->posts as $shift ) {
@@ -1040,6 +1157,7 @@ class MemberShifts extends Base {
 			]
 		);
 
+		ShiftAssignments::prime_related( wp_list_pluck( $query->posts, 'ID' ) );
 		$selected_type    = (int) $request->get_param( 'dienst_type_id' );
 		$types            = [];
 		$days             = [];
@@ -1391,9 +1509,9 @@ class MemberShifts extends Base {
 
 		$result = $this->with_shift_write_lock(
 			$shift_id,
-			function () use ( $shift_id, $reason ) {
+			function () use ( $shift_id, $reason, $request ) {
 				$service = new ShiftCancellationService();
-				return $service->cancel( $shift_id, $reason, get_current_user_id() );
+				return $service->cancel( $shift_id, $reason, get_current_user_id(), null, $request->get_param( 'correction_credit' ) );
 			}
 		);
 		if ( is_wp_error( $result ) ) {
@@ -1814,6 +1932,9 @@ class MemberShifts extends Base {
 			$shift_id,
 			function () use ( $person_id, $shift_id ) {
 				$status = (string) get_post_meta( $shift_id, 'status', true );
+				if ( get_post_meta( $shift_id, VolunteerObligationCalculator::NO_SHOW_META_PREFIX . $person_id, true ) ) {
+					return new \WP_Error( 'no_show_registered', 'Maak eerst de no-show ongedaan.', [ 'status' => 409 ] );
+				}
 				if ( $this->can_record_attendance( $shift_id ) && get_post_meta( $shift_id, '_shift_retroactive_at_' . $person_id, true ) ) {
 					$assigned = ShiftAssignments::person_ids( $shift_id );
 					$saved    = Fields::update_many_for_post( $shift_id, [ 'assigned_persons' => array_values( array_diff( $assigned, [ $person_id ] ) ) ] );
@@ -2141,7 +2262,7 @@ class MemberShifts extends Base {
 	/**
 	 * Query every shift the person is assigned to OR completed in.
 	 */
-	private function query_shifts_for_person( int $person_id, bool $include_member_details = true, int $posts_per_page = 200 ): array {
+	private function query_shifts_for_person( int $person_id, bool $include_member_details = true, int $posts_per_page = 200, ?int $profile_time = null ): array {
 		$query = new \WP_Query(
 			[
 				'post_type'        => 'dienst_shift',
@@ -2151,9 +2272,15 @@ class MemberShifts extends Base {
 				'suppress_filters' => true,
 				'post_status'      => [ 'publish' ],
 				'meta_query'       => [
+					'relation' => 'OR',
 					[
 						'key'     => 'assigned_persons',
-						'value'   => sprintf( ':%d;', $person_id ), // serialized-array fragment
+						'value'   => 'i:' . $person_id . ';',
+						'compare' => 'LIKE',
+					],
+					[
+						'key'     => 'assigned_persons',
+						'value'   => '"' . $person_id . '"',
 						'compare' => 'LIKE',
 					],
 				],
@@ -2163,11 +2290,25 @@ class MemberShifts extends Base {
 			]
 		);
 
-		$out = [];
+		$out  = [];
+		$past = 0;
 		foreach ( $query->posts as $shift ) {
+			if ( ! $shift ) {
+				continue;
+			}
 			$assigned = ShiftAssignments::person_ids( $shift->ID );
 			if ( ! in_array( $person_id, $assigned, true ) ) {
 				continue; // LIKE match was a false positive on serialized data.
+			}
+			// Newest first. Only the profile truncates history; calendars need every shift.
+			if ( $profile_time !== null ) {
+				$start = $this->shift_start_timestamp( (int) $shift->ID );
+				if ( $start === null ) {
+					continue;
+				}
+				if ( $start >= $profile_time && ! in_array( get_post_meta( $shift->ID, 'status', true ) ?: 'open', [ 'open', 'vol' ], true ) ) {
+					continue;
+				}
 			}
 			$summary = $this->format_shift_summary( $shift );
 			if ( $summary !== null ) {
@@ -2181,7 +2322,13 @@ class MemberShifts extends Base {
 				}
 				unset( $summary['assigned_person_ids'] );
 				$summary['no_show'] = (bool) get_post_meta( $shift->ID, '_no_show_' . $person_id, true );
-				$out[]              = $summary;
+				if ( $summary['no_show'] && ! empty( $summary['cancellation'] ) ) {
+					$summary['cancellation']['credit_awarded'] = false;
+				}
+				$out[] = $summary;
+				if ( $profile_time !== null && $start < $profile_time && ++$past === 2 ) {
+					break;
+				}
 			}
 		}
 

@@ -353,9 +353,10 @@ class Reminders extends Base {
 	 * @param int $days_ahead Number of days ahead to include.
 	 * @param int $limit      Maximum results.
 	 * @param int $days_back  Number of days back to include.
+	 * @param bool $members_only Skip volunteer milestones for the board dashboard.
 	 * @return array
 	 */
-	public function get_upcoming_anniversaries_data( int $days_ahead, int $limit, int $days_back = 0 ): array {
+	public function get_upcoming_anniversaries_data( int $days_ahead, int $limit, int $days_back = 0, bool $members_only = false ): array {
 		$today        = new \DateTimeImmutable( 'today', wp_timezone() );
 		$window_start = $today->modify( '-' . max( 0, $days_back ) . ' days' );
 		$cutoff       = $today->modify( '+' . max( 0, $days_ahead ) . ' days' );
@@ -368,90 +369,20 @@ class Reminders extends Base {
 			return [];
 		}
 
-		// Phase 2: Batch-fetch only the meta we need for date math
-		global $wpdb;
-		$id_placeholders = implode( ',', array_fill( 0, count( $person_ids ), '%d' ) );
-		// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$meta_rows = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT post_id, meta_key, meta_value
-				FROM {$wpdb->postmeta}
-				WHERE post_id IN ($id_placeholders)
-				AND meta_key IN ('lid-sinds', 'huidig-vrijwilliger')",
-				...$person_ids
-			)
-		);
-		// phpcs:enable
-
-		$meta_map = [];
-		foreach ( $meta_rows as $row ) {
-			$meta_map[ (int) $row->post_id ][ $row->meta_key ] = $row->meta_value;
-		}
-
-		// Phase 3: Do date math on meta values only — identify matching person IDs
-		$matched_ids = [];
+		$build       = fn() => $this->anniversary_candidates( $person_ids, $members_only, $milestones, $window_start, $cutoff );
+		$preliminary = $members_only ? \Rondo\People\PersonAggregates::remember(
+			'member_milestones',
+			$person_ids,
+			[ $window_start->format( 'Ymd' ), $cutoff->format( 'Ymd' ), wp_timezone_string(), $milestones['member'] ],
+			$build
+		) : $build();
 		$results     = [];
-
-		$volunteer_ids = [];
-		foreach ( $person_ids as $person_id ) {
-			if ( ! empty( $meta_map[ $person_id ]['huidig-vrijwilliger'] ) ) {
-				$volunteer_ids[] = $person_id;
-			}
-		}
-		$volunteer_start_dates = $this->get_cached_volunteer_start_dates_for_people( $volunteer_ids );
-
-		// Collect preliminary results with just IDs (no WP_Post loading yet)
-		$preliminary = [];
-		foreach ( $person_ids as $person_id ) {
-			$member_since      = $this->normalize_iso_date_string( $meta_map[ $person_id ]['lid-sinds'] ?? '' );
-			$member_start_date = null;
-			if ( ! empty( $member_since ) ) {
-				$member_start_date = \DateTimeImmutable::createFromFormat( '!Y-m-d', $member_since, wp_timezone() );
-			}
-
-			if ( $member_start_date ) {
-				foreach ( $milestones['member'] as $milestone_years ) {
-					$anniversary_date = $this->calculate_anniversary_date( $member_start_date, $milestone_years );
-					if ( $anniversary_date && $anniversary_date >= $window_start && $anniversary_date <= $cutoff ) {
-						$matched_ids[ $person_id ] = true;
-						$preliminary[]             = [
-							'person_id'       => $person_id,
-							'type'            => 'member',
-							'milestone_years' => $milestone_years,
-							'start_date'      => $member_start_date,
-						];
-					}
-				}
-			}
-
-			if ( ! empty( $meta_map[ $person_id ]['huidig-vrijwilliger'] ) ) {
-				$vol_start = $volunteer_start_dates[ $person_id ] ?? '';
-				if ( ! empty( $vol_start ) ) {
-					$volunteer_start_date = \DateTimeImmutable::createFromFormat( '!Y-m-d', $vol_start, wp_timezone() );
-					if ( $volunteer_start_date ) {
-						foreach ( $milestones['volunteer'] as $milestone_years ) {
-							$anniversary_date = $this->calculate_anniversary_date( $volunteer_start_date, $milestone_years );
-							if ( $anniversary_date && $anniversary_date >= $window_start && $anniversary_date <= $cutoff ) {
-								$matched_ids[ $person_id ] = true;
-								$preliminary[]             = [
-									'person_id'       => $person_id,
-									'type'            => 'volunteer',
-									'milestone_years' => $milestone_years,
-									'start_date'      => $volunteer_start_date,
-								];
-							}
-						}
-					}
-				}
-			}
-		}
-
 		if ( empty( $preliminary ) ) {
 			return [];
 		}
 
 		// Phase 4: Load full WP_Post objects only for matched people
-		$matched_id_list = array_keys( $matched_ids );
+		$matched_id_list = array_unique( array_column( $preliminary, 'person_id' ) );
 		$people          = get_posts(
 			[
 				'post_type'              => 'person',
@@ -516,6 +447,93 @@ class Reminders extends Base {
 		}
 
 		return $results;
+	}
+
+	private function anniversary_candidates( array $person_ids, bool $members_only, array $milestones, \DateTimeImmutable $window_start, \DateTimeImmutable $cutoff ): array {
+		// Phase 2: Batch-fetch only the meta we need for date math
+		global $wpdb;
+		$id_placeholders = implode( ',', array_fill( 0, count( $person_ids ), '%d' ) );
+		// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$meta_rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT post_id, meta_key, meta_value
+				FROM {$wpdb->postmeta}
+				WHERE post_id IN ($id_placeholders)
+				AND meta_key IN ('lid-sinds', 'huidig-vrijwilliger')",
+				...$person_ids
+			)
+		);
+		// phpcs:enable
+
+		$meta_map = [];
+		foreach ( $meta_rows as $row ) {
+			$meta_map[ (int) $row->post_id ][ $row->meta_key ] = $row->meta_value;
+		}
+
+		// Phase 3: Do date math on meta values only — identify matching person IDs
+
+		$volunteer_ids = [];
+		foreach ( $person_ids as $person_id ) {
+			if ( ! $members_only && ! empty( $meta_map[ $person_id ]['huidig-vrijwilliger'] ) ) {
+				$volunteer_ids[] = $person_id;
+			}
+		}
+		$volunteer_start_dates = $this->get_cached_volunteer_start_dates_for_people( $volunteer_ids );
+
+		// Collect preliminary results with just IDs (no WP_Post loading yet)
+		$timezone    = wp_timezone();
+		$first_year  = (int) $window_start->format( 'Y' );
+		$last_year   = (int) $cutoff->format( 'Y' );
+		$preliminary = [];
+		foreach ( $person_ids as $person_id ) {
+			$member_since      = $this->normalize_iso_date_string( $meta_map[ $person_id ]['lid-sinds'] ?? '' );
+			$member_start_date = null;
+			if ( ! empty( $member_since ) ) {
+				$member_start_date = \DateTimeImmutable::createFromFormat( '!Y-m-d', $member_since, $timezone );
+			}
+
+			if ( $member_start_date ) {
+				$year = (int) $member_start_date->format( 'Y' );
+				foreach ( $milestones['member'] as $milestone_years ) {
+					// Fractional milestones and month overflow can cross into the next year.
+					$target = $year + (int) floor( $milestone_years );
+					if ( $target > $last_year || $target + 1 < $first_year ) {
+						continue;
+					}
+					$anniversary_date = $this->calculate_anniversary_date( $member_start_date, $milestone_years );
+					if ( $anniversary_date && $anniversary_date >= $window_start && $anniversary_date <= $cutoff ) {
+						$preliminary[] = [
+							'person_id'       => $person_id,
+							'type'            => 'member',
+							'milestone_years' => $milestone_years,
+							'start_date'      => $member_start_date,
+						];
+					}
+				}
+			}
+
+			if ( ! $members_only && ! empty( $meta_map[ $person_id ]['huidig-vrijwilliger'] ) ) {
+				$vol_start = $volunteer_start_dates[ $person_id ] ?? '';
+				if ( ! empty( $vol_start ) ) {
+					$volunteer_start_date = \DateTimeImmutable::createFromFormat( '!Y-m-d', $vol_start, $timezone );
+					if ( $volunteer_start_date ) {
+						foreach ( $milestones['volunteer'] as $milestone_years ) {
+							$anniversary_date = $this->calculate_anniversary_date( $volunteer_start_date, $milestone_years );
+							if ( $anniversary_date && $anniversary_date >= $window_start && $anniversary_date <= $cutoff ) {
+								$preliminary[] = [
+									'person_id'       => $person_id,
+									'type'            => 'volunteer',
+									'milestone_years' => $milestone_years,
+									'start_date'      => $volunteer_start_date,
+								];
+							}
+						}
+					}
+				}
+			}
+		}
+
+		return $preliminary;
 	}
 
 	/**
@@ -661,14 +679,17 @@ class Reminders extends Base {
 			return [];
 		}
 
-		update_meta_cache( 'post', $person_ids );
+		$meta = \Rondo\Fields\NativeFieldStorage::post_meta_snapshot( $person_ids, [ 'vrijwilliger-sinds', self::VOLUNTEER_START_DATE_META_KEY ] );
+		if ( $meta === null ) {
+			update_meta_cache( 'post', $person_ids );
+		}
 		$cached  = [];
 		$missing = [];
 
 		foreach ( $person_ids as $person_id ) {
-			$manual_raw  = trim( (string) get_post_meta( $person_id, 'vrijwilliger-sinds', true ) );
-			$manual_date = $this->normalize_iso_date_string( $manual_raw );
-			$cached_raw  = trim( (string) get_post_meta( $person_id, self::VOLUNTEER_START_DATE_META_KEY, true ) );
+			$manual_raw  = $meta === null ? get_post_meta( $person_id, 'vrijwilliger-sinds', true ) : ( $meta[ $person_id ]['vrijwilliger-sinds'][0] ?? '' );
+			$manual_date = $this->normalize_iso_date_string( (string) $manual_raw );
+			$cached_raw  = trim( (string) ( $meta === null ? get_post_meta( $person_id, self::VOLUNTEER_START_DATE_META_KEY, true ) : ( $meta[ $person_id ][ self::VOLUNTEER_START_DATE_META_KEY ][0] ?? '' ) ) );
 			if ( self::VOLUNTEER_START_DATE_NONE === $cached_raw ) {
 				if ( $manual_date !== null ) {
 					$cached[ $person_id ] = $manual_date;
@@ -703,6 +724,7 @@ class Reminders extends Base {
 			return $cached;
 		}
 
+		update_meta_cache( 'post', $missing );
 		$calculated = $this->get_oldest_work_history_start_dates_for_people( $missing );
 		foreach ( $missing as $person_id ) {
 			if ( ! empty( $calculated[ $person_id ] ) ) {

@@ -188,12 +188,12 @@ class MemberMediaTest extends RondoTestCase {
 		$this->assertSame( 403, rest_do_request( $request )->get_status() );
 	}
 
-	public function test_new_member_uploads_are_private_and_generic_linking_cannot_bypass_storage(): void {
-		$person = $this->createPerson();
-		$path   = wp_tempnam( 'synthetic.png' );
-		$image  = imagecreatetruecolor( 320, 240 );
+	private function upload_portrait( int $person, string $source ): int {
+		$path  = wp_tempnam( 'synthetic.png' );
+		$image = imagecreatetruecolor( 320, 240 );
 		imagepng( $image, $path );
 		$request = new \WP_REST_Request( 'POST', '/rondo/v1/people/' . $person . '/photo' );
+		$request->set_param( 'source', $source );
 		$request->set_file_params(
 			[
 				'file' => [
@@ -209,6 +209,81 @@ class MemberMediaTest extends RondoTestCase {
 		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
 		$id                  = $response->get_data()['attachment_id'];
 		$this->attachments[] = $id;
+		return $id;
+	}
+
+	private function remove_portrait( int $person ): \WP_REST_Response {
+		$request = new \WP_REST_Request( 'DELETE', '/rondo/v1/people/' . $person . '/photo' );
+		$request->set_param( 'knvb_id', 'TEST123' );
+		return rest_do_request( $request );
+	}
+
+	public function test_sportlink_removal_deletes_original_and_generated_files_only_once(): void {
+		$person = $this->createPerson( [], [ 'knvb_id' => 'TEST123' ] );
+		$id     = $this->upload_portrait( $person, 'sportlink' );
+		$dir    = dirname( get_attached_file( $id ) );
+		$this->assertGreaterThan( 1, count( glob( $dir . '/*' ) ) );
+		$this->assertSame( 'deleted', $this->remove_portrait( $person )->get_data()['outcome'] );
+		$this->assertNull( get_post( $id ) );
+		$this->assertDirectoryDoesNotExist( $dir );
+		$this->assertSame( 'absent', $this->remove_portrait( $person )->get_data()['outcome'] );
+	}
+
+	public function test_verified_migrated_import_removes_legacy_derivatives_and_preserves_unrelated_files(): void {
+		$person = $this->createPerson( [], [ 'knvb_id' => 'TEST123' ] );
+		$id     = $this->photo( $person );
+		set_post_thumbnail( $person, $id );
+		$source = get_attached_file( $id );
+		$legacy = str_replace( '.png', '-99x99.png', $source );
+		copy( $source, $legacy );
+		$this->assertTrue( MemberMediaMigration::migrate( $id ) );
+		\Rondo\Users\ProfileChangeLog::record_photo( $person, 0, $id, 'sportlink' );
+		$dir           = dirname( get_attached_file( $id ) );
+		$unrelated     = $dir . '/unrelated.png';
+		$this->files[] = $unrelated;
+		copy( get_attached_file( $id ), $unrelated );
+		$this->assertFileExists( $dir . '/' . basename( $legacy ) );
+		$this->assertSame( 'deleted', $this->remove_portrait( $person )->get_data()['outcome'] );
+		$this->assertNull( get_post( $id ) );
+		$this->assertSame( [ $unrelated ], glob( $dir . '/*' ) );
+	}
+
+	public function test_failed_file_cleanup_retries_without_deleting_replacement(): void {
+		$person = $this->createPerson( [], [ 'knvb_id' => 'TEST123' ] );
+		$id     = $this->upload_portrait( $person, 'sportlink' );
+		$main   = get_attached_file( $id );
+		$deny   = static fn( $path ) => $path === $main ? '' : $path;
+		add_filter( 'wp_delete_file', $deny );
+		try {
+			$this->assertSame( 500, $this->remove_portrait( $person )->get_status() );
+			$this->assertFileExists( $main );
+		} finally {
+			remove_filter( 'wp_delete_file', $deny );
+		}
+		$new = $this->upload_portrait( $person, 'manual' );
+		$this->assertSame( 'deleted', $this->remove_portrait( $person )->get_data()['outcome'] );
+		$this->assertDirectoryDoesNotExist( dirname( $main ) );
+		$this->assertSame( $new, get_post_thumbnail_id( $person ) );
+		$this->assertFileExists( get_attached_file( $new ) );
+	}
+
+	public function test_sportlink_removal_preserves_gallery_and_file_references(): void {
+		$other = $this->createPerson();
+		foreach ( [ 'photo_gallery', 'media_attachment_id' ] as $key ) {
+			$person = $this->createPerson( [], [ 'knvb_id' => 'TEST123' ] );
+			$id     = $this->upload_portrait( $person, 'sportlink' );
+			$main   = get_attached_file( $id );
+			update_post_meta( $other, $key, $key === 'photo_gallery' ? [ $id ] : $id );
+			$this->assertSame( 'deleted', $this->remove_portrait( $person )->get_data()['outcome'] );
+			$this->assertSame( 0, (int) get_post_thumbnail_id( $person ) );
+			$this->assertSame( 'attachment', get_post_type( $id ) );
+			$this->assertFileExists( $main );
+		}
+	}
+
+	public function test_new_member_uploads_are_private_and_generic_linking_cannot_bypass_storage(): void {
+		$person = $this->createPerson();
+		$id     = $this->upload_portrait( $person, 'manual' );
 		$this->assertTrue( MemberMediaMigration::verify( $id ) );
 		$this->assertSame( 'Ledenfoto', get_the_title( $id ) );
 		$this->assertMatchesRegularExpression( '/^member-[a-f0-9]{32}\.png$/', basename( get_attached_file( $id ) ) );

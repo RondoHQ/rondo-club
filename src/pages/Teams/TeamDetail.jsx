@@ -24,7 +24,7 @@ export default function TeamDetail() {
   const { data: team, isLoading, error } = useQuery({
     queryKey: ['team', id],
     queryFn: async () => {
-      const response = await wpApi.getTeam(id, { _embed: true });
+      const response = await wpApi.getTeam(id, { _fields: 'id,title,status,parent,fields' });
       return response.data;
     },
   });
@@ -42,9 +42,9 @@ export default function TeamDetail() {
 
   // Fetch parent team if exists
   const { data: parentTeam } = useQuery({
-    queryKey: ['team', team?.parent],
+    queryKey: ['team', team?.parent, 'summary'],
     queryFn: async () => {
-      const response = await wpApi.getTeam(team.parent, { _embed: true });
+      const response = await wpApi.getTeam(team.parent, { _fields: 'id,title' });
       return response.data;
     },
     enabled: !!team?.parent,
@@ -54,7 +54,7 @@ export default function TeamDetail() {
   const { data: childTeams = [] } = useQuery({
     queryKey: ['team-children', id],
     queryFn: async () => {
-      const response = await wpApi.getTeams({ parent: id, per_page: 100, _embed: true });
+      const response = await wpApi.getTeams({ parent: id, per_page: 100, _embed: 'wp:featuredmedia', _fields: 'id,title,featured_media,_links,_embedded' });
       return response.data;
     },
   });

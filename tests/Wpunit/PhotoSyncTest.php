@@ -166,9 +166,48 @@ class PhotoSyncTest extends RondoTestCase {
 			$this->assertSame( 'imported', $entry['sync_status'] );
 			$this->assertSame( $attachment, $entry['changes'][0]['new_attachment_id'] );
 			$this->assertNull( PhotoSync::status( $id ) );
+			$other = $this->createPerson();
+			update_post_meta( $other, '_thumbnail_id', $attachment );
+			$delete = new \WP_REST_Request( 'DELETE', '/rondo/v1/people/' . $id . '/photo' );
+			$this->assertSame( 400, $server->dispatch( $delete )->get_status() );
+			$delete->set_param( 'knvb_id', 'TEST123' );
+			$this->assertSame( 'deleted', $server->dispatch( $delete )->get_data()['outcome'] );
+			$this->assertSame( 'absent', $server->dispatch( $delete )->get_data()['outcome'] );
+			$this->assertSame( 0, (int) get_post_thumbnail_id( $id ) );
+			$this->assertSame( $attachment, (int) get_post_thumbnail_id( $other ) );
+			$this->assertSame( 'attachment', get_post_type( $attachment ) );
+			$this->assertSame( $before + 2, ProfileChangeLog::recent()['total'] );
 		} finally {
 			wp_delete_attachment( $attachment, true );
 		}
+	}
+
+	public function test_delete_preserves_manual_unknown_and_foreign_photos_and_checks_identity(): void {
+		$id      = $this->queued_person();
+		$photo   = (int) get_post_thumbnail_id( $id );
+		$server  = $this->bootRestControllers( [ People::class ] );
+		$request = new \WP_REST_Request( 'DELETE', '/rondo/v1/people/' . $id . '/photo' );
+		$request->set_param( 'knvb_id', 'OTHER' );
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'subscriber' ] ) );
+		$this->assertSame( 403, $server->dispatch( $request )->get_status() );
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$this->assertSame( 409, $server->dispatch( $request )->get_status() );
+		$request->set_param( 'knvb_id', 'TEST123' );
+		$this->assertSame( 'manual_photo_protected', $server->dispatch( $request )->get_data()['outcome'] );
+		delete_post_meta( $id, PhotoSync::META );
+		ProfileChangeLog::record_photo( $id, 0, $photo, 'sportlink' );
+		$this->assertSame( 'unverified_photo', $server->dispatch( $request )->get_data()['outcome'] );
+		wp_update_post(
+			[
+				'ID'          => $photo,
+				'post_parent' => $id,
+			]
+		);
+		ProfileChangeLog::record_photo( $id, 0, $photo, 'rondo' );
+		$this->assertSame( 'unverified_photo', $server->dispatch( $request )->get_data()['outcome'] );
+		$this->assertSame( $photo, (int) get_post_thumbnail_id( $id ) );
+		ProfileChangeLog::record_photo( $id, 0, $photo, 'sportlink' );
+		$this->assertSame( 'deleted', $server->dispatch( $request )->get_data()['outcome'] );
 	}
 
 	public function test_stale_revision_and_wrong_identity_are_rejected(): void {

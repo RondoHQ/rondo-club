@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, CreditCard, ExternalLink, Loader2, Plus, Trash2, UserRound } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, CreditCard, ExternalLink, FileText, Loader2, Plus, Trash2, UserRound } from 'lucide-react';
 import { ContentLoadingSpinner } from '@/components/LoadingSpinner';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import {
@@ -180,6 +180,16 @@ export default function TournamentEntry() {
         <div className="grid gap-3 md:grid-cols-2">{entry.tournament.schedule.map((row, index) => <div key={index} className="rounded-lg bg-gray-50 p-3 text-sm dark:bg-gray-800"><strong className="text-gray-900 dark:text-gray-100">{row.age_group}</strong><span className="mt-1 block text-gray-600 dark:text-gray-300">{formatTournamentDate(row.start_datetime, true)}{row.location ? ` · ${row.location}` : ''}</span></div>)}</div>
         <div className="grid gap-3 md:grid-cols-2">{entry.tournament.pricing_rules.map((row, index) => <div key={index} className="text-sm text-gray-600 dark:text-gray-300">O{row.min_age} t/m O{row.max_age}: <strong>{formatTournamentCurrency(row.amount)} per team</strong>{row.game_format ? ` · ${row.game_format}` : ''}</div>)}</div>
       </section>
+      {entry.tournament.program_message || entry.tournament.program_url || entry.tournament.program_attachment_url ? (
+        <section className="card space-y-4 p-5">
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Toernooiprogramma</h2>
+          {entry.tournament.program_message ? <div className="whitespace-pre-line text-sm text-gray-700 dark:text-gray-300">{entry.tournament.program_message}</div> : null}
+          <div className="flex flex-wrap gap-3">
+            {entry.tournament.program_attachment_url ? <a className="btn-secondary inline-flex items-center" href={entry.tournament.program_attachment_url} target="_blank" rel="noreferrer"><FileText className="mr-2 h-4 w-4" />Programmaboekje (PDF)<ExternalLink className="ml-2 h-4 w-4" /></a> : null}
+            {entry.tournament.program_url ? <a className="btn-secondary inline-flex items-center" href={entry.tournament.program_url} target="_blank" rel="noreferrer">Open programma<ExternalLink className="ml-2 h-4 w-4" /></a> : null}
+          </div>
+        </section>
+      ) : null}
       {entry.parent_entry_id ? <Link className="inline-flex min-h-11 items-center text-bright-cobalt underline dark:text-electric-cyan" to={`/mijn-toernooien/${entry.parent_entry_id}`}>Alle inschrijvingen van dit team</Link> : null}
       {entry.additional_entries?.length ? <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Oorspronkelijke inschrijving</h2> : null}
       {entry.registration_status === 'submitted' ? <SubmittedEntry entry={entry} /> : entry.can_edit ? <EntryEditor key={`${entry.id}:${entry.version}`} entry={entry} /> : <div className="card p-5 text-sm text-amber-700 dark:text-amber-300">De interne deadline is verstreken. De toernooicoördinator kan de deadline verlengen.</div>}

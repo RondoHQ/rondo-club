@@ -158,7 +158,10 @@ class AccessControl {
 	 */
 	private static $visible_person_ids_cache = [];
 
-	public function __construct() {
+	public function __construct( bool $register_hooks = true ) {
+		if ( ! $register_hooks ) {
+			return;
+		}
 		add_filter( 'rest_pre_dispatch', [ $this, 'guard_section_routes' ], 10, 3 );
 		// Block person editing for users without the right capabilities
 		add_filter( 'map_meta_cap', [ $this, 'restrict_person_editing' ], 10, 4 );
@@ -188,8 +191,8 @@ class AccessControl {
 		if ( UserRoles::is_entree() ) {
 			$method = $request->get_method();
 			$read   = in_array( $method, [ 'GET', 'HEAD' ], true );
-			$allow  = $read && preg_match( '#^/rondo/v1/(?:user/me|version|access-events/matches|access-events/[1-9][0-9]*/stats)/?$#', $route );
-			$allow  = $allow || ( $method === 'POST' && preg_match( '#^/rondo/v1/(?:access-events/select|access-events/[1-9][0-9]*/scan|membership-passes/verify)/?$#', $route ) );
+			$allow  = $read && preg_match( '#^/rondo/v1/(?:user/me|version|ticket-stations|ticket-stations/counts|access-events/matches|access-events/[1-9][0-9]*/stats)/?$#', $route );
+			$allow  = $allow || ( $method === 'POST' && preg_match( '#^/rondo/v1/(?:ticket-stations/(?:scan|recover)|access-events/select|access-events/[1-9][0-9]*/scan|membership-passes/verify)/?$#', $route ) );
 			if ( ! $allow ) {
 				return new \WP_Error( 'rondo_entree_only', 'Dit entree-account kan alleen de scanner gebruiken.', [ 'status' => 403 ] );
 			}
@@ -728,24 +731,7 @@ class AccessControl {
 		);
 		$players = [];
 		if ( $teams ) {
-			$candidates = get_posts(
-				[
-					'post_type'        => 'person',
-					'post_status'      => 'publish',
-					'posts_per_page'   => -1,
-					'fields'           => 'ids',
-					'suppress_filters' => true,
-					'meta_query'       => [
-						[
-							'key'     => 'work_history',
-							'value'   => 0,
-							'compare' => '>',
-							'type'    => 'NUMERIC',
-						],
-					],
-				]
-			);
-			update_meta_cache( 'post', $candidates );
+			$candidates = WorkHistory::candidates_for_teams( $teams );
 			foreach ( $candidates as $person_id ) {
 				foreach ( \Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' ) ?: [] as $job ) {
 					if ( is_array( $job )
@@ -779,20 +765,54 @@ class AccessControl {
 	 * @return bool Whether the user may view this person.
 	 */
 	public static function can_view_person( $person_id, $user_id = null ) {
+		return self::person_viewer( $user_id )( (int) $person_id );
+	}
+
+	/**
+	 * The can_view_person() rule as a check for many people, so that what the user may see is
+	 * looked up once. Do not keep the check beyond the list it was made for.
+	 *
+	 * @param int|null $user_id User ID (optional, defaults to current user).
+	 * @return callable(int): bool
+	 */
+	public static function person_viewer( $user_id = null ): callable {
 		$user_id = $user_id ?? get_current_user_id();
-
 		if ( ! $user_id ) {
-			return false;
+			return static fn( int $person_id ): bool => false;
 		}
-
 		$scope = self::person_scope( $user_id );
 		if ( $scope === null ) {
-			return true;
+			return static fn( int $person_id ): bool => true;
 		}
 		if ( isset( $scope['age_groups'] ) ) {
-			return in_array( \Rondo\Fields\Fields::get_for_post( $person_id, 'leeftijdsgroep' ), $scope['age_groups'], true );
+			return static fn( int $person_id ): bool => in_array( \Rondo\Fields\Fields::get_for_post( $person_id, 'leeftijdsgroep' ), $scope['age_groups'], true );
 		}
-		return in_array( (int) $person_id, $scope['post__in'], true );
+		$visible = array_fill_keys( array_map( 'intval', $scope['post__in'] ), true );
+		return static fn( int $person_id ): bool => isset( $visible[ $person_id ] );
+	}
+
+	/**
+	 * Keep only the published people the current user may view.
+	 *
+	 * @param mixed $person_ids Person IDs from a request or a stored relation.
+	 * @return int[]
+	 */
+	public static function filter_viewable_people( $person_ids ): array {
+		$can_view = self::person_viewer();
+		return array_values(
+			array_filter(
+				array_unique( array_map( 'intval', (array) $person_ids ) ),
+				static fn( $id ) => $id > 0
+					&& get_post_type( $id ) === 'person'
+					&& get_post_status( $id ) === 'publish'
+					&& $can_view( $id )
+			)
+		);
+	}
+
+	/** Whether the current user works for the club, as kader or as a coordinator, beyond their own household. */
+	public static function is_staff(): bool {
+		return is_user_logged_in() && ! UserRoles::is_entree() && ( UserRoles::is_kader() || ! self::is_scoped_member() );
 	}
 
 	/**

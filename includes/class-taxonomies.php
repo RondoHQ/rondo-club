@@ -278,7 +278,7 @@ class Taxonomies {
 	 *
 	 * @return WP_Term|null The current season term or null if not set
 	 */
-	public function get_current_season() {
+	public static function get_current_season() {
 		$terms = get_terms(
 			[
 				'taxonomy'   => 'seizoen',

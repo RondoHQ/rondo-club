@@ -1,3 +1,8 @@
+<?php
+if ( is_user_logged_in() ) {
+	nocache_headers();
+}
+?>
 <!DOCTYPE html>
 <html <?php language_attributes(); ?> translate="no">
 <head>
@@ -16,6 +21,7 @@
 		</div>
 	</div>
 	
+	<?php rondo_render_account_data(); ?>
 	<?php wp_footer(); ?>
 </body>
 </html>

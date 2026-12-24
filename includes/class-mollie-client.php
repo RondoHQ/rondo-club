@@ -44,6 +44,25 @@ class MollieClient {
 	}
 
 	/**
+	 * Get a client for one configured Mollie account.
+	 *
+	 * @param string $account_id Account ID from the finance settings.
+	 * @return MollieApiClient Configured client, or the double supplied by the filter in tests.
+	 * @throws \RuntimeException When the account has no API key.
+	 */
+	public static function for_account( string $account_id ): MollieApiClient {
+		$client = apply_filters( 'rondo_mollie_api_client', null, $account_id );
+		if ( $client instanceof MollieApiClient ) {
+			return $client;
+		}
+		$api_key = FinanceServices::mollie()->get_mollie_api_key_for_account( $account_id );
+		if ( $api_key === '' ) {
+			throw new \RuntimeException( 'No Mollie API key for account ' . esc_html( $account_id ) );
+		}
+		return ( new self( $api_key ) )->get();
+	}
+
+	/**
 	 * Get the configured MollieApiClient instance.
 	 *
 	 * @return MollieApiClient Configured client ready for API calls.

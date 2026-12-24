@@ -63,6 +63,16 @@ class Users extends Base {
 			]
 		);
 
+		register_rest_route(
+			'rondo/v1',
+			'/users/login-statistics',
+			[
+				'methods'             => \WP_REST_Server::READABLE,
+				'callback'            => [ \Rondo\Users\LoginStatistics::class, 'daily' ],
+				'permission_callback' => [ $this, 'check_admin_permission' ],
+			]
+		);
+
 		// Recent public activation errors (admin only).
 		register_rest_route(
 			'rondo/v1',
@@ -119,7 +129,7 @@ class Users extends Base {
 			[
 				'methods'             => \WP_REST_Server::READABLE,
 				'callback'            => [ $this, 'search_users' ],
-				'permission_callback' => 'is_user_logged_in',
+				'permission_callback' => [ $this, 'can_search_users' ],
 				'args'                => [
 					'q' => [
 						'required'          => true,
@@ -491,6 +501,21 @@ class Users extends Base {
 		);
 	}
 
+	/** Accounts are picked by staff, and by members who reserve a room and choose presenters. */
+	public function can_search_users(): bool {
+		return is_user_logged_in()
+			&& ( \Rondo\Core\AccessControl::is_staff()
+				|| ( \Rondo\Config\FeatureToggles::can_access( 'rooms' )
+					&& ( \Rondo\Rooms\BookingEligibility::for_user( get_current_user_id() ) || $this->has_upcoming_booking( get_current_user_id() ) ) ) );
+	}
+
+	/** Holders keep managing a reservation after the role they made it for has ended. */
+	private function has_upcoming_booking( int $user_id ): bool {
+		$now      = current_datetime();
+		$bookings = ( new \Rondo\Rooms\BookingService() )->bookings_between( $now, $now->modify( '+5 years' ), $user_id );
+		return in_array( 'confirmed', array_column( $bookings, 'status' ), true );
+	}
+
 	/**
 	 * Search users for sharing functionality.
 	 *
@@ -504,10 +529,12 @@ class Users extends Base {
 			return rest_ensure_response( [] );
 		}
 
-		$users = get_users(
+		// Only kader finds and recognizes accounts by e-mail address.
+		$with_email = \Rondo\Core\UserRoles::is_kader();
+		$users      = get_users(
 			[
 				'search'         => '*' . $query . '*',
-				'search_columns' => [ 'user_login', 'user_email', 'display_name' ],
+				'search_columns' => $with_email ? [ 'user_login', 'user_email', 'display_name' ] : [ 'display_name' ],
 				'number'         => 10,
 				'exclude'        => [ get_current_user_id() ],
 			]
@@ -518,9 +545,8 @@ class Users extends Base {
 			$result[] = [
 				'id'           => $user->ID,
 				'display_name' => $user->display_name,
-				'email'        => $user->user_email,
 				'avatar_url'   => get_avatar_url( $user->ID, [ 'size' => 48 ] ),
-			];
+			] + ( $with_email ? [ 'email' => $user->user_email ] : [] );
 		}
 
 		return rest_ensure_response( $result );

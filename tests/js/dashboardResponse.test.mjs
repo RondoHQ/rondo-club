@@ -12,10 +12,10 @@ const workspace = () => ({
 });
 const response = data => ({ data, status: 200, headers: { 'content-type': 'application/json' } });
 
-test('valid empty lists, populated counters and the default birthday period retain their data', () => {
+test('valid zero and populated counters and the default birthday period retain their data', () => {
   for (const [kind, data] of [
-    ['workspace', workspace()], ['invoices', []], ['invoices', [{ status: 'sent' }]],
-    ['fees', { members: [] }], ['fees', { members: [{ final_fee: '12.50' }] }],
+    ['workspace', workspace()], ['invoices', { count: 0 }], ['invoices', { count: 12 }],
+    ['fees', { count: 0 }], ['fees', { count: 7 }],
   ]) assert.equal(readDashboardResponse(response(data), kind), data);
   const data = workspace();
   delete data.layout.birthday_days;
@@ -34,6 +34,9 @@ test('invalid success bodies and missing nested collections are rejected before 
     { ...workspace(), birthdays: [null] }, { ...workspace(), birthdays: [{ team_ids: null }] },
     { ...workspace(), training: [{ start: null }] }, { ...workspace(), teams: {} },
   ]) assert.throws(() => readDashboardResponse(response(data), 'workspace'));
+  for (const count of [-1, 0.5, '2', null, NaN, Infinity]) {
+    for (const kind of ['fees', 'invoices']) assert.throws(() => readDashboardResponse(response({ count }), kind));
+  }
   assert.throws(() => readDashboardResponse(response([null]), 'invoices'));
   assert.throws(() => readDashboardResponse(response([{}]), 'invoices'));
   assert.throws(() => readDashboardResponse(response({ members: null }), 'fees'));
@@ -41,7 +44,7 @@ test('invalid success bodies and missing nested collections are rejected before 
 });
 
 test('real Axios/QueryClient reject HTML once, retain no bad data, and recover on explicit retry', async () => {
-  for (const [kind, validData] of [['workspace', workspace()], ['invoices', []], ['fees', { members: [] }]]) {
+  for (const [kind, validData] of [['workspace', workspace()], ['invoices', { count: 0 }], ['fees', { count: 0 }]]) {
     let requests = 0;
     const reports = [];
     const api = axios.create({ adapter: async config => ({
@@ -69,7 +72,7 @@ test('real Axios/QueryClient reject HTML once, retain no bad data, and recover o
 
 test('failed refresh keeps the last valid value without storing the invalid response', async () => {
   const client = new QueryClient();
-  const data = [{ status: 'sent' }];
+  const data = { count: 1 };
   client.setQueryData(['invoices'], data);
   try {
     await assert.rejects(client.fetchQuery({

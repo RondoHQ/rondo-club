@@ -1,5 +1,6 @@
+import { fetchReferences } from '@/api/fetchReferences';
 import { fetchAllPeoplePages } from '../api/fetchAllPeoplePages.js';
-import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { wpApi, prmApi } from '@/api/client';
 import { decodeHtml, formatPersonName, isDutchMobilePhone } from '@/utils/formatters';
 import { trackNoteAdded } from '@/hooks/useEngagementTracking';
@@ -16,11 +17,10 @@ export const peopleKeys = {
   timeline: (id) => [...peopleKeys.detail(id), 'timeline'],
   todos: (id) => [...peopleKeys.detail(id), 'todos'],
   search: (query) => [...peopleKeys.all, 'search', query],
-  reference: (id) => [...peopleKeys.all, 'reference', id],
 };
 
 // Transform person data to include thumbnail and other computed fields
-function transformPerson(person) {
+export function transformPerson(person) {
   // Extract thumbnail from embedded featured media
   const thumbnail = person._embedded?.['wp:featuredmedia']?.[0]?.source_url ||
                     person._embedded?.['wp:featuredmedia']?.[0]?.media_details?.sizes?.thumbnail?.source_url ||
@@ -44,48 +44,37 @@ function transformPerson(person) {
   };
 }
 
-// Hooks
-export function usePeople(params = {}, options = {}) {
-  const { enabled = true } = options;
+function personReference(person) {
+  return {
+    ...person,
+    id: Number(person.id),
+    name: decodeHtml(person.title?.rendered || ''),
+    thumbnail: person.person_summary?.thumbnail || null,
+  };
+}
 
-  return useQuery({
-    queryKey: peopleKeys.list(params),
-    queryFn: async () => {
-      const allPeople = [];
-      let page = 1;
-      const perPage = 100;
+const personOptionFields = 'id,title,person_summary';
 
-      let hasMore = true;
-      while (hasMore) {
-        const response = await wpApi.getPeople({
-          per_page: perPage,
-          page,
-          _embed: true,
-          ...params,
-        });
-
-        const people = response.data.map(transformPerson);
-        allPeople.push(...people);
-
-        // If we got fewer results than per_page, we're on the last page
-        if (people.length < perPage) {
-          hasMore = false;
-          break;
-        }
-
-        // Also check x-wp-totalpages header as a safety check
-        const totalPages = parseInt(response.headers['x-wp-totalpages'] || response.headers['X-WP-TotalPages'] || '0', 10);
-        if (totalPages > 0 && page >= totalPages) {
-          hasMore = false;
-          break;
-        }
-
-        page++;
-      }
-
-      return allPeople;
+export function useTodoPersonOptions(search) {
+  return useInfiniteQuery({
+    queryKey: [...peopleKeys.all, 'todo-options', search],
+    initialPageParam: 1,
+    queryFn: async ({ pageParam }) => {
+      const response = await wpApi.getPeople({
+        search: search || undefined,
+        per_page: 25,
+        page: pageParam,
+        orderby: 'title',
+        order: 'asc',
+        _fields: personOptionFields,
+      });
+      return {
+        people: response.data.map(personReference),
+        next: pageParam < Number(response.headers['x-wp-totalpages']) ? pageParam + 1 : undefined,
+      };
     },
-    enabled,
+    getNextPageParam: page => page.next,
+    staleTime: 60 * 1000,
   });
 }
 
@@ -99,21 +88,9 @@ export function usePersonSearch(query, options = {}) {
       const response = await wpApi.getPeople({
         search: searchQuery,
         per_page: 10,
-        _embed: 'wp:featuredmedia',
-        _fields: 'id,title,_links,_embedded',
+        _fields: personOptionFields,
       });
-
-      return response.data.map((person) => {
-        const thumbnail = person._embedded?.['wp:featuredmedia']?.[0]?.media_details?.sizes?.thumbnail?.source_url
-          || person._embedded?.['wp:featuredmedia']?.[0]?.source_url
-          || null;
-
-        return {
-          id: Number(person.id),
-          name: decodeHtml(person.title?.rendered || ''),
-          thumbnail,
-        };
-      });
+      return response.data.map(personReference);
     },
     enabled: enabled && searchQuery.length >= 2,
     staleTime: 60 * 1000,
@@ -122,30 +99,17 @@ export function usePersonSearch(query, options = {}) {
 }
 
 export function usePeopleByIds(personIds = [], options = {}) {
-  const { enabled = true } = options;
-  const uniqueIds = Array.from(new Set(personIds.map(Number).filter(id => id > 0)));
-  const queries = useQueries({
-    queries: uniqueIds.map(personId => ({
-      queryKey: peopleKeys.reference(personId),
-      queryFn: async () => {
-        const response = await wpApi.getPerson(personId, {
-          _fields: 'id,title,birth_year,is_deceased',
-        });
-        return response.data;
-      },
-      enabled,
-      retry: false,
-      staleTime: 5 * 60 * 1000,
-    })),
+  const { enabled = true, withPhoto = false } = options;
+  const fields = withPhoto ? personOptionFields : 'id,title,birth_year,is_deceased';
+  const ids = [...new Set(personIds.map(Number).filter(id => id > 0))];
+  const { data = [] } = useQuery({
+    queryKey: [...peopleKeys.all, 'references', fields, ids],
+    queryFn: async () => (await fetchReferences(wpApi.getPeople, ids, fields)).map(personReference),
+    enabled: enabled && ids.length > 0,
+    retry: false,
+    staleTime: 5 * 60 * 1000,
   });
-
-  return queries.flatMap((query) => (
-    query.data ? [{
-      ...query.data,
-      id: Number(query.data.id),
-      name: decodeHtml(query.data.title?.rendered || ''),
-    }] : []
-  ));
+  return data;
 }
 
 /**
@@ -209,6 +173,7 @@ export function buildFilteredPeopleParams(filters = {}) {
     type_lid: filters.typeLid || null,
     person_type: filters.personType || null,
     exclude_companies: filters.excludeCompanies || null,
+    ...(filters.listColumns && { list_columns: filters.listColumns }),
     is_sponsor: filters.isSponsor || null,
     knvb_bekend: filters.knvbBekend || null,
     is_parent: filters.isParent || null,
@@ -284,13 +249,19 @@ export function useFilterOptions(options = {}) {
   });
 }
 
-export function usePerson(id, options = {}) {
-  return useQuery({
+export function personDetailQuery(id) {
+  return {
     queryKey: peopleKeys.detail(id),
     queryFn: async () => {
-      const response = await wpApi.getPerson(id, { _embed: true });
+      const response = await wpApi.getPerson(id, { _embed: true, profile_references: 1 });
       return transformPerson(response.data);
     },
+  };
+}
+
+export function usePerson(id, options = {}) {
+  return useQuery({
+    ...personDetailQuery(id),
     enabled: !!id,
     ...options,
   });
@@ -310,15 +281,26 @@ export function useAddParentRelationship(childId) {
   });
 }
 
-export function usePersonTimeline(id) {
-  return useQuery({
-    queryKey: peopleKeys.timeline(id),
-    queryFn: async () => {
-      const response = await prmApi.getPersonTimeline(id);
-      return response.data;
-    },
-    enabled: !!id,
+export function usePersonTimeline(id, expanded = true) {
+  const key = peopleKeys.timeline(id);
+  const full = useQuery({
+    queryKey: key,
+    queryFn: async () => (await prmApi.getPersonTimeline(id)).data,
+    // Keep an opened timeline subscribed so profile edits still refresh its todos.
+    enabled: query => !!id && (expanded || query.state.data !== undefined),
   });
+  const summary = useQuery({
+    queryKey: [...key, 'profile'],
+    queryFn: async () => (await prmApi.getPersonTimeline(id, { view: 'profile' })).data,
+    enabled: !!id && !expanded && !full.data,
+  });
+
+  return {
+    data: full.data ?? summary.data?.todos,
+    count: full.data?.length ?? summary.data?.count,
+    isLoading: full.isLoading,
+    error: full.error,
+  };
 }
 
 export function usePersonTodos(personId) {

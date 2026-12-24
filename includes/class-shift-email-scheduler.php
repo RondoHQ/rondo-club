@@ -398,7 +398,7 @@ class ShiftEmailScheduler {
 		$end          = $this->parse_datetime( (string) get_post_meta( $shift_id, 'end_datetime', true ) );
 		$type_id      = (int) get_post_meta( $shift_id, 'dienst_type_id', true );
 		$assigned     = $this->valid_assigned_person_ids( $shift_id );
-		if ( ! $cancellation || ! $start || ! $end || $type_id <= 0 || empty( $assigned ) ) {
+		if ( ! $cancellation || $cancellation['variant'] === ShiftCancellationService::VARIANT_CORRECTION || ! $start || ! $end || $type_id <= 0 || empty( $assigned ) ) {
 			return $result;
 		}
 

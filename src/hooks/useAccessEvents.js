@@ -40,24 +40,6 @@ export function useAccessEventStats(eventId) {
   });
 }
 
-export function useScanAccessEvent() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async ({ eventId, token }) => {
-      const response = eventId
-        ? await prmApi.scanAccessEvent(eventId, token)
-        : await prmApi.verifyMembershipPassQrToken(token);
-      return response.data;
-    },
-    onSuccess: (data, variables) => {
-      if (variables.eventId && data?.stats) {
-        queryClient.setQueryData(['access-event-stats', variables.eventId], data.stats);
-      }
-    },
-  });
-}
-
 export function useAccessEvents(page) {
   return useQuery({
     queryKey: ['access-events', page],

@@ -83,6 +83,51 @@ class ShiftAssignmentByCoordinatorTest extends RondoTestCase {
 		return rest_get_server()->dispatch( $request );
 	}
 
+	public function test_no_show_note_is_private_and_reversible_without_removing_signup(): void {
+		$shift = $this->create_shift( '-1 day', 2, 'voltooid' );
+		update_post_meta( $shift, 'assigned_persons', [ $this->person_id ] );
+		$mark              = new WP_REST_Request( 'POST', "/rondo/v1/shifts/$shift/no-show" );
+		$mark['person_id'] = $this->person_id;
+		$mark['note']      = '<b>Gebeld</b>, geen antwoord.';
+		$list              = new WP_REST_Request( 'GET', '/rondo/v1/shifts/no-shows' );
+		$editor            = new WP_REST_Request( 'GET', "/wp/v2/dienst-shifts/$shift" );
+		$member            = $this->createRondoUser();
+		wp_set_current_user( $member );
+		$this->assertSame( 403, rest_do_request( $mark )->get_status() );
+		$this->assertSame( 403, rest_do_request( $list )->get_status() );
+		$this->as_coordinator();
+		$this->assertTrue( rest_do_request( $editor )->get_data()['can_mark_no_show'] );
+		$this->assertSame( 200, rest_do_request( $mark )->get_status() );
+		$this->assertSame( 409, rest_do_request( $mark )->get_status() );
+		$rows = rest_do_request( $list )->get_data();
+		$this->assertCount( 1, $rows );
+		$this->assertSame( $this->person_id, $rows[0]['person_id'] );
+		$this->assertSame( 'Gebeld, geen antwoord.', $rows[0]['note'] );
+		$this->assertSame( $rows[0]['note'], rest_do_request( $editor )->get_data()['no_shows'][ $this->person_id ] );
+		wp_set_current_user( $member );
+		$this->assertArrayNotHasKey( 'no_shows', rest_do_request( $editor )->get_data() );
+		$this->as_coordinator();
+		$mark['revert'] = true;
+		$this->assertSame( 200, rest_do_request( $mark )->get_status() );
+		$this->assertSame( [], rest_do_request( $list )->get_data() );
+		$this->assertSame( [ $this->person_id ], \Rondo\Volunteer\ShiftAssignments::person_ids( $shift ) );
+	}
+
+	public function test_no_show_requires_a_current_or_recent_shift_and_an_assignment(): void {
+		$this->as_coordinator();
+		foreach ( [ [ '+1 day', 'open', 400 ], [ '-1 day', 'geannuleerd', 400 ], [ '-5 days', 'voltooid', 410 ] ] as [ $day, $status, $expected ] ) {
+			$shift = $this->create_shift( $day, 1, $status );
+			update_post_meta( $shift, 'assigned_persons', [ $this->person_id ] );
+			$request              = new WP_REST_Request( 'POST', "/rondo/v1/shifts/$shift/no-show" );
+			$request['person_id'] = $this->person_id;
+			$this->assertSame( $expected, rest_do_request( $request )->get_status() );
+		}
+		$shift                = $this->create_shift( '-1 day', 1, 'voltooid' );
+		$request              = new WP_REST_Request( 'POST', "/rondo/v1/shifts/$shift/no-show" );
+		$request['person_id'] = $this->person_id;
+		$this->assertSame( 'person_not_assigned', rest_do_request( $request )->get_data()['code'] );
+	}
+
 	public function test_coordinator_can_assign_a_member(): void {
 		$user_id  = $this->as_coordinator();
 		$response = $this->add_assignee( $this->shift_id, $this->person_id );

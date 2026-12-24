@@ -18,6 +18,11 @@ final class TournamentAssignees {
 
 	/** Supplements inherit the current root assignments; never trust a stale copied snapshot. */
 	public static function for_entry( int $entry_id ): array {
+		return self::resolve( self::stored_for_entry( $entry_id ) );
+	}
+
+	/** Stored assignment rows, without looking up current accounts and addresses. */
+	public static function stored_for_entry( int $entry_id ): array {
 		$entry = get_post( $entry_id );
 		if ( ! $entry || $entry->post_type !== TournamentService::ENTRY_POST_TYPE || $entry->post_status === 'trash' ) {
 			return [];
@@ -31,7 +36,7 @@ final class TournamentAssignees {
 			}
 			$entry_id = (int) $parent->ID;
 		}
-		return self::resolve( Fields::get_for_post( $entry_id, 'assignment_snapshot' ) ?: [] );
+		return Fields::get_for_post( $entry_id, 'assignment_snapshot' ) ?: [];
 	}
 
 	/** Resolve accounts only through their trusted person link, never by email. */

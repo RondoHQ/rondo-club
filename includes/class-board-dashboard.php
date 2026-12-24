@@ -4,13 +4,53 @@
 namespace Rondo\Dashboard;
 
 use Rondo\Core\AccessControl;
+use Rondo\People\PersonAggregates;
 use Rondo\Fees\SeasonKey;
-use Rondo\Fields\Fields;
 use Rondo\Fields\Formatter;
+use Rondo\Fields\NativeFieldStorage;
 use Rondo\Volunteer\VolunteerStatistics;
 use Rondo\VOG\VOGRequirement;
 
 final class BoardDashboard {
+
+	private const REFRESH = 'rondo_refresh_board_counts';
+
+	public static function register_hooks(): void {
+		add_action( self::REFRESH, [ self::class, 'refresh' ] );
+		add_action( 'wp_login', [ self::class, 'on_login' ], 10, 2 );
+	}
+
+	public static function on_login( string $login, \WP_User $user ): void {
+		if ( in_array( 'rondo_bestuur', $user->roles, true ) ) {
+			self::schedule_refresh( $user->ID, 1 );
+		}
+	}
+
+	/** One refresh per active viewer, never an indefinitely recurring job. */
+	public static function schedule_refresh( int $id, int $delay = 4 * MINUTE_IN_SECONDS ): void {
+		if ( wp_using_ext_object_cache() && ! wp_next_scheduled( self::REFRESH, [ $id ] ) ) {
+			wp_schedule_single_event( time() + $delay, self::REFRESH, [ $id ] );
+		}
+	}
+
+	/** Only prime scoped aggregates. Tasks, permissions and personal data stay live. */
+	public static function refresh( int $id ): void {
+		$previous = get_current_user_id();
+		try {
+			wp_set_current_user( $id );
+			if ( ! RoleDashboard::context()['board'] ) {
+				return;
+			}
+			if ( current_user_can( 'ledenadministratie' ) ) {
+				self::membership( true );
+			}
+			if ( current_user_can( 'vog' ) ) {
+				self::vog_counts( true );
+			}
+		} finally {
+			wp_set_current_user( $previous );
+		}
+	}
 
 	/** Return only the board blocks the current user may read. */
 	public static function overview(): array {
@@ -30,26 +70,8 @@ final class BoardDashboard {
 		return $data;
 	}
 
-	/** Query through WordPress and check record visibility again before aggregating. */
-	private static function people( array $meta_query = [] ): array {
-		$people = get_posts(
-			[
-				'post_type'              => 'person',
-				'post_status'            => 'publish',
-				'posts_per_page'         => -1,
-				'no_found_rows'          => true,
-				'suppress_filters'       => false,
-				'update_post_term_cache' => false,
-				'meta_query'             => $meta_query,
-			]
-		);
-		$ids    = array_values( array_filter( wp_list_pluck( $people, 'ID' ), static fn( $id ): bool => AccessControl::can_view_person( (int) $id ) ) );
-		update_meta_cache( 'post', $ids );
-		return $ids;
-	}
-
 	/** Membership dates describe the current season to today, not historical snapshots. */
-	private static function membership(): array {
+	private static function membership( bool $refresh = false ): array {
 		$season = SeasonKey::current();
 		$start  = substr( $season, 0, 4 ) . '-07-01';
 		$today  = current_datetime()->format( 'Y-m-d' );
@@ -62,9 +84,20 @@ final class BoardDashboard {
 			'left'         => 0,
 			'left_unknown' => 0,
 		];
-		foreach ( self::people() as $id ) {
-			$type     = strtolower( trim( (string) Fields::get_for_post( $id, 'type_lid' ) ) );
-			$activity = trim( (string) Fields::get_for_post( $id, 'spelactiviteit' ) );
+		$ids    = DashboardPeople::ids();
+		if ( AccessControl::visible_person_ids_or_null() !== null ) {
+			$ids = array_values( array_filter( $ids, [ AccessControl::class, 'can_view_person' ] ) );
+		}
+		return PersonAggregates::remember( 'membership', $ids, [ $season, $today ], static fn() => self::membership_counts( $ids, $data ), $refresh );
+	}
+
+	private static function membership_counts( array $ids, array $data ): array {
+		$start  = $data['from'];
+		$today  = $data['to'];
+		$people = NativeFieldStorage::read_post_columns( 'person', $ids, [ 'type_lid', 'spelactiviteit', 'lid_sinds', 'lid_tot', 'former_member' ] );
+		foreach ( $people as $person ) {
+			$type     = strtolower( trim( (string) $person['type_lid'] ) );
+			$activity = trim( (string) $person['spelactiviteit'] );
 			// Retain former playing association members for season departures.
 			if ( ! in_array( $type, [ 'bondslid', 'oud bondslid' ], true ) ) {
 				continue;
@@ -72,8 +105,8 @@ final class BoardDashboard {
 			$dates = Formatter::for_wire(
 				'person',
 				[
-					'lid_sinds' => Fields::get_for_post( $id, 'lid_sinds' ),
-					'lid_tot'   => Fields::get_for_post( $id, 'lid_tot' ),
+					'lid_sinds' => $person['lid_sinds'],
+					'lid_tot'   => $person['lid_tot'],
 				]
 				);
 			if ( $activity === '' || $activity === '-' ) {
@@ -83,7 +116,7 @@ final class BoardDashboard {
 				}
 				continue;
 			}
-			if ( $type === 'bondslid' && ! Fields::get_for_post( $id, 'former_member' ) && ( ! $dates['lid_sinds'] || $dates['lid_sinds'] <= $today ) && ( ! $dates['lid_tot'] || $dates['lid_tot'] >= $today ) ) {
+			if ( $type === 'bondslid' && ! $person['former_member'] && ( ! $dates['lid_sinds'] || $dates['lid_sinds'] <= $today ) && ( ! $dates['lid_tot'] || $dates['lid_tot'] >= $today ) ) {
 				++$data['active'];
 			}
 			foreach ( [
@@ -100,7 +133,7 @@ final class BoardDashboard {
 	}
 
 	/** Match the VOG overview: only visible volunteers with a VOG-required role count. */
-	public static function vog_counts(): array {
+	public static function vog_counts( bool $refresh = false ): array {
 		$counts = [
 			'not_submitted_to_justis' => 0,
 			'submitted_to_justis'     => 0,
@@ -112,14 +145,23 @@ final class BoardDashboard {
 		$cutoff = gmdate( 'Y-m-d', strtotime( '-3 years' ) );
 		$soon   = gmdate( 'Y-m-d', strtotime( '+30 days -3 years' ) );
 		$ids    = VOGRequirement::get_required_person_ids();
-		update_meta_cache( 'post', $ids );
-		foreach ( $ids as $id ) {
-			if ( ! AccessControl::can_view_person( $id ) || Fields::get_for_post( $id, 'former_member' ) ) {
+		if ( AccessControl::visible_person_ids_or_null() !== null ) {
+			$ids = array_values( array_filter( $ids, [ AccessControl::class, 'can_view_person' ] ) );
+		}
+		return PersonAggregates::remember( 'vog', $ids, [ $cutoff, $soon ], static fn() => self::count_vog_statuses( $ids, $counts, $cutoff, $soon ), $refresh );
+	}
+
+	private static function count_vog_statuses( array $ids, array $counts, string $cutoff, string $soon ): array {
+		$columns   = NativeFieldStorage::read_post_columns( 'person', $ids, [ 'former_member', 'datum_vog' ] );
+		$submitted = NativeFieldStorage::post_meta_snapshot( $ids, [ 'vog_justis_submitted_date' ] );
+		foreach ( $columns as $id => $person ) {
+			if ( $person['former_member'] ) {
 				continue;
 			}
-			$date = Formatter::for_wire( 'person', [ 'datum_vog' => Fields::get_for_post( $id, 'datum_vog' ) ] )['datum_vog'];
+			$date = Formatter::for_wire( 'person', [ 'datum_vog' => $person['datum_vog'] ] )['datum_vog'];
 			if ( ! $date || $date <= $cutoff ) {
-				$key = get_post_meta( $id, 'vog_justis_submitted_date', true ) ? 'submitted_to_justis' : 'not_submitted_to_justis';
+				$sent = $submitted === null ? get_post_meta( $id, 'vog_justis_submitted_date', true ) : maybe_unserialize( $submitted[ $id ]['vog_justis_submitted_date'][0] ?? '' );
+				$key  = $sent ? 'submitted_to_justis' : 'not_submitted_to_justis';
 				++$counts[ $key ];
 			} elseif ( $date <= $soon ) {
 				++$counts['expiring_soon'];

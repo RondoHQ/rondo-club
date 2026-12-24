@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { readDashboardResponse, retryDashboardRequest } from '@/api/dashboard-response';
 import { reportError } from '@/utils/error-monitoring';
 import {
@@ -23,6 +23,7 @@ import {
   MessageSquarePlus,
   User,
   FileCheck,
+  Ticket,
   QrCode,
   Coins,
   Wallet,
@@ -49,7 +50,7 @@ const getLightLogoUrl = () => `${window.rondoConfig?.themeUrl || ''}/rondo-logo-
 const getDarkLogoUrl = () => `${window.rondoConfig?.themeUrl || ''}/rondo_logo_white.svg`;
 import { useAuth } from '@/hooks/useAuth';
 import { useRouteTitle } from '@/hooks/useDocumentTitle';
-import { useSearch, useDashboard } from '@/hooks/useDashboard';
+import { useSearch } from '@/hooks/useDashboard';
 import { useCurrentUser, useMarkFeedbackIntroSeen } from '@/hooks/useCurrentUser';
 import FeedbackModal from '@/components/FeedbackModal';
 import FeedbackIntroPopover from '@/components/FeedbackIntroPopover';
@@ -57,8 +58,8 @@ import VogUploadBanner from '@/components/VogUploadBanner';
 import { InstallAppButton } from '@/components/InstallAppButton';
 import { useCreateFeedback } from '@/hooks/useFeedback';
 
-import { useVOGCount } from '@/hooks/useVOGCount';
-import { useDisciplineCasesCount } from '@/hooks/useDisciplineCases';
+import { preloadPage } from '@/lazyPages';
+import { financeFees, financeInvoices, preloadPageData } from '@/api/pageQueries';
 import { prmApi } from '@/api/client';
 import { canAccessFeature } from '@/utils/featureToggles';
 import { canAccessCommunication, canAccessCommunicationItem, communicationNavigation } from '@/utils/communicationNavigation';
@@ -75,6 +76,7 @@ const navigation = [
   { name: 'Mijn commissies', href: '/mijn-commissies', icon: Users, requiresMyCommittees: true, personal: true },
   { name: 'Mijn team', href: '/mijn-team', icon: Shield, requiresMyTeams: true, personal: true },
   { name: 'Ruimtes', href: '/rooms', icon: CalendarDays, personal: true, requiresFeature: 'rooms' },
+  { name: 'Mijn tickets', href: '/mijn-tickets', icon: Ticket, personal: true },
   { name: 'Toernooien', href: '/mijn-toernooien', icon: Trophy, personal: true },
   { name: 'Dashboard', href: '/', icon: Home, sectionCapability: 'can_access_dashboard' },
   { name: 'Relaties', href: '/people', icon: Users, requiresKader: true },
@@ -96,9 +98,10 @@ const navigation = [
   { name: 'Taakuitleg', href: '/vrijwilligers/taakuitleg', icon: BookOpen, indent: true, requiresVrijwilligers: true },
   { name: 'Vrijstellingen', href: '/vrijwilligers/vrijstellingen', icon: UsersRound, indent: true, requiresVrijwilligers: true },
   { name: 'Uitsluitlijst', href: '/vrijwilligers/uitsluitlijst', icon: UsersRound, indent: true, requiresVrijwilligers: true },
+  { name: 'No-shows', href: '/vrijwilligers/no-shows', icon: UsersRound, indent: true, requiresVrijwilligers: true },
   { name: 'Statistieken', href: '/vrijwilligers/statistieken', icon: ChartPie, indent: true, requiresVrijwilligers: true },
   { name: 'Bestuur', href: '/bestuur', icon: UsersRound, requiresBestuur: true },
-  { name: 'Sportparkkalender', href: '/bestuur/sportparkkalender', icon: CalendarDays, indent: true, requiresBestuur: true },
+  { name: 'Sportparkkalender', href: '/bestuur/sportparkkalender', icon: CalendarDays, indent: true, sectionCapability: 'can_access_sportpark_calendar' },
   { name: 'Financiën', href: '/financien', icon: Wallet, requiresFinancieel: true },
   { name: 'Contributie', href: '/financien/contributie', icon: Coins, indent: true, requiresFinancieel: true },
   { name: 'Kassaomzet', href: '/financien/kassaomzet', icon: Wallet, indent: true, requiresKassaomzet: true },
@@ -108,19 +111,45 @@ const navigation = [
   { name: 'Betaalstatistieken', href: '/financien/betaalstatistieken', icon: TrendingUp, indent: true, requiresFinancieel: true },
   { name: 'Communicatie', href: '/communicatie', icon: Megaphone, requiresCommunication: true },
   ...communicationNavigation.map((item) => ({ ...item, indent: true, communicationItem: true })),
-  { name: 'Lidpas Scanner', href: '/lidpas-scanner', icon: QrCode, requiresToegangscontrole: true, mobileOnly: true },
+  { name: 'Evenementen', href: '/evenementen', icon: Ticket, sectionCapability: 'can_manage_ticket_events' },
+  { name: 'Evenementenkassa', href: '/evenementen/kassa', icon: Ticket, sectionCapability: 'can_sell_tickets' },
+  { name: 'Rondo Scanner', href: '/lidpas-scanner', icon: QrCode, requiresToegangscontrole: true },
   { name: 'Taken', href: '/todos', icon: CheckSquare, requiresKader: true },
   { name: 'Feedback', href: '/feedback', icon: MessageSquare, sectionCapability: 'can_access_feedback' },
   { name: 'Instellingen', href: '/settings', icon: Settings, requiresKader: true },
 ];
 
-function Sidebar({ mobile = false, onClose, stats }) {
-  const { logoutUrl } = useAuth();
-  const { notSubmittedToJustis, submittedToJustis } = useVOGCount();
-  const { count: disciplineCasesCount } = useDisciplineCasesCount();
+// Mount badge queries only for links rendered in an expanded section.
+function MenuCount({ count }) {
+  if (count == null) return null;
+  return <span className="ml-auto text-xs text-gray-400 dark:text-gray-500">{typeof count === 'number' ? count.toLocaleString('nl-NL') : count}</span>;
+}
 
-  // Fetch current user for capability check
+function useFinanceCount(kind, fetchCount, enabled) {
+  const { pathname } = useLocation();
+  const onDashboard = pathname === '/financien' || pathname === '/financien/';
+  // On the dashboard observe its existing queries, including manual refreshes.
+  const dashboard = kind === 'invoices'
+    ? { ...financeInvoices, select: data => ({ count: data.byStatus.sent + data.byStatus.overdue }) }
+    : { ...financeFees, select: data => ({ count: data.paying_count }) };
+  return useQuery(onDashboard ? { ...dashboard, enabled } : {
+    enabled,
+    queryKey: ['sidebar', kind, 'count'],
+    queryFn: async () => readDashboardResponse(await fetchCount(), kind, reportError),
+    retry: retryDashboardRequest,
+    staleTime: 30000,
+  });
+}
+
+function Sidebar({ mobile = false, onClose }) {
+  const { logoutUrl } = useAuth();
   const { data: currentUser } = useCurrentUser();
+  const client = useQueryClient();
+  const prepare = (path) => {
+    if (navigator.connection?.saveData || path === window.location.pathname) return;
+    preloadPage(path);
+    preloadPageData(client, path, currentUser);
+  };
 
   const canAccessVOG = currentUser?.can_access_vog ?? false;
   const canAccessFinancieel = currentUser?.can_access_financieel ?? false;
@@ -136,63 +165,6 @@ function Sidebar({ mobile = false, onClose, stats }) {
   // expliciete rechten) zien alleen hun eigen items in de zijbalk. Server-side
   // bepaald, net als in router.jsx — leid het hier niet opnieuw af.
   const isKader = currentUser?.is_kader ?? false;
-
-  // Finance menu counters
-  const invoiceQuery = useQuery({
-    queryKey: ['sidebar', 'invoices'],
-    queryFn: async () => {
-      return readDashboardResponse(await prmApi.getInvoices({}), 'invoices', reportError);
-    },
-    enabled: canAccessFinancieel,
-    retry: retryDashboardRequest,
-    staleTime: 30000,
-  });
-
-  const feeQuery = useQuery({
-    queryKey: ['sidebar', 'fees'],
-    queryFn: async () => {
-      return readDashboardResponse(await prmApi.getFeeList(), 'fees', reportError);
-    },
-    enabled: canAccessFinancieel,
-    retry: retryDashboardRequest,
-    staleTime: 30000,
-  });
-
-  const openInvoicesCount = useMemo(
-    () => invoiceQuery.isError || !invoiceQuery.data ? null
-      : invoiceQuery.data.filter((invoice) => invoice.status === 'sent' || invoice.status === 'overdue').length,
-    [invoiceQuery.data, invoiceQuery.isError]
-  );
-
-  const payingMembersCount = useMemo(
-    () => feeQuery.isError || !feeQuery.data ? null
-      : feeQuery.data.members.filter((member) => (parseFloat(member.final_fee) || 0) > 0).length,
-    [feeQuery.data, feeQuery.isError]
-  );
-
-  const formatMenuCount = (count) => (
-    typeof count === 'number' ? count.toLocaleString('nl-NL') : count
-  );
-
-  // Map navigation items to their counts
-  const getCounts = (name) => {
-    switch (name) {
-      case 'Relaties': return stats?.total_people || null;
-      case 'Teams': return stats?.total_teams || null;
-      case 'Commissies': return stats?.total_commissies || null;
-      case 'Taken': return stats?.open_todos_count || null;
-      case 'Feedback': return stats?.open_feedback_count || null;
-      case 'Contributie': return canAccessFinancieel ? payingMembersCount : null;
-      case 'Facturen': return canAccessFinancieel ? openInvoicesCount : null;
-      case 'VOG': {
-        // Show two counts: not submitted to Justis | total needing VOG
-        const totaal = notSubmittedToJustis + submittedToJustis;
-        return totaal > 0 ? `${notSubmittedToJustis} | ${totaal}` : null;
-      }
-      case 'Tuchtzaken': return disciplineCasesCount > 0 ? disciplineCasesCount : null;
-      default: return null;
-    }
-  };
 
   // Collapsible sections — persist collapsed state across visits.
   const COLLAPSE_STORAGE_KEY = 'rondo:sidebar:collapsed';
@@ -227,7 +199,7 @@ function Sidebar({ mobile = false, onClose, stats }) {
     if (item.requiresMyTeams && !currentUser?.has_my_teams) return false;
     if (item.communicationItem) return canAccessCommunicationItem(item, currentUser);
     if (item.requiresCommunication) return canAccessCommunication(currentUser);
-    if (item.sectionCapability && !currentUser?.[item.sectionCapability]) return false;
+    if (item.sectionCapability && !currentUser?.[item.sectionCapability] && !(item.href === '/evenementen' && currentUser?.can_edit_financieel)) return false;
     if (item.capabilities) return canAccessFootballItem(item, currentUser);
     if (item.requiresBestuur && !currentUser?.can_access_bestuur) return false;
     if (isAdmin) return true;
@@ -264,10 +236,58 @@ function Sidebar({ mobile = false, onClose, stats }) {
     return visibleChildren.map((item) => ({ parent: { ...item, indent: false }, children: [] }));
   });
 
+  const canCollapsePersonal = navGroups.length > 0;
+  const personalExpanded = !canCollapsePersonal || !collapsedSections.Persoonlijk;
+
+  const renderSectionToggle = (name, expanded, showLabel = false) => (
+    <button
+      type="button"
+      onClick={() => toggleSection(name)}
+      aria-expanded={expanded}
+      aria-label={`${expanded ? 'Inklappen' : 'Uitklappen'}: ${name}`}
+      className={`rounded-lg text-gray-400 transition-colors hover:bg-gray-50 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-gray-700 dark:hover:text-gray-300 ${
+        showLabel
+          ? 'flex w-full items-center justify-between pl-3 pr-1.5 py-1.5 text-xs font-semibold tracking-wider uppercase'
+          : 'flex-shrink-0 p-1.5 ml-1'
+      }`}
+    >
+      {showLabel && name}
+      <ChevronRight className={`w-4 h-4 transition-transform ${expanded ? 'rotate-90' : ''}`} />
+    </button>
+  );
+
+  const shown = navGroups.flatMap(({ parent, children }) =>
+    collapsedSections[parent.name] ? [parent] : [parent, ...children]);
+  const vog = Number(shown.some(item => item.name === 'VOG'));
+  const discipline = Number(shown.some(item => item.name === 'Tuchtzaken'));
+  const { data: stats } = useQuery({
+    queryKey: ['dashboard', 'navigation', currentUser?.id, vog, discipline],
+    queryFn: async () => (await prmApi.getNavigationCounts({ vog, discipline })).data,
+    enabled: Boolean(currentUser?.id),
+  });
+  const pending = stats?.vog_counts?.not_submitted_to_justis || 0;
+  const total = pending + (stats?.vog_counts?.submitted_to_justis || 0);
+  const showFinanceCounts = canAccessFinancieel && !collapsedSections['Financiën'];
+  const invoiceQuery = useFinanceCount('invoices', prmApi.getOpenInvoiceCount, showFinanceCounts);
+  const feeQuery = useFinanceCount('fees', prmApi.getPayingMemberCount, showFinanceCounts);
+
+  const renderCount = (name) => {
+    switch (name) {
+      case 'Relaties': return <MenuCount count={stats?.total_people || null} />;
+      case 'Teams': return <MenuCount count={stats?.total_teams || null} />;
+      case 'Commissies': return <MenuCount count={stats?.total_commissies || null} />;
+      case 'Taken': return <MenuCount count={stats?.open_todos_count || null} />;
+      case 'Feedback': return <MenuCount count={stats?.open_feedback_count || null} />;
+      case 'Contributie': return canAccessFinancieel && !feeQuery.isError && <MenuCount count={feeQuery.data?.count} />;
+      case 'Facturen': return canAccessFinancieel && !invoiceQuery.isError && <MenuCount count={invoiceQuery.data?.count} />;
+      case 'VOG': return <MenuCount count={total ? pending + ' | ' + total : null} />;
+      case 'Tuchtzaken': return <MenuCount count={stats?.discipline_case_count || null} />;
+      default: return null;
+    }
+  };
+
   // Renders a single nav entry (section header, disabled item, or link).
   const renderItem = (item) => {
-    const count = getCounts(item.name);
-
     if (item.type === 'section') {
       return (
         <div className="flex items-center px-3 pt-4 pb-1 text-xs font-semibold text-gray-400 uppercase tracking-wider dark:text-gray-500">
@@ -293,6 +313,9 @@ function Sidebar({ mobile = false, onClose, stats }) {
     return (
       <NavLink
         to={item.href}
+        onMouseEnter={() => prepare(item.href)}
+        onFocus={() => prepare(item.href)}
+        onTouchStart={() => prepare(item.href)}
         onClick={mobile ? onClose : undefined}
         className={({ isActive }) =>
           `flex items-center py-2 text-sm font-medium rounded-lg transition-colors ${
@@ -306,9 +329,7 @@ function Sidebar({ mobile = false, onClose, stats }) {
       >
         <item.icon className="w-5 h-5 mr-3" />
         {item.name}
-        {count != null && (
-          <span className="ml-auto text-xs text-gray-400 dark:text-gray-500">{formatMenuCount(count)}</span>
-        )}
+        {renderCount(item.name)}
       </NavLink>
     );
   };
@@ -331,7 +352,7 @@ function Sidebar({ mobile = false, onClose, stats }) {
 
       {/* Navigation */}
       <nav className="flex-1 px-2 py-4 space-y-1 overflow-y-auto">
-        {canAccessFinancieel && (invoiceQuery.isError || feeQuery.isError) && (
+        {showFinanceCounts && (invoiceQuery.isError || feeQuery.isError) && (
           <p role="alert" className="px-2 py-2 text-sm text-red-700 dark:text-red-300">
             Financiële aantallen konden niet worden geladen.{' '}
             <button type="button" className="underline disabled:opacity-50"
@@ -346,10 +367,14 @@ function Sidebar({ mobile = false, onClose, stats }) {
         )}
         {personalNav.length > 0 && (
           <div className="pb-4 mb-3 space-y-1 border-b border-gray-200 dark:border-gray-700">
-            <div className="px-3 pb-1 text-xs font-semibold tracking-wider text-gray-400 uppercase dark:text-gray-500">
-              Persoonlijk
-            </div>
-            {personalNav.map((item) => (
+            {canCollapsePersonal ? (
+              renderSectionToggle('Persoonlijk', personalExpanded, true)
+            ) : (
+              <div className="px-3 pb-1 text-xs font-semibold tracking-wider text-gray-400 uppercase dark:text-gray-500">
+                Persoonlijk
+              </div>
+            )}
+            {personalExpanded && personalNav.map((item) => (
               <div key={item.href || item.name}>{renderItem(item)}</div>
             ))}
           </div>
@@ -367,15 +392,7 @@ function Sidebar({ mobile = false, onClose, stats }) {
             <div key={parent.href || parent.name} className="space-y-1">
               <div className="flex items-center">
                 <div className="flex-1 min-w-0">{renderItem(parent)}</div>
-                <button
-                  type="button"
-                  onClick={() => toggleSection(parent.name)}
-                  aria-expanded={expanded}
-                  aria-label={`${expanded ? 'Inklappen' : 'Uitklappen'}: ${parent.name}`}
-                  className="flex-shrink-0 p-1.5 ml-1 rounded-lg text-gray-400 transition-colors hover:bg-gray-50 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-gray-700 dark:hover:text-gray-300"
-                >
-                  <ChevronRight className={`w-4 h-4 transition-transform ${expanded ? 'rotate-90' : ''}`} />
-                </button>
+                {renderSectionToggle(parent.name, expanded)}
               </div>
               {expanded && children.map((child) => (
                 <div key={child.href || child.name}>{renderItem(child)}</div>
@@ -785,6 +802,8 @@ function Header({ onMenuClick, onOpenSearch, onOpenFeedback, showFeedbackIntro, 
     if (path.startsWith('/people/wijzigingslog')) return 'Wijzigingslog';
     if (path.startsWith('/people')) return 'Relaties';
     if (path.startsWith('/sponsors')) return 'Sponsoren';
+    if (path.startsWith('/evenementen/kassa')) return 'Evenementenkassa';
+    if (path.startsWith('/evenementen')) return 'Evenementen';
     if (path === '/toernooien/betalingen') return 'Toernooibetalingen';
     if (path.startsWith('/bestuur/sportparkkalender')) return 'Sportparkkalender';
     if (path === '/bestuur') return 'Bestuur';
@@ -803,7 +822,7 @@ function Header({ onMenuClick, onOpenSearch, onOpenFeedback, showFeedbackIntro, 
     if (path.startsWith('/commissies')) return 'Commissies';
     if (path.startsWith('/todos')) return 'Taken';
     if (path.startsWith('/toegangsstatistieken')) return 'Toegangsstatistieken';
-    if (path.startsWith('/lidpas-scanner')) return 'Lidpas Scanner';
+    if (path.startsWith('/lidpas-scanner')) return 'Rondo Scanner';
     if (path.startsWith('/feedback')) return 'Feedback';
     if (path.startsWith('/communicatie/nieuwsbrief-instellingen')) return 'Nieuwsbriefinstellingen';
     if (/^\/communicatie\/planning\/\d+\/nieuwsbrief/.test(path)) return 'Nieuwsbrief';
@@ -937,9 +956,11 @@ export default function Layout({ children }) {
     setShowFeedbackModal(true);
   };
 
-  // Fetch dashboard stats for navigation counts
-  const { data: dashboardData } = useDashboard();
-  const stats = dashboardData?.stats;
+  const client = useQueryClient();
+  const invoiceStatus = location.pathname === '/financien/facturen' ? new URLSearchParams(location.search).get('status') : null;
+  useEffect(() => {
+    preloadPageData(client, location.pathname, currentUser, invoiceStatus);
+  }, [client, location.pathname, invoiceStatus, currentUser]);
 
   // Update document title based on route
   useRouteTitle();
@@ -974,7 +995,7 @@ export default function Layout({ children }) {
       >
         {/* Desktop sidebar */}
         <div className="hidden lg:flex lg:w-64 lg:flex-col">
-          <Sidebar stats={stats} />
+          <Sidebar />
         </div>
 
       {/* Mobile sidebar */}
@@ -988,7 +1009,7 @@ export default function Layout({ children }) {
 
           {/* Sidebar */}
           <div className="fixed inset-y-0 left-0 flex flex-col w-64 bg-white dark:bg-gray-800">
-            <Sidebar mobile onClose={() => setSidebarOpen(false)} stats={stats} />
+            <Sidebar mobile onClose={() => setSidebarOpen(false)} />
           </div>
         </div>
       )}

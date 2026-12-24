@@ -55,3 +55,8 @@ export function shiftTrainingDate(date, days) {
 export function trainingDateLabel(date) {
   return new Intl.DateTimeFormat('nl-NL', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`));
 }
+
+export function trainingListBlocks(blocks, day, cancellationsOnly) {
+  return blocks.filter(block => (!day || block.day === day)
+    && (!cancellationsOnly || block.attendance.some(team => team.cancelled)));
+}

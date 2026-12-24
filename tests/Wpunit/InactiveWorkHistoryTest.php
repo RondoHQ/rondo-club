@@ -8,9 +8,70 @@ use Rondo\Fees\PersonFeeContext;
 use Rondo\Fields\Fields;
 use Rondo\REST\Api;
 use Rondo\REST\Teams;
+use Rondo\Teams\RosterIndex;
 use Tests\Support\RondoTestCase;
 
 class InactiveWorkHistoryTest extends RondoTestCase {
+
+	public function test_indexed_roles_expire_without_a_write_and_follow_direct_edits(): void {
+		wp_set_current_user( 1 );
+		RosterIndex::register_hooks();
+		$team   = $this->createOrganization();
+		$id     = $this->createPerson();
+		$staff  = [
+			'team'       => $team,
+			'job_title'  => 'Trainer',
+			'is_current' => true,
+		];
+		$player = [
+			'team'       => $team,
+			'job_title'  => 'Keeper',
+			'end_date'   => '2030-03-01',
+			'is_current' => false,
+		];
+		Fields::update_for_post( $id, 'work_history', [ $staff, $player ] );
+		$method = new \ReflectionMethod( Teams::class, 'count_positions' );
+		$method->setAccessible( true );
+		$before = $method->invoke( null, [ $id ], '20300301' );
+		RosterIndex::fill( [ $id ] );
+		$this->assertTrue( metadata_exists( 'post', $id, '_rondo_roster_v1' ) );
+		$this->assertSame( $before, $method->invoke( null, [ $id ], '20300301' ) );
+		$this->assertSame( 1, $before[ $team ]['players'] );
+		$this->assertSame( 1, $method->invoke( null, [ $id ], '20300302' )[ $team ]['staff'] );
+		update_post_meta( $id, 'work_history_0_job_title', 'Keeper' );
+		$this->assertFalse( metadata_exists( 'post', $id, '_rondo_roster_v1' ) );
+		$this->assertSame( 1, $method->invoke( null, [ $id ], '20300302' )[ $team ]['players'] );
+		RosterIndex::fill( [ $id ] );
+		delete_post_meta( $id, 'work_history_0_team' );
+		$this->assertSame( [], $method->invoke( null, [ $id ], '20300302' ) );
+	}
+
+	public function test_roster_counts_follow_role_and_membership_changes(): void {
+		wp_set_current_user( 1 );
+		$team   = $this->createOrganization();
+		$id     = $this->createPerson();
+		$staff  = [
+			'team'       => $team,
+			'job_title'  => 'Trainer',
+			'is_current' => true,
+		];
+		$player = [
+			'team'       => $team,
+			'job_title'  => 'Keeper',
+			'is_current' => true,
+		];
+		Fields::update_for_post( $id, 'work_history', [ $staff ] );
+		$this->assertSame( 1, Teams::get_all_member_counts()[ $team ]['staff'] );
+		Fields::update_for_post( $id, 'work_history', [ $staff, $player ] );
+		$counts = Teams::get_all_member_counts()[ $team ];
+		$this->assertSame( 1, $counts['total'] );
+		$this->assertSame( 1, $counts['players'] );
+		$this->assertSame( 0, $counts['staff'] );
+		update_post_meta( $id, 'former_member', '1' );
+		$this->assertArrayNotHasKey( $team, Teams::get_all_member_counts() );
+		delete_post_meta( $id, 'former_member' );
+		$this->assertSame( 1, Teams::get_all_member_counts()[ $team ]['players'] );
+	}
 
 	public function test_inactive_undated_player_remains_in_history_and_not_current_membership(): void {
 		wp_set_current_user( 1 );

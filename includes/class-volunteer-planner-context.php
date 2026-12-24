@@ -28,8 +28,10 @@ final class PlannerContext {
 		$this->season       = $season;
 		$eligibility        = new VolunteerEligibilityService();
 		$units              = ( new VolunteerObligationCalculator() )->decorate_units( $eligibility->get_eligible_units( $season ), $season );
-		foreach ( $units as $unit ) {
-			if ( get_current_user_id() > 0 && array_filter( $unit['person_ids'], static fn( $id ) => ! AccessControl::can_view_person( (int) $id ) ) ) {
+		$exemptions         = VolunteerExemptionResolver::resolve_units( $units, $season );
+		$can_view           = AccessControl::person_viewer();
+		foreach ( $units as $index => $unit ) {
+			if ( get_current_user_id() > 0 && array_filter( $unit['person_ids'], static fn( $id ) => ! $can_view( (int) $id ) ) ) {
 				continue;
 			}
 			// Keep family links for existing assignees too, even after their quota is filled.
@@ -39,7 +41,7 @@ final class PlannerContext {
 					$this->families[ $parent ][]   = $unit['unit_id'];
 				}
 			}
-			if ( VolunteerExemptionResolver::resolve_unit( $unit, $season ) !== null ) {
+			if ( $exemptions[ $index ] !== null ) {
 				continue;
 			}
 			$key                 = hash_hmac( 'sha256', $season . '|' . $unit['unit_id'], wp_salt( 'auth' ) );

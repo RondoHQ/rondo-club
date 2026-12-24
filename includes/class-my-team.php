@@ -7,6 +7,7 @@
 
 namespace Rondo\Teams;
 
+use Rondo\Fields\RepeaterKeys;
 use Rondo\Core\AccessControl;
 use Rondo\Core\VolunteerStatus;
 use Rondo\Fields\Fields;
@@ -90,34 +91,33 @@ final class MyTeam {
 				'staff'        => [],
 			];
 		}
-		$people       = get_posts(
+		$candidates = get_posts(
 			[
 				'post_type'        => 'person',
 				'post_status'      => 'publish',
 				'posts_per_page'   => -1,
 				'no_found_rows'    => true,
 				'suppress_filters' => true,
-				'meta_query'       => [
-					[
-						'key'         => '^work_history_[0-9]+_team$',
-						'compare_key' => 'REGEXP',
-						'value'       => array_keys( $by_team ),
-						'compare'     => 'IN',
-						'type'        => 'NUMERIC',
-					],
-				],
+				'fields'           => 'ids',
+				'meta_query'       => [ RepeaterKeys::teams( array_keys( $by_team ) ) ],
 			]
 		);
+		$people     = RosterIndex::current_candidates( $candidates, array_keys( $by_team ) );
+		if ( $people ) {
+			_prime_post_caches( $people, false );
+			RosterPerson::prime_thumbnails( $people );
+		}
 		$player_roles = array_map( [ self::class, 'normalize_role' ], VolunteerStatus::get_player_roles() );
 		$parents      = new VolunteerEligibilityService();
-		foreach ( $people as $person ) {
-			if ( Fields::get_for_post( $person->ID, 'former_member' ) ) {
+		$parent_ids   = [];
+		foreach ( $people as $person_id ) {
+			if ( Fields::get_for_post( $person_id, 'former_member' ) ) {
 				continue;
 			}
 			$player         = null;
 			$player_contact = null;
 			$staff_contact  = null;
-			foreach ( Fields::get_for_post( $person->ID, 'work_history' ) ?: [] as $position ) {
+			foreach ( Fields::get_for_post( $person_id, 'work_history' ) ?: [] as $position ) {
 				$team_id = (int) ( $position['team'] ?? 0 );
 				$role    = trim( $position['job_title'] ?? '' );
 				if ( ! isset( $by_team[ $team_id ] ) || ! RosterPerson::is_current_position( $position ) || $role === '' ) {
@@ -126,36 +126,54 @@ final class MyTeam {
 				// Staff contacts are available to every viewer of this team, never their parents' contacts.
 				if ( ! in_array( self::normalize_role( $role ), $player_roles, true ) ) {
 					if ( $staff_contact === null ) {
-						$staff_contact              = RosterPerson::contact( $person->ID );
-						$staff_contact['thumbnail'] = get_the_post_thumbnail_url( $person->ID, 'thumbnail' ) ?: null;
+						$staff_contact              = RosterPerson::contact( $person_id );
+						$staff_contact['thumbnail'] = get_the_post_thumbnail_url( $person_id, 'thumbnail' ) ?: null;
 					}
-					$roles                                       = $by_team[ $team_id ]['staff'][ $person->ID ]['roles'] ?? [];
-					$roles[]                                     = $role;
-					$by_team[ $team_id ]['staff'][ $person->ID ] = $staff_contact + [ 'roles' => array_values( array_unique( $roles ) ) ];
+					$roles                                      = $by_team[ $team_id ]['staff'][ $person_id ]['roles'] ?? [];
+					$roles[]                                    = $role;
+					$by_team[ $team_id ]['staff'][ $person_id ] = $staff_contact + [ 'roles' => array_values( array_unique( $roles ) ) ];
 					continue;
 				}
 				if ( $player === null ) {
-					$player              = RosterPerson::identity( $person->ID );
-					$player['thumbnail'] = get_the_post_thumbnail_url( $person->ID, 'thumbnail' ) ?: null;
+					$player              = RosterPerson::identity( $person_id );
+					$player['thumbnail'] = get_the_post_thumbnail_url( $person_id, 'thumbnail' ) ?: null;
 				}
 				if ( ! $by_team[ $team_id ]['can_view_contacts'] ) {
-					$by_team[ $team_id ]['players'][ $person->ID ] = $player;
+					$by_team[ $team_id ]['players'][ $person_id ] = $player;
 					continue;
 				}
 				if ( $player_contact === null ) {
-					$player_contact              = RosterPerson::contact( $person->ID );
+					$player_contact              = RosterPerson::contact( $person_id );
 					$player_contact['thumbnail'] = $player['thumbnail'];
-					$player_contact['parents']   = [];
-					foreach ( $parents->find_parents( $person->ID ) as $parent_id ) {
-						if ( RosterPerson::is_published_person( $parent_id ) ) {
-							$player_contact['parents'][] = RosterPerson::contact( $parent_id );
-						}
-					}
+					$parent_ids[ $person_id ]    = $parents->find_parents( $person_id );
 				}
-				$by_team[ $team_id ]['players'][ $person->ID ] = $player_contact;
+				$by_team[ $team_id ]['players'][ $person_id ] = $player_contact;
+			}
+		}
+		// Only coach-authorized players have parent IDs. Never add contacts
+		// to a second team where the same player is visible by name only.
+		$contacts = [];
+		$ids      = array_unique( array_merge( ...array_values( $parent_ids ) ) );
+		if ( $ids ) {
+			_prime_post_caches( $ids, false );
+			foreach ( $ids as $id ) {
+				if ( RosterPerson::is_published_person( $id ) ) {
+					$contacts[ $id ] = RosterPerson::contact( $id );
+				}
 			}
 		}
 		foreach ( $by_team as &$team ) {
+			if ( $team['can_view_contacts'] ) {
+				foreach ( $team['players'] as $id => &$entry ) {
+					$entry['parents'] = [];
+					foreach ( $parent_ids[ $id ] ?? [] as $parent_id ) {
+						if ( isset( $contacts[ $parent_id ] ) ) {
+							$entry['parents'][] = $contacts[ $parent_id ];
+						}
+					}
+				}
+				unset( $entry );
+			}
 			usort( $team['players'], static fn( array $a, array $b ): int => strnatcasecmp( $a['name'], $b['name'] ) );
 			usort( $team['staff'], static fn( array $a, array $b ): int => strnatcasecmp( $a['name'], $b['name'] ) );
 		}

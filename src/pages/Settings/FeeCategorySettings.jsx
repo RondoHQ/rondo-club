@@ -701,7 +701,7 @@ export default function FeeCategorySettings({
   const { data: allTeams } = useQuery({
     queryKey: ['teams', 'all-for-settings'],
     queryFn: async () => {
-      const response = await wpApi.getTeams({ per_page: 100, orderby: 'title', order: 'asc' });
+      const response = await wpApi.getTeams({ per_page: 100, _fields: 'id,title', orderby: 'title', order: 'asc' });
       return response.data;
     },
     staleTime: 5 * 60 * 1000,

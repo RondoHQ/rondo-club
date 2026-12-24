@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useFinanceSettings, useUpdateFinanceSettings, useRabobankStatus, useDisconnectRabobank } from '@/hooks/useFinanceSettings';
 import api, { prmApi, wpApi } from '@/api/client';
 import TabButton from '@/components/TabButton';
-import RichTextEditor from '@/components/RichTextEditor';
+import RichTextEditor from '@/components/LazyRichTextEditor';
 import FeeCategorySettings from '@/pages/Settings/FeeCategorySettings';
 import SearchableMultiSelect from '@/components/SearchableMultiSelect';
 

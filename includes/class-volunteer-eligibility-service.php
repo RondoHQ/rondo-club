@@ -527,6 +527,17 @@ class VolunteerEligibilityService {
 			return null;
 		}
 
+		if ( get_post_type( $person_id ) !== 'person' || get_post_status( $person_id ) !== 'publish' || ! self::is_active_member( $person_id ) ) {
+			return null;
+		}
+
+		$parents = $this->find_parents( $person_id );
+		if ( $parents ) {
+			sort( $parents );
+			return $this->gezin_for_parent_set( $parents );
+		}
+
+		// Address fallback and orphan groups use the club-wide address map.
 		foreach ( $this->get_eligibility_view( $season )['units'] as $unit ) {
 			if (
 				( $unit['kind'] ?? '' ) === self::UNIT_KIND_GEZIN
@@ -537,6 +548,47 @@ class VolunteerEligibilityService {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Find the same group as the club-wide pass, including one-way child links.
+	 * One shared parent narrows the candidates. The full parent set determines
+	 * membership, so siblings with different co-parents stay in separate units.
+	 */
+	private function gezin_for_parent_set( array $parents ): ?array {
+		global $wpdb;
+
+		// Include legacy serialized relationship repeaters as candidates too.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT p.ID, p.post_date FROM {$wpdb->posts} p
+				INNER JOIN {$wpdb->postmeta} pm ON p.ID = pm.post_id
+				WHERE p.post_type = 'person' AND p.post_status = 'publish'
+				AND ( ( pm.meta_key LIKE %s AND pm.meta_value = %s )
+					OR ( pm.meta_key = 'relationships' AND pm.meta_value LIKE %s ) )
+				ORDER BY p.post_date DESC",
+				$wpdb->esc_like( 'relationships_' ) . '%' . $wpdb->esc_like( '_related_person' ),
+				(string) $parents[0],
+				'a:%'
+			)
+		);
+
+		$children = [];
+		foreach ( $ids as $id ) {
+			$id  = (int) $id;
+			$age = $this->age_group_number( $id );
+			if ( $age === null || $age > self::YOUTH_MAX_AGE || ! self::is_active_member( $id ) ) {
+				continue;
+			}
+			$linked = $this->find_parents( $id );
+			sort( $linked );
+			if ( $linked === $parents ) {
+				$children[] = $id;
+			}
+		}
+
+		return $this->merge_youth_units( $children );
 	}
 
 	/**
@@ -580,11 +632,10 @@ class VolunteerEligibilityService {
 	 * @return array|null Merged gezin unit, or null when they have no youth children.
 	 */
 	private function merged_gezin_unit_for_parent( int $person_id ): ?array {
-		$children = $this->find_youth_children( $person_id );
-		if ( empty( $children ) ) {
-			return null;
-		}
+		return $this->merge_youth_units( $this->find_youth_children( $person_id ) );
+	}
 
+	private function merge_youth_units( array $children ): ?array {
 		$merged = null;
 		foreach ( $children as $child_id ) {
 			$child_unit = $this->build_gezin_unit( (int) $child_id );

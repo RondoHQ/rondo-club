@@ -22,6 +22,7 @@
 
 namespace Rondo\Volunteer;
 
+use Rondo\Core\PersonDerivedCache;
 use Rondo\Core\VolunteerStatus;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -50,9 +51,50 @@ class VolunteerExemptionResolver {
 	 * }
 	 */
 	public static function partition_units( array $units, string $season ): array {
+		return PersonDerivedCache::remember( 'partition', [ $season, $units ], static fn() => self::compute_partition( $units, $season ) );
+	}
+
+	/**
+	 * Resolve the exemptions of many units at once, see resolve_unit().
+	 *
+	 * @param array<int|string, array<string, mixed>> $units  Eligibility units.
+	 * @param string                                  $season Sports season.
+	 * @return array<int|string, array{person_id:int,reason:string}|null> By the keys of $units.
+	 */
+	public static function resolve_units( array $units, string $season ): array {
+		$people = array_map(
+			static fn( array $unit ): array => array_intersect_key(
+				$unit,
+				[
+					'kind'               => true,
+					'person_ids'         => true,
+					'trigger_person_ids' => true,
+				]
+			),
+			$units
+		);
+		return PersonDerivedCache::remember(
+			'exemptions',
+			[ $season, $people ],
+			static function () use ( $people, $season ): array {
+				self::prime_people( $people );
+				return array_map( static fn( array $unit ): ?array => self::resolve_unit( $unit, $season ), $people );
+			}
+		);
+	}
+
+	/** Every person is read several times while resolving; fetch them in one batch. */
+	private static function prime_people( array $units ): void {
+		$person_ids = array_merge( [], ...array_values( array_map( static fn( array $unit ): array => (array) ( $unit['person_ids'] ?? [] ), $units ) ) );
+		_prime_post_caches( array_unique( array_filter( array_map( 'intval', $person_ids ) ) ), false );
+	}
+
+	private static function compute_partition( array $units, string $season ): array {
 		$active         = [];
 		$exempt         = [];
 		$required_count = 0;
+
+		self::prime_people( $units );
 
 		foreach ( $units as $unit ) {
 			$unit = self::sanitize_unit_person_ids( $unit );

@@ -21,10 +21,11 @@ export default function Training() {
   const [editorVisited, setEditorVisited] = useState(false);
   return <div className="space-y-5">
     <div className="flex flex-wrap gap-2" aria-label="Weergave trainingsschema">
-      <button className={view === 'week' ? 'btn-primary' : 'btn-secondary'} aria-pressed={view === 'week'} onClick={() => setView('week')}>Weekoverzicht</button>
+      <button className={view === 'week' ? 'btn-primary' : 'btn-secondary'} aria-pressed={view === 'week'} onClick={() => setView('week')}>Veldbezetting</button>
+      <button className={view === 'list' ? 'btn-primary' : 'btn-secondary'} aria-pressed={view === 'list'} onClick={() => setView('list')}>Alle trainingen</button>
       <button className={view === 'schedule' ? 'btn-primary' : 'btn-secondary'} aria-pressed={view === 'schedule'} onClick={() => { setEditorVisited(true); setView('schedule'); }}>Vast weekschema</button>
     </div>
-    {view === 'week' ? <TrainingWeek /> : null}
+    {view !== 'schedule' ? <TrainingWeek listView={view === 'list'} /> : null}
     {editorVisited ? <div hidden={view !== 'schedule'}><ScheduleEditor /></div> : null}
   </div>;
 }

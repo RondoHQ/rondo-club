@@ -1,3 +1,4 @@
+import { fetchReferences } from '@/api/fetchReferences';
 import { useEffect, useRef, useState } from 'react';
 import { useForm, Controller } from 'react-hook-form';
 import { X, Upload, Trash2, Search, User, Building2, Lock } from 'lucide-react';
@@ -294,39 +295,23 @@ function RelationshipInput({ value = [], onChange, postTypes = ['person', 'team'
 
   // Fetch details of currently selected items
   const { data: selectedItems = [] } = useQuery({
-    queryKey: ['relationship-selected', value],
+    queryKey: ['relationship-selected', value, postTypes],
     queryFn: async () => {
       if (!value || value.length === 0) return [];
 
-      // We need to fetch details for each ID
-      // Since we don't know the type, try both
-      const items = [];
-
-      for (const id of value) {
-        try {
-          // Try person first
-          const personResponse = await wpApi.getPerson(id);
-          items.push({
-            id: personResponse.data.id,
-            type: 'person',
-            name: getPersonName(personResponse.data),
-          });
-        } catch {
-          try {
-            // Try team
-            const teamResponse = await wpApi.getTeam(id);
-            items.push({
-              id: teamResponse.data.id,
-              type: 'team',
-              name: getTeamName(teamResponse.data),
-            });
-          } catch {
-            // Item not found, skip
-          }
+      const items = new Map();
+      if (postTypes.includes('person')) {
+        for (const person of await fetchReferences(wpApi.getPeople, value)) {
+          items.set(person.id, { id: person.id, type: 'person', name: getPersonName(person) });
         }
       }
-
-      return items;
+      if (postTypes.includes('team')) {
+        const remaining = value.filter(id => !items.has(Number(id)));
+        for (const team of await fetchReferences(wpApi.getTeams, remaining)) {
+          items.set(team.id, { id: team.id, type: 'team', name: getTeamName(team) });
+        }
+      }
+      return value.map(id => items.get(Number(id))).filter(Boolean);
     },
     enabled: value.length > 0,
     staleTime: 60000,

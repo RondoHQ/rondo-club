@@ -1,3 +1,4 @@
+import { personShiftsQuery } from '@/api/pageQueries';
 import { RoleEngagementBadges, RoleEngagementControl } from '@/components/RoleEngagements';
 import BankAccountCard from '@/components/finance/BankAccountCard';
 import { lazy, Suspense, useState, useMemo, useRef, useEffect } from 'react';
@@ -17,7 +18,6 @@ import { usePersonDisciplineCases } from '@/hooks/useDisciplineCases';
 import { useInvoicedCaseIds, useCreateInvoice } from '@/hooks/useInvoices';
 import NoteModal from '@/components/Timeline/NoteModal';
 import QuickActivityModal from '@/components/Timeline/QuickActivityModal';
-import TodoModal from '@/components/Timeline/TodoModal';
 import CompleteTodoModal from '@/components/Timeline/CompleteTodoModal';
 import ContactEditModal from '@/components/ContactEditModal';
 import RelationshipEditModal from '@/components/RelationshipEditModal';
@@ -35,7 +35,7 @@ import PersonSponsorRelationsCard from '@/components/PersonSponsorRelationsCard'
 import SponsorRelationshipModal from '@/components/SponsorRelationshipModal';
 import { format, parseYmd, differenceInYears } from '@/utils/dateFormat';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { wpApi, prmApi } from '@/api/client';
 import { decodeHtml, formatPersonName, getTeamName, sanitizePersonFields, isValidDate, parseFieldDate, getGenderSymbol, formatPhoneForTel, formatPhoneForDisplay, hasSponsorRole } from '@/utils/formatters';
@@ -45,6 +45,7 @@ import TodoItem from '@/components/TodoItem.jsx';
 import TabButton from '@/components/TabButton.jsx';
 import { useClothingPersonProfile } from '@/hooks/useClothing';
 
+const TodoModal = lazy(() => import('@/components/Timeline/TodoModal'));
 const PhotoCropModal = lazy(() => import('@/components/PhotoCropModal'));
 const PersonMergeModal = lazy(() => import('@/components/PersonMergeModal'));
 const PersonEditModal = lazy(() => import('@/components/PersonEditModal'));
@@ -74,7 +75,9 @@ export default function PersonDetail() {
       || ['pending', 'sending'].includes(query.state.data?.photo_sync_status?.state)
     ) ? 10000 : false,
   });
-  const { data: timeline } = usePersonTimeline(id);
+  const [activeTab, setActiveTab] = useState('profile');
+  const { data: timeline, count: timelineCount, isLoading: loadingTimeline, error: timelineError } =
+    usePersonTimeline(id, activeTab === 'timeline');
   const deleteNote = useDeleteNote();
   const updatePerson = useUpdatePerson();
   const createNote = useCreateNote();
@@ -89,7 +92,6 @@ export default function PersonDetail() {
   const handleRefresh = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['people', 'detail', id] }),
-      queryClient.invalidateQueries({ queryKey: ['people', id, 'timeline'] }),
       queryClient.invalidateQueries({ queryKey: ['people', id, 'shifts'] }),
     ]);
   };
@@ -121,10 +123,8 @@ export default function PersonDetail() {
   });
 
   const { data: shiftOverview, isLoading: isShiftOverviewLoading } = useQuery({
-    queryKey: ['people', id, 'shifts'],
-    queryFn: async () => (await prmApi.getPersonShifts(id)).data,
-    enabled: !!id,
-    staleTime: 60 * 1000,
+    ...personShiftsQuery(id),
+    enabled: !!id && activeTab === 'profile',
   });
 
   // Fetch discipline cases for this person (fairplay users only)
@@ -136,13 +136,12 @@ export default function PersonDetail() {
   const hasDisciplineCases = disciplineCases && disciplineCases.length > 0;
 
   // Fetch invoiced discipline case IDs (financieel users only)
-  const { data: invoicedCaseIds = [] } = useInvoicedCaseIds(id, {
-    enabled: canAccessFairplay && canAccessFinancieel,
+  const { data: invoicedCaseIds, isLoading: loadingInvoiceIds } = useInvoicedCaseIds(id, {
+    enabled: activeTab === 'discipline' && canAccessFairplay && canAccessFinancieel,
   });
   const createInvoice = useCreateInvoice();
   const [selectedCaseIds, setSelectedCaseIds] = useState(new Set());
 
-  const [activeTab, setActiveTab] = useState('profile');
   const isFullWidthTab = activeTab === 'work' || activeTab === 'timeline';
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [photoToCrop, setPhotoToCrop] = useState(null);
@@ -666,7 +665,7 @@ export default function PersonDetail() {
     try {
       const response = await prmApi.sendLettermintVerificationEmail(todo.id, todo?.email_verification?.recipient || '');
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['people', id, 'timeline'] }),
+        queryClient.invalidateQueries({ queryKey: peopleKeys.timeline(id) }),
         queryClient.invalidateQueries({ queryKey: ['todos'] }),
       ]);
       const recipient = response.data?.recipient || todo?.email_verification?.recipient || 'onbekend e-mailadres';
@@ -784,113 +783,24 @@ export default function PersonDetail() {
     }
   };
 
-  // Fetch team/commissie names for work history entries
-  // Build a map of entity ID to type from work history for efficient lookup
-  const entityTypeMap = useMemo(() => {
-    const map = new Map();
-    if (!person?.fields?.work_history) return map;
-    person.fields.work_history.forEach(job => {
-      if (job.team_id && job.entity_type && !map.has(job.team_id)) {
-        map.set(job.team_id, job.entity_type);
-      }
-    });
-    return map;
-  }, [person?.fields?.work_history]);
+  const participantIds = useMemo(() => {
+    if (activeTab !== 'timeline') return [];
+    const ids = (timeline || []).flatMap(item => item.participants || []).map(Number);
+    return ids.filter(personId => personId > 0 && personId !== Number(id));
+  }, [activeTab, id, timeline]);
+  const referencedPeople = usePeopleByIds(participantIds);
 
-  // Get unique entity IDs from work history
-  const entityIds = useMemo(() => {
-    if (!person?.fields?.work_history) return [];
-    const ids = person.fields.work_history
-      .map(job => job.team_id)
-      .filter(Boolean);
-    return [...new Set(ids)];
-  }, [person?.fields?.work_history]);
-
-  const entityQueries = useQueries({
-    queries: entityIds.map(entityId => ({
-      queryKey: ['work-history-entity', entityId],
-      queryFn: async () => {
-        // Check if we know the entity type from the work history data
-        const knownType = entityTypeMap.get(entityId);
-
-        // If we know the entity type, fetch directly from the correct endpoint
-        if (knownType === 'team') {
-          const response = await wpApi.getTeam(entityId, { _embed: true });
-          return { ...response.data, _entityType: 'team' };
-        }
-        if (knownType === 'commissie') {
-          const response = await wpApi.getCommissie(entityId, { _embed: true });
-          return { ...response.data, _entityType: 'commissie' };
-        }
-        // Legacy data without entity_type: use unified endpoint
-        const response = await wpApi.getEntity(entityId);
-        return { ...response.data, _entityType: response.data._entity_type || response.data.type };
-      },
-      enabled: !!entityId,
-      retry: false, // Don't retry 404s
-      staleTime: 5 * 60 * 1000, // Cache for 5 minutes
-    })),
-  });
-
-  const referencedPersonIds = useMemo(() => {
-    const ids = new Set();
-
-    (person?.fields?.relationships || []).forEach((relationship) => {
-      if (relationship.related_person_id) ids.add(Number(relationship.related_person_id));
-    });
-
-    (timeline || []).forEach((item) => {
-      (item.participants || []).forEach((participantId) => ids.add(Number(participantId)));
-    });
-
-    ids.delete(Number(id));
-    return Array.from(ids).filter(personId => personId > 0);
-  }, [id, person?.fields?.relationships, timeline]);
-
-  const referencedPeople = usePeopleByIds(referencedPersonIds);
-
-  // Create a map of person ID to age for sorting from only the linked people.
-  const personAgeMap = useMemo(() => {
-    const ageMap = {};
-
-    referencedPeople.forEach(p => {
-      if (p.birth_year) {
-        const currentYear = new Date().getFullYear();
-        ageMap[p.id] = currentYear - p.birth_year;
-      } else {
-        ageMap[p.id] = -1;
-      }
-    });
-    return ageMap;
-  }, [referencedPeople]);
-
-  // Create a map of person ID to deceased status from only the linked people.
-  const personDeceasedMap = useMemo(() => {
-    const map = {};
-
-    referencedPeople.forEach(p => {
-      map[p.id] = p.is_deceased || false;
-    });
-    return map;
-  }, [referencedPeople]);
+  const relatives = useMemo(() => new Map(
+    (person?.profile_relatives || []).map(relative => [Number(relative.id), relative])
+  ), [person?.profile_relatives]);
 
   // Sort relationships by age (descending - oldest first)
   const sortedRelationships = useMemo(() => {
     if (!person?.fields?.relationships) return [];
     
-    return [...person.fields.relationships].sort((a, b) => {
-      const ageA = personAgeMap[a.related_person_id] ?? -1;
-      const ageB = personAgeMap[b.related_person_id] ?? -1;
-      
-      // Sort descending (oldest first)
-      // If age is -1 (no birthday), put at the end
-      if (ageA === -1 && ageB === -1) return 0;
-      if (ageA === -1) return 1;
-      if (ageB === -1) return -1;
-      
-      return ageB - ageA;
-    });
-  }, [person?.fields?.relationships, personAgeMap]);
+    const year = rel => relatives.get(Number(rel.related_person_id))?.birth_year || Infinity;
+    return [...person.fields.relationships].sort((a, b) => year(a) - year(b));
+  }, [person?.fields?.relationships, relatives]);
 
   const childrenTeamsMap = useMemo(() => new Map(
     (person?.children_teams || []).map(child => [Number(child.child_id), child.teams])
@@ -900,24 +810,10 @@ export default function PersonDetail() {
     (person?.parent_sync_statuses || []).map(status => [Number(status.parent_id), status])
   ), [person?.parent_sync_statuses]);
 
-  // Create a map of entity ID to entity data (name, logo, type)
-  const entityMap = {};
-  entityQueries.forEach((query, index) => {
-    if (query.data) {
-      const entityId = entityIds[index];
-      entityMap[entityId] = {
-        name: getTeamName(query.data),
-        logo: query.data._embedded?.['wp:featuredmedia']?.[0]?.source_url ||
-              query.data._embedded?.['wp:featuredmedia']?.[0]?.media_details?.sizes?.thumbnail?.source_url ||
-              null,
-        type: query.data._entityType || 'team',
-      };
-    }
-  });
+  const teamMap = useMemo(() => Object.fromEntries(
+    (person?.work_entities || []).map(entity => [entity.id, { ...entity, name: getTeamName(entity) }])
+  ), [person?.work_entities]);
 
-  // Keep teamMap for backward compatibility (references old teamMap in other parts of code)
-  const teamMap = entityMap;
-  
   // Sort work history by start date descending (most recent first)
   // Current jobs come first, then sorted by start_date descending
   // Preserve original index for edit/delete operations
@@ -1476,7 +1372,7 @@ export default function PersonDetail() {
           {canAccessClothing && (
             <TabButton label="Kleding" isActive={activeTab === 'clothing'} onClick={() => setActiveTab('clothing')} count={clothingProfile?.current_items?.length || 0} />
           )}
-          <TabButton label="Tijdlijn" isActive={activeTab === 'timeline'} onClick={() => setActiveTab('timeline')} count={timeline?.length || 0} />
+          <TabButton label="Tijdlijn" isActive={activeTab === 'timeline'} onClick={() => setActiveTab('timeline')} count={timelineCount || 0} />
           <TabButton label="Rollen" isActive={activeTab === 'work'} onClick={() => setActiveTab('work')} count={sortedWorkHistory?.length || 0} />
           {canAccessFairplay && hasDisciplineCases && (
             <TabButton label="Tuchtzaken" isActive={activeTab === 'discipline'} onClick={() => setActiveTab('discipline')} count={disciplineCases?.length || 0} />
@@ -1687,7 +1583,7 @@ export default function PersonDetail() {
                           <div>
                             <p className="text-sm font-medium">
                               {decodeHtml(rel.person_name) || `Person #${rel.related_person_id}`}
-                              {personDeceasedMap[rel.related_person_id] && (
+                              {relatives.get(Number(rel.related_person_id))?.is_deceased && (
                                 <span className="text-gray-400 ml-1" title="Overleden">†</span>
                               )}
                             </p>
@@ -1769,7 +1665,7 @@ export default function PersonDetail() {
               onUpdateField={(fieldName, value) => updatePerson.mutateAsync({ id, data: { fields: { [fieldName]: value || null } } })}
               isUpdating={updatePerson.isPending}
             />
-            <FinancesCard personId={parseInt(id)} />
+            {canAccessFinancieel && <FinancesCard personId={parseInt(id)} />}
 
             </div>
           </div>
@@ -1877,13 +1773,17 @@ export default function PersonDetail() {
               </p>
             )}
 
-            <TimelineView
-              timeline={timeline || []}
-              onEdit={canEditPeople ? handleEditTimelineItem : undefined}
-              onDelete={canEditPeople ? handleDeleteTimelineItem : undefined}
-              onToggleTodo={handleToggleTodo}
-              people={referencedPeople}
-            />
+            {loadingTimeline ? <p>Tijdlijn laden…</p> : timelineError ? (
+              <p role="alert">Tijdlijn kon niet worden geladen.</p>
+            ) : (
+              <TimelineView
+                timeline={timeline || []}
+                onEdit={canEditPeople ? handleEditTimelineItem : undefined}
+                onDelete={canEditPeople ? handleDeleteTimelineItem : undefined}
+                onToggleTodo={handleToggleTodo}
+                people={referencedPeople}
+              />
+            )}
           </div>
         )}
 
@@ -1945,13 +1845,13 @@ export default function PersonDetail() {
               cases={disciplineCases}
               showPersonColumn={false}
               personMap={new Map()}
-              isLoading={isDisciplineCasesLoading}
+              isLoading={isDisciplineCasesLoading || loadingInvoiceIds}
               invoicedCaseIds={new Set(invoicedCaseIds)}
               selectedCaseIds={selectedCaseIds}
               onSelectionChange={setSelectedCaseIds}
               onCreateInvoice={handleCreateInvoice}
               isCreatingInvoice={createInvoice.isPending}
-              canCreateInvoice={canAccessFairplay && canEditFinancieel}
+              canCreateInvoice={canAccessFairplay && canEditFinancieel && !!invoicedCaseIds}
             />
           </div>
         )}
@@ -1961,7 +1861,7 @@ export default function PersonDetail() {
         {/* Profile column 3 and sidebar on the remaining detail tabs. */}
         {!isFullWidthTab && <div className={activeTab === 'profile' ? 'min-w-0 md:col-span-2 xl:col-span-1' : 'hidden lg:block'}>
           <div className={activeTab === 'profile' ? 'space-y-6' : 'sticky top-6 space-y-6'}>
-            {activeTab === 'profile' ? <PersonShiftOverview key={id} overview={shiftOverview} isLoading={isShiftOverviewLoading} /> : <FinancesCard personId={parseInt(id)} />}
+            {activeTab === 'profile' ? <PersonShiftOverview key={id} overview={shiftOverview} isLoading={isShiftOverviewLoading} /> : canAccessFinancieel && <FinancesCard personId={parseInt(id)} />}
 
             {/* Todos Card */}
             <div className="card p-6">
@@ -2136,16 +2036,20 @@ export default function PersonDetail() {
             hideAwaitingOption={todoToComplete?.status === 'awaiting'}
           />
           
-          <TodoModal
-            isOpen={showTodoModal}
-            onClose={() => {
-              setShowTodoModal(false);
-              setEditingTodo(null);
-            }}
-            onSubmit={editingTodo ? handleUpdateTodo : handleCreateTodo}
-            isLoading={editingTodo ? updateTodo.isPending : createTodo.isPending}
-            todo={editingTodo}
-          />
+          {showTodoModal && (
+            <Suspense fallback={<div role="status" className="fixed bottom-4 right-4 card p-3">Taak laden…</div>}>
+              <TodoModal
+                isOpen
+                onClose={() => {
+                  setShowTodoModal(false);
+                  setEditingTodo(null);
+                }}
+                onSubmit={editingTodo ? handleUpdateTodo : handleCreateTodo}
+                isLoading={editingTodo ? updateTodo.isPending : createTodo.isPending}
+                todo={editingTodo}
+              />
+            </Suspense>
+          )}
           
           {personBeingEdited?.id === person.id && canEditPeople && (
             <Suspense fallback={null}>

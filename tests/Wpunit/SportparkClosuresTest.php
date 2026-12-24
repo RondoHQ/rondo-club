@@ -82,8 +82,10 @@ class SportparkClosuresTest extends RondoTestCase {
 		foreach ( [ $this->board, self::factory()->user->create( [ 'role' => 'administrator' ] ) ] as $user ) {
 			wp_set_current_user( $user );
 			$this->assertTrue( UserRoles::can_access_board() );
-			$me = new WP_REST_Request( 'GET', '/rondo/v1/user/me' );
-			$this->assertTrue( $this->server->dispatch( $me )->get_data()['can_access_bestuur'] );
+			$me      = new WP_REST_Request( 'GET', '/rondo/v1/user/me' );
+			$profile = $this->server->dispatch( $me )->get_data();
+			$this->assertTrue( $profile['can_access_bestuur'] );
+			$this->assertTrue( $profile['can_access_sportpark_calendar'] );
 			$id     = $this->create();
 			$record = $this->request( 'GET', '/' . $id )->get_data();
 			$this->assertSame( $user, $record['created_by'] );
@@ -126,11 +128,31 @@ class SportparkClosuresTest extends RondoTestCase {
 		$this->assertGreaterThan( 0, $this->create() );
 	}
 
+	public function test_accommodation_manager_can_manage_calendar_without_board_access(): void {
+		$role = UserRoles::add_custom_role( 'Accommodatiemanager' );
+		$this->assertSame( 'rondo_accommodatiemanager', $role );
+		$user = wp_set_current_user( self::factory()->user->create( [ 'role' => 'rondo_user' ] ) );
+		$user->add_role( $role );
+		$profile = $this->server->dispatch( new WP_REST_Request( 'GET', '/rondo/v1/user/me' ) )->get_data();
+		$this->assertTrue( $profile['can_access_sportpark_calendar'] );
+		$this->assertFalse( $profile['can_access_bestuur'] );
+		$id = $this->create();
+		$this->assertCount( 1, $this->request( 'GET', '', [ 'year' => 2032 ] )->get_data() );
+		$this->assertSame( $id, $this->request( 'GET', '/' . $id )->get_data()['id'] );
+		$this->assertSame( 200, $this->request( 'PATCH', '/' . $id, [ 'title' => 'Onderhoud' ] )->get_status() );
+		$this->assertSame( 200, $this->request( 'DELETE', '/' . $id )->get_status() );
+		$user->remove_role( $role );
+		$this->assertSame( 403, $this->request( 'GET' )->get_status() );
+		$this->assertSame( 403, $this->request( 'POST', '', $this->payload() )->get_status() );
+		remove_role( $role );
+	}
+
 	public function test_every_endpoint_denies_other_roles_and_anonymous_users(): void {
 		$id = $this->create();
 		foreach ( [ 'subscriber', 'rondo_user', 'rondo_vrijwilligers', 'rondo_accommodatiebeheerder', 'rondo_fairplay', null ] as $role ) {
 			wp_set_current_user( $role ? self::factory()->user->create( [ 'role' => $role ] ) : 0 );
 			$this->assertFalse( UserRoles::can_access_board() );
+			$this->assertFalse( UserRoles::can_access_sportpark_calendar() );
 			foreach ( [ [ 'GET', '' ], [ 'GET', '/' . $id ], [ 'POST', '' ], [ 'PUT', '/' . $id ], [ 'PATCH', '/' . $id ], [ 'DELETE', '/' . $id ] ] as [ $method, $suffix ] ) {
 				$this->assertSame( $role ? 403 : 401, $this->request( $method, $suffix, $this->payload() )->get_status(), $role . ' ' . $method );
 			}
@@ -198,6 +220,54 @@ class SportparkClosuresTest extends RondoTestCase {
 		$this->assertSame( 'open', get_post_meta( $id, 'status', true ) );
 		$this->assertSame( 'open', get_post_meta( $second, 'status', true ) );
 		$this->assertSame( [], $this->mail );
+	}
+
+	public function test_colored_events_never_close_the_park_or_cancel_tasks(): void {
+		$shift                          = $this->shift( '2032-12-24 10:00:00', '2032-12-24 12:00:00' );
+		$event                          = $this->payload();
+		$event['fields']['event_color'] = 'blue';
+		$this->assertSame( 400, $this->request( 'POST', '', $event + [ 'existing_tasks' => 'cancel' ] )->get_status() );
+		$saved = $this->request( 'POST', '', $event );
+		$this->assertSame( 200, $saved->get_status(), wp_json_encode( $saved->get_data() ) );
+		$id = $saved->get_data()['closure']['id'];
+		$this->assertSame( 'blue', get_post_meta( $id, 'event_color', true ) );
+		$this->assertSame( 'blue', $this->request( 'GET', '', [ 'year' => 2033 ] )->get_data()[0]['fields']['event_color'] );
+		$this->assertFalse( Closures::covers( '2032-12-24', Closures::between( '2032-12-01', '2032-12-31' ) ) );
+		$this->assertSame( 'open', get_post_meta( $shift, 'status', true ) );
+		$this->assertSame( 400, $this->request( 'PATCH', "/$id", [ 'fields' => [ 'event_color' => 'unknown' ] ] )->get_status() );
+		$this->assertSame( 200, $this->request( 'PATCH', "/$id", [ 'fields' => [ 'event_color' => 'green' ] ] )->get_status() );
+		$this->assertSame( 200, $this->request( 'DELETE', "/$id" )->get_status() );
+		$this->assertSame( [], $this->mail );
+	}
+
+	public function test_short_notice_closure_reports_credit_and_mail_delivery(): void {
+		$start = current_datetime()->modify( '+12 hours' );
+		$day   = $start->format( 'Y-m-d' );
+		$shift = $this->shift( $start->format( 'Y-m-d H:i:s' ), $start->modify( '+1 hour' )->format( 'Y-m-d H:i:s' ) );
+		$type  = self::factory()->post->create(
+			[
+				'post_type'   => 'dienst_type',
+				'post_status' => 'publish',
+			]
+			);
+		Fields::update_for_post( $shift, 'dienst_type_id', $type );
+		Fields::update_for_post( $shift, 'assigned_persons', [ $this->createPerson( [], [ 'email_1' => 'test@example.org' ] ) ] );
+		$payload = $this->payload( $day, $day );
+		$preview = $this->request( 'POST', '', $payload )->get_data()['data'];
+		$this->assertTrue( $preview['conflicts'][0]['credit_awarded'] );
+		$this->assertSame( [], $this->mail );
+		$result = $this->request(
+			'POST',
+			'',
+			$payload + [
+				'existing_tasks' => 'cancel',
+				'conflict_token' => $preview['conflict_token'],
+			]
+			)->get_data();
+		$this->assertSame( 1, $result['notifications_sent'] );
+		$this->assertSame( 1, $result['credited_signups'] );
+		$this->assertTrue( ShiftCancellationService::details( $shift )['credit_awarded'] );
+		$this->assertCount( 1, $this->mail );
 	}
 
 	public function test_cancel_retains_assignments_and_audit_and_reports_uncancellable_tasks(): void {

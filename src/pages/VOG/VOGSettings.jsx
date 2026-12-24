@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import { Loader2 } from 'lucide-react';
 import { prmApi, wpApi } from '@/api/client';
 import SearchableMultiSelect from '@/components/SearchableMultiSelect';
-import RichTextEditor from '@/components/RichTextEditor';
+import RichTextEditor from '@/components/LazyRichTextEditor';
 
 export default function VOGSettings() {
   const [vogSettings, setVogSettings] = useState({

@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef } from 'react';
 import api from '@/api/client';
+import { preferencesQuery } from '@/api/pageQueries';
 
 // localStorage key for instant column widths on page load
 const COLUMN_WIDTHS_STORAGE_KEY = 'stadion_column_widths';
@@ -69,11 +70,7 @@ export function useListPreferences() {
 
   // GET preferences
   const { data, isLoading, error } = useQuery({
-    queryKey: ['user', 'list-preferences'],
-    queryFn: async () => {
-      const response = await api.get('/rondo/v1/user/list-preferences');
-      return response.data;
-    },
+    ...preferencesQuery,
     // Use localStorage widths as placeholder to prevent flicker
     placeholderData: () => {
       const storedWidths = loadColumnWidthsFromStorage();

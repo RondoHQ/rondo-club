@@ -124,6 +124,47 @@ class MemberShiftLifecycleTest extends RondoTestCase {
 		$this->assertArrayNotHasKey( 'fellow_volunteer_contacts', $data['upcoming'][0] );
 	}
 
+	public function test_profile_handles_string_assignments_and_skips_incomplete_past_shifts(): void {
+		[, $person_id] = $this->member( 'legacy_shift_profile' );
+		$future        = $this->shift( [ (string) $person_id ], 2 );
+		delete_post_meta( $future, 'status' );
+		$broken = $this->shift( [ $person_id ], -1 );
+		delete_post_meta( $broken, 'end_datetime' );
+		$latest = $this->shift( [ $person_id ], -2 );
+		$second = $this->shift( [ $person_id ], -3 );
+		$this->shift( [ $person_id ], -4 );
+		$request = new WP_REST_Request( 'GET', "/rondo/v1/people/{$person_id}/shifts" );
+		$data    = $this->server->dispatch( $request )->get_data();
+		$this->assertSame( [ $future ], array_column( $data['upcoming'], 'id' ) );
+		$this->assertSame( [ $latest, $second ], array_column( $data['recent'], 'id' ) );
+	}
+
+	public function test_youth_profile_matches_only_active_children_with_identical_parents_without_building_club_view(): void {
+		$parent = $this->createPerson();
+		$other  = $this->createPerson();
+		$kids   = [];
+		foreach ( range( 1, 4 ) as $index ) {
+			$kid = $this->createPerson();
+			update_post_meta( $kid, 'leeftijdsgroep', 'Onder 12' );
+			$this->link_parent_child( $parent, $kid );
+			$kids[] = $kid;
+		}
+		update_post_meta( $kids[2], 'former_member', '1' );
+		$links   = Fields::get_for_post( $kids[3], 'relationships' );
+		$links[] = [
+			'related_person'    => $other,
+			'relationship_type' => self::TYPE_PARENT,
+		];
+		Fields::update_for_post( $kids[3], 'relationships', $links );
+		Fields::update_for_post( $parent, 'relationships', [] );
+		VolunteerEligibilityService::invalidate_cache();
+		$service = new VolunteerEligibilityService();
+		$unit    = $service->get_gezin_unit_for_youth( $kids[0] );
+		$this->assertEqualsCanonicalizing( [ $kids[0], $kids[1] ], $unit['trigger_person_ids'] );
+		$this->assertNull( $service->get_gezin_unit_for_youth( $kids[2] ) );
+		$this->assertFalse( get_transient( VolunteerEligibilityService::cache_key( SeasonKey::current() ) ) );
+	}
+
 	public function test_person_profile_includes_discounted_shared_family_obligation(): void {
 		$parent_id    = $this->createPerson( [ 'post_title' => 'Ouder' ] );
 		$first_child  = $this->createPerson( [ 'post_title' => 'Eerste kind' ] );
@@ -642,6 +683,31 @@ class MemberShiftLifecycleTest extends RondoTestCase {
 		$this->assertStringContainsString( 'https://docs.google.com/forms/d/test-form', $this->sent_mail[0]['message'] );
 		$this->assertSame( 0, $scheduler->run_sweep( $now ) );
 		$this->assertCount( 1, $this->sent_mail );
+	}
+
+	public function test_started_and_completed_shift_corrections_require_an_explicit_choice_and_send_no_mail(): void {
+		wp_set_current_user( $this->createRondoUser( [ 'role' => 'rondo_vrijwilligers' ] ) );
+		$person = $this->mail_person( 'Anne', 'anne@example.com' );
+		foreach ( [
+			'open'     => true,
+			'voltooid' => false,
+		] as $status => $credit ) {
+			$shift = $this->dated_shift( $this->dienst_type(), [ $person ], current_datetime()->modify( '-2 hours' ) );
+			update_post_meta( $shift, 'status', $status );
+			$request = new WP_REST_Request( 'POST', "/rondo/v1/shifts/$shift/cancellation" );
+			$this->assertSame( 409, rest_do_request( $request )->get_status() );
+			$request['correction_credit'] = $credit;
+			$this->assertSame( 409, rest_do_request( $request )->get_status() );
+			$request['reason'] = 'Correctie planning';
+			$response          = rest_do_request( $request );
+			$this->assertSame( 200, $response->get_status() );
+			$this->assertSame( 'correction', $response->get_data()['variant'] );
+			$this->assertSame( $credit, $response->get_data()['credit_awarded'] );
+			$this->assertSame( [ $person ], \Rondo\Volunteer\ShiftAssignments::person_ids( $shift ) );
+			$this->assertSame( 'geannuleerd', get_post_meta( $shift, 'status', true ) );
+			$this->assertTrue( $this->cancel_shift( $shift )->get_data()['already_cancelled'] );
+		}
+		$this->assertSame( [], $this->sent_mail );
 	}
 
 	public function test_early_shift_cancellation_notifies_assignees_without_credit(): void {

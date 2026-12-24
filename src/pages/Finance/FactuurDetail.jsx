@@ -8,6 +8,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { format, formatStoredDateTime, parseYmd } from '@/utils/dateFormat';
 import { formatCurrency } from '@/utils/formatters';
 import { prmApi } from '@/api/client';
+import PaymentReviews from '@/components/finance/PaymentReviews';
 import InvoiceDraftForm from '@/components/finance/InvoiceDraftForm';
 import CreditSepaExport from '@/components/finance/CreditSepaExport';
 import { mapInvoiceToInitialValues } from '@/utils/invoiceFormValues';
@@ -597,6 +598,8 @@ export default function FactuurDetail() {
           <StatusBadge status={invoice.status} reminderCount={invoice.reminder_count || 0} scheduledSendDate={invoice.scheduled_send_date} />
         </div>
       </div>
+
+      {invoice.payment_reviews?.length > 0 && <PaymentReviews invoice={invoice} canEdit={canEditFinancieel} />}
 
       {invoice.invoice_kind === 'credit' && canEditFinancieel && (
         <CreditSepaExport key={invoice.id} invoice={invoice} />

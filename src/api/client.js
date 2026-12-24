@@ -1,3 +1,4 @@
+import { matchesAccount } from './accountSnapshot';
 import axios from 'axios';
 import { reportError } from '../utils/error-monitoring';
 import { installNonceRecovery } from './nonce-recovery';
@@ -32,7 +33,9 @@ api.interceptors.response.use(
     if (error.response?.status >= 500) reportError(error);
 
     // Handle 401 - redirect to login
-    if (error.response?.status === 401) {
+    // An invalid or expired pass also returns 401. Keep the scanner's own session open.
+    const rejectedPass = String(error.response?.data?.code || '').startsWith('membership_pass_');
+    if (error.response?.status === 401 && !rejectedPass) {
       window.location.href = config.loginUrl || '/wp-login.php';
     }
     
@@ -44,11 +47,15 @@ api.interceptors.response.use(
 
 export default api;
 
+// A lost profile read would otherwise keep React Query pending indefinitely.
+// Its existing single retry can reissue these GETs after the transport times out.
+const profileReadTimeout = 4000;
+
 // Helper for WordPress REST API
 export const wpApi = {
   // People
   getPeople: (params) => api.get('/wp/v2/people', { params }),
-  getPerson: (id, params = {}) => api.get(`/wp/v2/people/${id}`, { params }),
+  getPerson: (id, params = {}) => api.get(`/wp/v2/people/${id}`, { params, timeout: params.profile_references ? profileReadTimeout : 0 }),
   createPerson: (data) => api.post('/wp/v2/people', data),
   updatePerson: (id, data) => api.put(`/wp/v2/people/${id}`, data),
   deletePerson: (id, params = {}) => api.delete(`/wp/v2/people/${id}`, { params }),
@@ -154,6 +161,25 @@ export const prmApi = {
   // A unique URL also bypasses API responses cached by older service workers.
   getVersion: () => api.get('/rondo/v1/version', { params: { _t: Date.now() } }),
 
+  ticketStations: () => api.get('/rondo/v1/ticket-stations', { timeout: 8000 }),
+  ticketCounts: (params) => api.get('/rondo/v1/ticket-stations/counts', { params, timeout: 8000 }),
+  recoverTicketScan: (body) => api.post('/rondo/v1/ticket-stations/recover', body, { timeout: 8000 }),
+  scanTicket: (body) => api.post('/rondo/v1/ticket-stations/scan', body, { timeout: 8000 }),
+  ticketDesks: () => api.get('/rondo/v1/ticket-desk'),
+  sellTickets: (event, data) => api.post('/rondo/v1/ticket-desk/' + event, data),
+  ticketSale: (id, action, amount) => api.post('/rondo/v1/ticket-desk/order/' + id, { action, amount }),
+  guestTickets: (event, data) => api.post('/rondo/v1/ticket-events/' + event + '/guests', data),
+  cancelEvening: (event, data) => api.post('/rondo/v1/ticket-events/' + event + '/cancel', data),
+  revokeTickets: (order, data) => api.post('/rondo/v1/ticket-orders/' + order + '/revoke', data),
+  refundStatus: (order, key, confirmed) => api.post('/rondo/v1/ticket-orders/' + order + '/refund', { key, confirmed }),
+  getMyTickets: () => api.get('/rondo/v1/my-tickets'),
+  getTicketEvents: () => api.get('/rondo/v1/ticket-events'),
+  saveTicketEvent: (data) => api.post('/rondo/v1/ticket-events', data),
+  getTicketOrders: (id) => api.get('/rondo/v1/ticket-events/' + id + '/orders'),
+  resendTickets: (id, email) => api.post('/rondo/v1/ticket-orders/' + id + '/resend', { email }),
+  holdTicketOrder: (id, hold) => api.post('/rondo/v1/ticket-orders/' + id + '/hold', { hold }),
+  checkTicketPayment: (id) => api.post('/rondo/v1/ticket-orders/' + id + '/check'),
+
   // Tournaments
   getTournamentPayments: () => api.get('/rondo/v1/tournaments/payments'),
   previewTournamentRegistrationReminder: (id, data) => api.post(`/rondo/v1/tournaments/${id}/registration-reminder/preview`, data),
@@ -183,10 +209,14 @@ export const prmApi = {
   updateTournamentPlannerNote: (id, plannerNote) => api.patch(`/rondo/v1/tournament-entries/${id}/planner-note`, { planner_note: plannerNote }),
   updateTournamentExternalStatus: (id, externalStatus) => api.patch(`/rondo/v1/tournaments/${id}/external-status`, { external_status: externalStatus }),
   updateTournamentLifecycleStatus: (id, lifecycleStatus) => api.patch(`/rondo/v1/tournaments/${id}/status`, { lifecycle_status: lifecycleStatus }),
-  saveTournamentProgram: (id, data) => api.post(`/rondo/v1/tournaments/${id}/program`, data),
+  saveTournamentProgram: (id, data) => api.post(`/rondo/v1/tournaments/${id}/program`, data, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  }),
   downloadTournamentExport: (id, format) => api.get(`/rondo/v1/tournaments/${id}/export.${format}`, { responseType: 'blob' }),
 
   // Current season helper
+  getDisciplineList: (params) => api.get('/rondo/v1/discipline-cases', { params }),
+  getUninvoicedDisciplineCount: () => api.get('/rondo/v1/discipline-cases/uninvoiced-count'),
   getCurrentSeason: () => api.get('/rondo/v1/current-season'),
 
   // Sponsor companies
@@ -206,23 +236,8 @@ export const prmApi = {
   createSponsorContact: (id, data) => api.post(`/rondo/v1/sponsors/${id}/contacts`, data),
   searchSponsorPeople: (search) => api.get('/rondo/v1/sponsor-person-options', { params: { search } }),
   
-  // Dashboard — uses preloaded fetch from wp_head if available
-  getDashboard: async () => {
-    if (window.__dashboardPreload) {
-      try {
-        const preloaded = window.__dashboardPreload;
-        window.__dashboardPreload = null; // Use only once
-        const response = await preloaded;
-        if (response.ok) {
-          const data = await response.json();
-          return { data };
-        }
-      } catch {
-        // Preload failed, fall through to normal fetch
-      }
-    }
-    return api.get('/rondo/v1/dashboard');
-  },
+  getDashboard: () => api.get('/rondo/v1/dashboard'),
+  getNavigationCounts: (params) => api.get('/rondo/v1/dashboard/navigation', { params }),
 
   // Kaderlijst — scoped kader people, visibility enforced server-side.
   getKaderlijstPeople: (params = {}) => api.get('/rondo/v1/kaderlijst/people', { params }),
@@ -248,7 +263,12 @@ export const prmApi = {
   getFilterOptions: () => api.get('/rondo/v1/people/filter-options'),
 
   // Current user
-  getCurrentUser: () => api.get('/rondo/v1/user/me'),
+  getCurrentUser: async () => {
+    const data = window.__rondoAccount;
+    delete window.__rondoAccount;
+    if (matchesAccount(data, config.userId)) return { data };
+    return api.get('/rondo/v1/user/me');
+  },
   markFeedbackIntroSeen: () => api.post('/rondo/v1/user/feedback-intro-seen'),
   changePassword: (data) => api.post('/rondo/v1/user/password', data),
   requestPasswordReset: () => api.post('/rondo/v1/user/password-reset'),
@@ -262,6 +282,7 @@ export const prmApi = {
   
   // User management (admin only)
   getUsers: () => api.get('/rondo/v1/users'),
+  getLoginStatistics: () => api.get('/rondo/v1/users/login-statistics'),
   getActivationErrors: () => api.get('/rondo/v1/users/activation-errors'),
   deleteUser: (userId) => api.delete(`/rondo/v1/users/${userId}`),
   searchLinkablePeople: (query) => api.get('/rondo/v1/users/linkable-people', { params: { search: query } }),
@@ -293,16 +314,18 @@ export const prmApi = {
   updateMentionNotifications: (preference) => api.post('/rondo/v1/user/mention-notifications', { preference }),
   
   // Person-specific
-  getPersonTimeline: (personId) => api.get(`/rondo/v1/people/${personId}/timeline`),
+  getPersonTimeline: (personId, params = {}) => api.get(`/rondo/v1/people/${personId}/timeline`, { params }),
   getPersonNotes: (personId) => api.get(`/rondo/v1/people/${personId}/notes`),
   issueMembershipPassQrToken: (personId, params = {}) =>
     api.get(`/rondo/v1/membership-passes/people/${personId}/qr-token`, { params }),
   verifyMembershipPassQrToken: (token) =>
-    api.post('/rondo/v1/membership-passes/verify', { token }),
+    api.post('/rondo/v1/membership-passes/verify', { token }, { timeout: 8000 }),
   getAccessEvents: (params) => api.get('/rondo/v1/access-events', { params }),
-  getAccessEventMatches: () => api.get('/rondo/v1/access-events/matches'),
+  getAccessEventMatches: () => api.get('/rondo/v1/access-events/matches', { timeout: 12000 }),
   selectAccessEvent: (sourceId) => api.post('/rondo/v1/access-events/select', { source_id: sourceId }),
-  scanAccessEvent: (eventId, token) => api.post(`/rondo/v1/access-events/${eventId}/scan`, { token }),
+  scanAccessEvent: (eventId, token, request) =>
+    api.post(`/rondo/v1/access-events/${eventId}/scan`, { token, request }, { timeout: 8000 }),
+  scannerSession: () => api.get('/rondo/v1/user/me', { timeout: 8000 }),
   getAccessEventStats: (eventId) => api.get(`/rondo/v1/access-events/${eventId}/stats`),
 
   // Reusable guest-pass slots for the configured team
@@ -535,18 +558,20 @@ export const prmApi = {
   // Payment
   createPaymentLink: (invoiceId) => api.post(`/rondo/v1/invoices/${invoiceId}/regenerate-payment-link`),
   regeneratePaymentLink: (invoiceId) => api.post(`/rondo/v1/invoices/${invoiceId}/regenerate-payment-link`),
+  closePaymentReviews: (invoiceId) => api.post(`/rondo/v1/invoices/${invoiceId}/close-payment-reviews`),
   resetPaymentState: (invoiceId) => api.post(`/rondo/v1/invoices/${invoiceId}/reset-payment-state`),
   toggleInstallments: (invoiceId, disabled) => api.post(`/rondo/v1/invoices/${invoiceId}/toggle-installments`, { disabled }),
   getRabobankCertificate: () => api.get('/rondo/v1/rabobank/certificate'),
 
   // Invoice endpoints
   getNextInvoiceNumber: () => api.get('/rondo/v1/invoices/next-number'),
+  getOpenInvoiceCount: () => api.get('/rondo/v1/invoices/open-count'),
   getInvoices: (params = {}) => api.get('/rondo/v1/invoices', { params }),
   getInvoiceStatistics: (params = {}) => api.get('/rondo/v1/invoices/statistics', { params }),
   getInvoice: (id) => api.get(`/rondo/v1/invoices/${id}`),
   getCreditSepaExport: (id) => api.get(`/rondo/v1/invoices/${id}/sepa-export`),
   createCreditSepaExport: (id, data) => api.post(`/rondo/v1/invoices/${id}/sepa-export`, data),
-  getPersonFinanceHistory: (personId, params = {}) => api.get(`/rondo/v1/fees/person/${personId}/history`, { params }),
+  getPersonFinanceHistory: (personId, params = {}) => api.get(`/rondo/v1/fees/person/${personId}/history`, { params, timeout: profileReadTimeout }),
   previewCredit: (data) => api.post('/rondo/v1/invoices/credits/preview', data),
   createCredit: (data) => api.post('/rondo/v1/invoices/credits', data),
   createInvoice: (data) => api.post('/rondo/v1/invoices', data),
@@ -585,9 +610,10 @@ export const prmApi = {
   getInvoiceQrUrl: (id) => `${window.rondoConfig?.apiUrl || '/wp-json'}rondo/v1/invoices/${id}/qr?_wpnonce=${window.rondoConfig?.nonce || ''}`,
 
   // Membership fees
+  getPayingMemberCount: () => api.get('/rondo/v1/fees/paying-count'),
   getFeeList: (params = {}) => api.get('/rondo/v1/fees', { params }),
   getFeeSummary: (params = {}) => api.get('/rondo/v1/fees/summary', { params }),
-  getPersonFee: (personId, params = {}) => api.get(`/rondo/v1/fees/person/${personId}`, { params }),
+  getPersonFee: (personId, params = {}) => api.get(`/rondo/v1/fees/person/${personId}`, { params, timeout: profileReadTimeout }),
   recalculateAllFees: (params = {}) => api.post('/rondo/v1/fees/recalculate', params),
 
   // Bulk invoice creation
@@ -663,7 +689,7 @@ export const prmApi = {
   getShiftTransferOptions: (personId, search = '') => api.get(`/rondo/v1/people/${personId}/shift-transfer`, { params: { search } }),
   previewShiftTransfer: (personId, data) => api.post(`/rondo/v1/people/${personId}/shift-transfer/preview`, data),
   transferShifts: (personId, data) => api.post(`/rondo/v1/people/${personId}/shift-transfer`, data),
-  getPersonShifts: (personId) => api.get(`/rondo/v1/people/${personId}/shifts`),
+  getPersonShifts: (personId) => api.get(`/rondo/v1/people/${personId}/shifts`, { timeout: profileReadTimeout }),
   getAvailableShifts: () => api.get('/rondo/v1/shifts/available'),
   getRecentShiftSignups: () => api.get('/rondo/v1/shifts/recent-signups'),
   getShiftSignups: (params = {}) => api.get('/rondo/v1/shifts/signups', { params }),
@@ -680,7 +706,8 @@ export const prmApi = {
     target_date: targetDate,
   }),
 
-  // Admin no-show endpoint
+  // Attendance for volunteer coordinators
+  getShiftNoShows: () => api.get('/rondo/v1/shifts/no-shows'),
   markShiftNoShow: (shiftId, personId, opts = {}) => api.post(`/rondo/v1/shifts/${shiftId}/no-show`, { person_id: personId, ...opts }),
 
   // Volunteer obligations (admin dashboard)

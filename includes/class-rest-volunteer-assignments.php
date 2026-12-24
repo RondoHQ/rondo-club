@@ -118,14 +118,21 @@ class VolunteerAssignments extends Base {
 		$eligibility = new VolunteerEligibilityService();
 		$units       = ( new VolunteerObligationCalculator() )->decorate_units( $eligibility->get_eligible_units( $season ), $season );
 		$rows        = [];
-		foreach ( $units as $unit ) {
-			$needed = max( 0, (int) $unit['required_count'] - (int) $unit['completed_count'] - (int) $unit['pending_count'] );
-			if ( $needed === 0 || VolunteerExemptionResolver::resolve_unit( $unit, $season ) !== null ) {
-				continue;
+		$exemptions  = VolunteerExemptionResolver::resolve_units( $units, $season );
+		$open        = [];
+		foreach ( $units as $index => $unit ) {
+			$unit['needed'] = max( 0, (int) $unit['required_count'] - (int) $unit['completed_count'] - (int) $unit['pending_count'] );
+			if ( $unit['needed'] > 0 && $exemptions[ $index ] === null ) {
+				$open[] = $unit;
 			}
+		}
+		// Every person below is read several times; fetch them in one batch.
+		_prime_post_caches( array_unique( array_map( 'intval', array_merge( [], ...array_column( $open, 'person_ids' ) ) ) ), false );
+		$can_view = AccessControl::person_viewer();
+		foreach ( $open as $unit ) {
 			// Do not reveal names, household membership or counts for hidden records.
 			foreach ( $unit['person_ids'] as $person_id ) {
-				if ( ! AccessControl::can_view_person( (int) $person_id ) ) {
+				if ( ! $can_view( (int) $person_id ) ) {
 					continue 2;
 				}
 			}
@@ -162,7 +169,7 @@ class VolunteerAssignments extends Base {
 				'required'  => (int) $unit['required_count'],
 				'completed' => (int) $unit['completed_count'],
 				'planned'   => (int) $unit['pending_count'],
-				'needed'    => $needed,
+				'needed'    => $unit['needed'],
 			];
 		}
 		usort( $rows, static fn( $a, $b ) => strnatcasecmp( $a['name'], $b['name'] ) ?: strcmp( $a['unit_id'], $b['unit_id'] ) );

@@ -14,6 +14,8 @@
 
 namespace Rondo\Finance;
 
+use Rondo\Fields\Fields;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -58,10 +60,11 @@ class MollieWebhook {
 	 *
 	 * Supports payment-link webhooks (`pl_xxx`) for both installment and full-payment flows.
 	 *
-	 * Always returns HTTP 200 to prevent Mollie retry storms.
+	 * Answers 200 when there is nothing (more) to do, also for unknown IDs. Answers 503 when
+	 * the payment could not be checked or applied, so that Mollie sends the notification again.
 	 *
 	 * @param \WP_REST_Request $request Incoming REST request.
-	 * @return \WP_REST_Response Response with ok:true (always 200).
+	 * @return \WP_REST_Response
 	 */
 	public function handle_webhook( \WP_REST_Request $request ) {
 		// 1. Extract payment-link ID.
@@ -77,134 +80,181 @@ class MollieWebhook {
 			return rest_ensure_response( [ 'ok' => true ] );
 		}
 
-		return $this->handle_payment_link_webhook( $mollie_id );
-	}
-
-	/**
-	 * Handle a payment link webhook notification (Path 0).
-	 *
-	 * Re-fetches the payment link from Mollie to verify it is paid, then routes
-	 * to the correct handler:
-	 * - Path 0a (installments): Reverse-lookup via _mollie_pid_{pl_xxx} meta.
-	 *   Routes to handle_installment_paid() for installment tracking and auto-creation.
-	 * - Path 0b (full payment / discipline): Lookup via _mollie_payment_link_id meta.
-	 *   Transitions invoice directly to rondo_paid.
-	 *
-	 * @param string $payment_link_id Mollie payment link ID (pl_xxx).
-	 * @return \WP_REST_Response Response with ok:true (always 200).
-	 */
-	private function handle_payment_link_webhook( string $payment_link_id ): \WP_REST_Response {
-		$invoice_id         = 0;
-		$installment_number = 0;
-
-		$installment_posts = get_posts(
-			[
-				'post_type'      => 'rondo_invoice',
-				'post_status'    => 'any',
-				'posts_per_page' => 1,
-				'fields'         => 'ids',
-				'meta_query'     => [
-					[
-						'key'     => '_mollie_pid_' . $payment_link_id,
-						'compare' => 'EXISTS',
-					],
-				],
-			]
-		);
-
-		if ( ! empty( $installment_posts ) ) {
-			$invoice_id         = (int) $installment_posts[0];
-			$installment_number = (int) get_post_meta( $invoice_id, '_mollie_pid_' . $payment_link_id, true );
+		$invoice_id = $this->find_invoice( $mollie_id );
+		if ( $invoice_id <= 0 ) {
+			error_log( 'Mollie webhook: no invoice found for payment link ' . $mollie_id );
+			return rest_ensure_response( [ 'ok' => true ] );
 		}
 
-		if ( $invoice_id <= 0 ) {
+		$result = $this->sync_link( $invoice_id, $mollie_id );
+		return new \WP_REST_Response( [ 'ok' => ! is_wp_error( $result ) ], is_wp_error( $result ) ? 503 : 200 );
+	}
+
+	/** Find the invoice a payment link was issued for. */
+	private function find_invoice( string $payment_link_id ): int {
+		foreach (
+			[
+				[
+					'key'     => '_mollie_pid_' . $payment_link_id,
+					'compare' => 'EXISTS',
+				],
+				// Direct links from before every link was remembered.
+				[
+					'key'   => '_mollie_payment_link_id',
+					'value' => $payment_link_id,
+				],
+			] as $lookup
+		) {
 			$posts = get_posts(
 				[
 					'post_type'      => 'rondo_invoice',
 					'post_status'    => 'any',
 					'posts_per_page' => 1,
 					'fields'         => 'ids',
-					'meta_query'     => [
-						[
-							'key'   => '_mollie_payment_link_id',
-							'value' => $payment_link_id,
-						],
-					],
+					'meta_query'     => [ $lookup ],
 				]
 			);
-
-			if ( ! empty( $posts ) ) {
-				$invoice_id = (int) $posts[0];
+			if ( $posts ) {
+				return (int) $posts[0];
 			}
 		}
+		return 0;
+	}
 
-		if ( $invoice_id <= 0 ) {
-			error_log( 'Mollie webhook: no invoice found for payment link ' . $payment_link_id );
-			return rest_ensure_response( [ 'ok' => true ] );
-		}
-
-		$mollie     = FinanceServices::mollie();
-		$account_id = (string) get_post_meta( $invoice_id, '_payment_account_id', true );
-		$api_key    = $mollie->get_mollie_api_key_for_account( $account_id );
-
-		// Fallback: if no account ID stored (legacy invoices from before multi-account),
-		// try all configured Mollie accounts to find the one that owns this payment link.
-		if ( $api_key === '' ) {
-			$resolved = $this->resolve_api_key_by_payment_link( $mollie, $payment_link_id );
-			if ( $resolved !== null ) {
-				$api_key    = $resolved['api_key'];
-				$account_id = $resolved['account_id'];
-				// Backfill the missing account ID so future webhooks resolve immediately.
-				update_post_meta( $invoice_id, '_payment_account_id', $account_id );
-			}
-		}
-
-		if ( $api_key === '' ) {
-			error_log( 'Mollie webhook: missing API key for invoice ' . $invoice_id . ' and payment link ' . $payment_link_id );
-			return rest_ensure_response( [ 'ok' => true ] );
-		}
-
+	/**
+	 * Read a payment link from Mollie and apply its payment when it has been paid.
+	 *
+	 * Amounts and status always come from Mollie, never from the request.
+	 *
+	 * @return bool|\WP_Error True when the link is paid, false when it is not or when an older version
+	 *                        already applied it, an error when this is unknown.
+	 */
+	public function sync_link( int $invoice_id, string $payment_link_id ) {
 		try {
-			$mollie_client = new MollieClient( $api_key );
-			$payment_link  = MollieClient::with_retry(
-				fn() => $mollie_client->get()->paymentLinks->get( $payment_link_id )
-			);
-		} catch ( \Mollie\Api\Exceptions\ApiException $e ) {
-			error_log( 'Mollie webhook: API exception for payment link ' . $payment_link_id . ': ' . $e->getMessage() );
-			return rest_ensure_response( [ 'ok' => true ] );
+			$payment_link = $this->read_link( $invoice_id, $payment_link_id );
+		} catch ( \Throwable $e ) {
+			error_log( 'Mollie webhook: could not read payment link ' . $payment_link_id . ' of invoice ' . $invoice_id . ': ' . $e->getMessage() );
+			return new \WP_Error( 'mollie_unavailable', __( 'De betaling kon niet bij Mollie worden gecontroleerd. Probeer het later opnieuw.', 'rondo' ), [ 'status' => 503 ] );
+		}
+		if ( ! $payment_link || ! $payment_link->isPaid() ) {
+			return false;
+		}
+		return MolliePaymentLinks::locked(
+			$invoice_id,
+			fn() => $this->apply_payment( $invoice_id, $payment_link_id, $payment_link )
+		);
+	}
+
+	/** Check every link that may still be payable. Applies what was paid; an error means a link is unknown. */
+	public function sync_open_links( int $invoice_id ) {
+		$paid = false;
+		foreach ( array_keys( MolliePaymentLinks::open_ids( $invoice_id ) ) as $link_id ) {
+			$result = $this->sync_link( $invoice_id, (string) $link_id );
+			if ( is_wp_error( $result ) ) {
+				return $result;
+			}
+			$paid = $paid || $result;
+		}
+		return $paid;
+	}
+
+	/**
+	 * Read a link from its own account, or from the other accounts when it is not there.
+	 *
+	 * @return object|null Null when no configured account knows the link.
+	 */
+	private function read_link( int $invoice_id, string $payment_link_id ): ?object {
+		$own      = MolliePaymentLinks::link_account( $invoice_id, $payment_link_id )
+			?: (string) get_post_meta( $invoice_id, '_payment_account_id', true );
+		$accounts = array_column( FinanceServices::mollie()->get_usable_mollie_accounts(), 'id' );
+		$failure  = null;
+		foreach ( array_unique( array_filter( array_merge( [ $own ], $accounts ) ) ) as $account_id ) {
+			try {
+				$link = MolliePaymentLinks::fetch( $payment_link_id, (string) $account_id );
+				if ( (string) get_post_meta( $invoice_id, '_payment_account_id', true ) === '' ) {
+					update_post_meta( $invoice_id, '_payment_account_id', $account_id );
+				}
+				return $link;
+			} catch ( \Mollie\Api\Exceptions\NotFoundException $e ) {
+				continue;
+			} catch ( \Throwable $e ) {
+				$failure = $failure ?? $e;
+			}
+		}
+		if ( $failure ) {
+			throw $failure;
+		}
+		if ( ! $own && ! $accounts ) {
+			throw new \RuntimeException( 'No Mollie account configured' );
+		}
+		return null;
+	}
+
+	/** Apply a paid link to its invoice. Runs under the invoice lock, on freshly read data. */
+	private function apply_payment( int $invoice_id, string $link_id, object $link ): bool {
+		$invoice     = get_post( $invoice_id );
+		$installment = (int) get_post_meta( $invoice_id, '_mollie_pid_' . $link_id, true );
+		if ( ! $invoice ) {
+			return true;
+		}
+		if ( MolliePaymentLinks::is_settled( $invoice_id, $link_id ) ) {
+			InvoiceOverdueStatus::refresh( $invoice_id );
+			return true;
 		}
 
-		// Only proceed for confirmed paid payment links.
-		if ( ! $payment_link->isPaid() ) {
-			return rest_ensure_response( [ 'ok' => true ] );
+		$new_payment      = true;
+		$paid             = MolliePaymentLinks::link_cents( $link );
+		$total            = MolliePaymentLinks::cents( Fields::get_for_post( $invoice_id, 'total_amount' ) );
+		$installment_paid = $installment > 0 && get_post_meta( $invoice_id, '_installment_' . $installment . '_status', true ) === 'betaald';
+
+		if ( MolliePaymentLinks::was_applied_before( $invoice_id, $link_id, $link, $installment ) ) {
+			InvoiceOverdueStatus::refresh( $invoice_id );
+			$new_payment = false;
+		} elseif ( $invoice->post_status === 'rondo_paid' || $installment_paid ) {
+			MolliePaymentLinks::add_review( $invoice_id, $link_id, $link, 'duplicate' );
+			InvoiceOverdueStatus::refresh( $invoice_id );
+		} elseif ( $installment > 0 && $paid > 0 && $paid === MolliePaymentLinks::cents( MolliePaymentLinks::due_amount( $invoice_id, $installment ) ) ) {
+			$this->settle_installment( $invoice_id, $installment, $link );
+		} elseif ( $paid > 0 && $paid >= $total ) {
+			// A completed plan was reopened by hand, so the whole amount is due again.
+			$surplus = $paid > $total
+				|| ( MolliePaymentLinks::has_paid_installment( $invoice_id ) && ! MolliePaymentLinks::is_plan_complete( $invoice_id ) );
+			$this->extract_payment_details( $link, $invoice_id );
+			$this->mark_invoice_paid( $invoice_id );
+			if ( $surplus ) {
+				MolliePaymentLinks::add_review( $invoice_id, $link_id, $link, 'surplus' );
+			}
+		} else {
+			MolliePaymentLinks::add_review( $invoice_id, $link_id, $link, 'amount' );
 		}
+		MolliePaymentLinks::mark_settled( $invoice_id, $link_id );
+		$this->close_superseded_links( $invoice_id, $installment );
+		return $new_payment;
+	}
 
-		if ( $installment_number > 0 ) {
-			return $this->handle_installment_paid( $invoice_id, $installment_number, $payment_link_id, $payment_link );
+	/** Close other links for something that has been paid, so that it cannot be paid twice. */
+	private function close_superseded_links( int $invoice_id, int $installment ): void {
+		$invoice_paid     = get_post_status( $invoice_id ) === 'rondo_paid';
+		$installment_paid = $installment > 0 && get_post_meta( $invoice_id, '_installment_' . $installment . '_status', true ) === 'betaald';
+		foreach ( MolliePaymentLinks::open_ids( $invoice_id ) as $other_id => $other_installment ) {
+			if ( $invoice_paid || ( $installment_paid && $other_installment === $installment ) ) {
+				MolliePaymentLinks::archive( $invoice_id, (string) $other_id );
+			}
 		}
+	}
 
-		$invoice = get_post( $invoice_id );
-		if ( ! $invoice || $invoice->post_status === 'rondo_paid' ) {
-			return rest_ensure_response( [ 'ok' => true ] );
-		}
-
-		// Extract payment details BEFORE status transition so duplicate webhooks
-		// (which exit early on the idempotency check above) already have details stored.
-		$this->extract_payment_details( $payment_link, $invoice_id );
-
-		// Transition invoice to paid.
+	/** Move an invoice, and the tournament entry it belongs to, to paid. */
+	private function mark_invoice_paid( int $invoice_id ): void {
 		wp_update_post(
 			[
 				'ID'          => $invoice_id,
 				'post_status' => 'rondo_paid',
 			]
 		);
-
-		// Update native field status field.
-		\Rondo\Fields\Fields::update_for_post( $invoice_id, 'status', 'paid' );
+		Fields::update_for_post( $invoice_id, 'status', 'paid' );
 		$tournament_entry_id = (int) get_post_meta( $invoice_id, '_tournament_entry_id', true );
 		if ( $tournament_entry_id > 0 ) {
-			\Rondo\Fields\Fields::update_for_post( $tournament_entry_id, 'payment_state', 'paid' );
+			Fields::update_for_post( $tournament_entry_id, 'payment_state', 'paid' );
 			\Rondo\Tournaments\TournamentActivityLog::record(
 				$tournament_entry_id,
 				'payment_confirmed',
@@ -212,86 +262,37 @@ class MollieWebhook {
 				[ 'invoice_id' => $invoice_id ]
 			);
 		}
-
-		return rest_ensure_response( [ 'ok' => true ] );
 	}
 
-	/**
-	 * Handle a confirmed installment payment.
-	 *
-	 * Marks the specific installment as betaald, checks if all installments
-	 * are now paid (gating invoice completion), and creates the next installment
-	 * payment automatically if more remain.
-	 *
-	 * @param int    $invoice_id          Invoice post ID.
-	 * @param int    $n                   Installment number that was just paid (1-based).
-	 * @param string $payment_id          Mollie payment ID (for logging).
-	 * @param object $payment_link        Mollie PaymentLink object for detail extraction.
-	 * @return \WP_REST_Response Response with ok:true (always 200).
-	 */
-	private function handle_installment_paid( int $invoice_id, int $n, string $payment_id, $payment_link ): \WP_REST_Response {
-		// 1. Already paid: refresh arrears without replaying payment actions.
-		$current_status = get_post_meta( $invoice_id, '_installment_' . $n . '_status', true );
-		if ( $current_status === 'betaald' ) {
-			InvoiceOverdueStatus::refresh( $invoice_id );
-			return rest_ensure_response( [ 'ok' => true ] );
-		}
-
-		// Extract installment payment details BEFORE marking as betaald so duplicate
-		// webhooks (which exit early on the idempotency check above) already have details stored.
+	/** Mark one installment as paid, then complete the invoice or prepare the next installment. */
+	private function settle_installment( int $invoice_id, int $n, object $payment_link ): void {
 		$this->extract_installment_payment_details( $payment_link, $invoice_id, $n );
-
-		// 2. Mark this installment as paid.
 		update_post_meta( $invoice_id, '_installment_' . $n . '_status', 'betaald' );
 
-		// 3. All-paid check: read total installment count and loop through all statuses.
-		$count = (int) get_post_meta( $invoice_id, '_installment_count', true );
-		$count = max( 1, $count ); // Floor at 1.
-
-		$all_paid = true;
-		for ( $i = 1; $i <= $count; $i++ ) {
-			$status = get_post_meta( $invoice_id, '_installment_' . $i . '_status', true );
-			if ( $status !== 'betaald' ) {
-				$all_paid = false;
-				break;
-			}
-		}
-
-		// 4. If all installments are paid, transition invoice to fully paid.
-		if ( $all_paid ) {
-			wp_update_post(
-				[
-					'ID'          => $invoice_id,
-					'post_status' => 'rondo_paid',
-				]
-			);
-			// Update native field status field.
-			\Rondo\Fields\Fields::update_for_post( $invoice_id, 'status', 'paid' );
-			return rest_ensure_response( [ 'ok' => true ] );
+		$count  = max( 1, (int) get_post_meta( $invoice_id, '_installment_count', true ) );
+		$unpaid = array_filter(
+			range( 1, $count ),
+			static fn( $i ) => get_post_meta( $invoice_id, '_installment_' . $i . '_status', true ) !== 'betaald'
+		);
+		if ( ! $unpaid ) {
+			$this->mark_invoice_paid( $invoice_id );
+			return;
 		}
 
 		InvoiceOverdueStatus::refresh( $invoice_id );
 
-		// 5. More installments remain — create next installment payment automatically.
 		$next = $n + 1;
-		if ( $next <= $count ) {
-			// Idempotency guard: only create if next payment not yet created.
-			$next_payment_id = get_post_meta( $invoice_id, '_installment_' . $next . '_mollie_payment_id', true );
-			if ( empty( $next_payment_id ) ) {
-				try {
-					$result = InstallmentPaymentService::create_payment( $invoice_id, $next );
-					if ( is_wp_error( $result ) ) {
-						error_log( 'Mollie webhook: failed to create installment ' . $next . ' payment for invoice ' . $invoice_id . ': ' . $result->get_error_message() );
-					}
-				} catch ( \Throwable $e ) {
-					// Never propagate — current installment is already marked paid.
-					error_log( 'Mollie webhook: exception creating installment ' . $next . ' for invoice ' . $invoice_id . ': ' . $e->getMessage() );
-				}
+		if ( in_array( $next, $unpaid, true ) && ! get_post_meta( $invoice_id, '_installment_' . $next . '_mollie_payment_id', true ) ) {
+			try {
+				$result = InstallmentPaymentService::create_payment( $invoice_id, $next );
+			} catch ( \Throwable $e ) {
+				$result = new \WP_Error( 'mollie_error', $e->getMessage() );
+			}
+			// The current installment is paid regardless; the daily sweep creates a missing link.
+			if ( is_wp_error( $result ) ) {
+				error_log( 'Mollie webhook: failed to create installment ' . $next . ' payment for invoice ' . $invoice_id . ': ' . $result->get_error_message() );
 			}
 		}
-
-		// 6. Return success.
-		return rest_ensure_response( [ 'ok' => true ] );
 	}
 
 	/**
@@ -394,44 +395,5 @@ class MollieWebhook {
 				update_post_meta( $invoice_id, $prefix . $key, wp_slash( $value ) );
 			}
 		}
-	}
-
-	/**
-	 * Try all configured Mollie accounts to find which one owns a payment link.
-	 *
-	 * Used as a fallback when `_payment_account_id` is missing on legacy invoices
-	 * created before the multi-account system was introduced.
-	 *
-	 * @param MollieConfig $mollie          MollieConfig service instance.
-	 * @param string       $payment_link_id Mollie payment link ID (pl_xxx).
-	 * @return array{api_key: string, account_id: string}|null Resolved key and account, or null.
-	 */
-	private function resolve_api_key_by_payment_link( MollieConfig $mollie, string $payment_link_id ): ?array {
-		$accounts = $mollie->get_mollie_accounts();
-
-		foreach ( $accounts as $account ) {
-			$key = $mollie->get_mollie_api_key_for_account( $account['id'] ?? '' );
-			if ( $key === '' ) {
-				continue;
-			}
-
-			try {
-				$client = new MollieClient( $key );
-				MollieClient::with_retry(
-					fn() => $client->get()->paymentLinks->get( $payment_link_id )
-				);
-
-				// If we reach here, this account owns the payment link.
-				return [
-					'api_key'    => $key,
-					'account_id' => $account['id'],
-				];
-			} catch ( \Mollie\Api\Exceptions\ApiException $e ) {
-				// Not on this account — try next.
-				continue;
-			}
-		}
-
-		return null;
 	}
 }

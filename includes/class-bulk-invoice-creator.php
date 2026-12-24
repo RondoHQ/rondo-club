@@ -88,7 +88,7 @@ class BulkInvoiceCreator {
 		// Prime all person metadata at once. The eligibility checks below use
 		// canonical fields and the persisted fee cache, so this avoids a query per
 		// person while keeping the job total aligned with the contributie overview.
-		update_meta_cache( 'post', $published_person_ids );
+		_prime_post_caches( $published_person_ids, false );
 
 		$eligible_person_ids = array_values(
 			array_filter(
@@ -193,10 +193,10 @@ class BulkInvoiceCreator {
 			return $person_ids;
 		}
 
-		update_meta_cache( 'post', $existing_invoice_ids );
 		$invoiced_people = [];
-		foreach ( $existing_invoice_ids as $invoice_id ) {
-			$person_id = (int) \Rondo\Fields\Fields::get_for_post( (int) $invoice_id, 'person' );
+		$links           = \Rondo\Fields\NativeFieldStorage::read_post_columns( 'rondo_invoice', $existing_invoice_ids, [ 'person' ] );
+		foreach ( $links as $link ) {
+			$person_id = (int) $link['person'];
 			if ( $person_id > 0 ) {
 				$invoiced_people[ $person_id ] = true;
 			}

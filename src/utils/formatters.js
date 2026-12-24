@@ -2,6 +2,9 @@
  * Utility functions for formatting and displaying data
  */
 
+const currencyFormatters = new Map();
+const nameCollator = new Intl.Collator('nl', { sensitivity: 'base' });
+
 /**
  * Format a number as currency in euros
  *
@@ -11,12 +14,17 @@
  */
 export function formatCurrency(amount, decimals = 2) {
   if (amount === null || amount === undefined) return '-';
-  return new Intl.NumberFormat('nl-NL', {
-    style: 'currency',
-    currency: 'EUR',
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  }).format(amount);
+  let formatter = currencyFormatters.get(decimals);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat('nl-NL', {
+      style: 'currency',
+      currency: 'EUR',
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+    currencyFormatters.set(decimals, formatter);
+  }
+  return formatter.format(amount);
 }
 
 /**
@@ -149,14 +157,13 @@ export function formatPersonSurname(infix, lastName) {
 export function comparePersonNames(a, b, field = 'last_name') {
   const primaryA = String(a?.[field] || '').trim();
   const primaryB = String(b?.[field] || '').trim();
-  const primary = primaryA.localeCompare(primaryB, 'nl', { sensitivity: 'base' });
+  const primary = nameCollator.compare(primaryA, primaryB);
   if (primary !== 0) return primary;
 
   const secondaryField = field === 'last_name' ? 'first_name' : 'last_name';
-  return String(a?.[secondaryField] || '').trim().localeCompare(
+  return nameCollator.compare(
+    String(a?.[secondaryField] || '').trim(),
     String(b?.[secondaryField] || '').trim(),
-    'nl',
-    { sensitivity: 'base' },
   );
 }
 

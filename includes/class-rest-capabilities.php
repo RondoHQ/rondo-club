@@ -9,6 +9,8 @@
 
 namespace Rondo\REST;
 
+use Rondo\Fields\RepeaterKeys;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -235,9 +237,10 @@ class Capabilities extends Base {
 	public function get_available_volunteer_roles( $request ) {
 		global $wpdb;
 
-		$results = $wpdb->get_col(
+		$job_titles = RepeaterKeys::job_title_sql();
+		$results    = $wpdb->get_col(
 			"SELECT DISTINCT meta_value FROM {$wpdb->postmeta}
-			 WHERE meta_key LIKE 'work_history_%_job_title'
+			 WHERE meta_key {$job_titles}
 			 AND meta_value != ''
 			 ORDER BY meta_value ASC"
 		);
@@ -327,9 +330,13 @@ class Capabilities extends Base {
 			]
 		);
 
+		$titles = \Rondo\People\PersonAggregates::remember( 'job_titles', $people, [], static fn() => self::job_titles( $people ) );
+		return rest_ensure_response( $titles );
+	}
+
+	private static function job_titles( array $people ): array {
 		$all_werkfuncties = [];
-		foreach ( $people as $person_id ) {
-			$work_history = \Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' ) ?: [];
+		foreach ( \Rondo\Core\WorkHistory::positions_by_person( $people, [ 'job_title' ] ) as $work_history ) {
 			foreach ( $work_history as $position ) {
 				if ( ! empty( $position['job_title'] ) && is_string( $position['job_title'] ) ) {
 					$job_title = trim( $position['job_title'] );
@@ -343,7 +350,7 @@ class Capabilities extends Base {
 		$unique = array_keys( $all_werkfuncties );
 		sort( $unique );
 
-		return rest_ensure_response( $unique );
+		return $unique;
 	}
 
 	/**

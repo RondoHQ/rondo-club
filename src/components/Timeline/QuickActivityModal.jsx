@@ -1,10 +1,9 @@
-import { useState, useEffect, lazy, Suspense } from 'react';
+import { useState, useEffect } from 'react';
 import { X, Phone, Mail, Users, Coffee, Utensils, FileText, MessageCircle, Video } from 'lucide-react';
 import { usePeopleByIds, usePersonSearch } from '@/hooks/usePeople';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { isRichTextEmpty } from '@/utils/richTextUtils';
-
-const RichTextEditor = lazy(() => import('@/components/RichTextEditor'));
+import RichTextEditor from '@/components/LazyRichTextEditor';
 
 const ACTIVITY_TYPES = [
   { id: 'email', label: 'Email', icon: Mail },
@@ -348,17 +347,13 @@ export default function QuickActivityModal({
                 Beschrijving
               </label>
               <div className="flex-1">
-                <Suspense fallback={
-                  <div className="border border-gray-300 dark:border-gray-600 rounded-md p-3 min-h-[280px] animate-pulse bg-gray-100 dark:bg-gray-700" />
-                }>
-                  <RichTextEditor
-                    value={content}
-                    onChange={setContent}
-                    placeholder="Wat is er gebeurd? Voeg je gespreksnotities toe..."
-                    disabled={isLoading}
-                    minHeight="280px"
-                  />
-                </Suspense>
+                <RichTextEditor
+                  value={content}
+                  onChange={setContent}
+                  placeholder="Wat is er gebeurd? Voeg je gespreksnotities toe..."
+                  disabled={isLoading}
+                  minHeight="280px"
+                />
               </div>
             </div>
           </div>

@@ -1,8 +1,11 @@
+import { matchesAccount } from './api/accountSnapshot';
 import { reportError, reportReactError } from './utils/error-monitoring';
 import ReactDOM from 'react-dom/client';
 import { RouterProvider } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import router from './router';
+import { preloadPerson } from './api/pageQueries';
+import { preloadPage } from './lazyPages';
 import '@fontsource/montserrat/600.css';  // Semi-bold for headings
 import '@fontsource/montserrat/700.css';  // Bold for headings
 import './index.css';
@@ -36,6 +39,13 @@ const queryClient = new QueryClient({
 const rootElement = document.getElementById('root');
 
 if (rootElement) {
+  if (window.rondoConfig?.isLoggedIn) {
+    preloadPage(window.location.pathname);
+    if (matchesAccount(window.__rondoAccount, window.rondoConfig.userId)) {
+      preloadPerson(queryClient, window.location.pathname, window.__rondoAccount, window.__rondoProfile);
+    }
+  }
+  delete window.__rondoProfile;
   try {
     ReactDOM.createRoot(rootElement, {
       onUncaughtError: reportReactError,

@@ -23,11 +23,77 @@ class BoardDashboardTest extends RondoTestCase {
 		add_filter( 'pre_wp_mail', '__return_true' );
 	}
 
+	public function test_fairplay_user_receives_the_discipline_season_including_when_unset(): void {
+		wp_get_current_user()->add_cap( 'fairplay' );
+		$me = static fn() => rest_do_request( new \WP_REST_Request( 'GET', '/rondo/v1/user/me' ) )->get_data();
+
+		$data = $me();
+		$this->assertArrayHasKey( 'current_discipline_season_id', $data );
+		$this->assertNull( $data['current_discipline_season_id'] );
+
+		$season = wp_insert_term( 'Test season', 'seizoen' );
+		$this->assertNotWPError( $season );
+		update_term_meta( $season['term_id'], 'is_current_season', '1' );
+		$this->assertSame( $season['term_id'], $me()['current_discipline_season_id'] );
+	}
+
 	private function workspace(): array {
 		$response = rest_do_request( new \WP_REST_Request( 'GET', '/rondo/v1/dashboard/workspace' ) );
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( 'no-store, private', $response->get_headers()['Cache-Control'] );
 		return $response->get_data();
+	}
+
+	public function test_background_refresh_restores_the_viewer_and_respects_revocation(): void {
+		$before = BoardDashboard::overview();
+		wp_set_current_user( 0 );
+		BoardDashboard::refresh( $this->user_id );
+		$this->assertSame( 0, get_current_user_id() );
+		wp_set_current_user( $this->user_id );
+		$this->assertSame( $before, BoardDashboard::overview() );
+		wp_get_current_user()->set_role( 'subscriber' );
+		BoardDashboard::refresh( $this->user_id );
+		$this->assertSame( [], BoardDashboard::overview() );
+	}
+
+	public function test_navigation_returns_only_counters_and_skips_hidden_sections(): void {
+		$request  = new \WP_REST_Request( 'GET', '/rondo/v1/dashboard/navigation' );
+		$response = rest_do_request( $request );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'no-store, private', $response->get_headers()['Cache-Control'] );
+		$this->assertNull( $response->get_data()['vog_counts'] );
+		$this->assertNull( $response->get_data()['discipline_case_count'] );
+		$request->set_param( 'vog', '1' );
+		$request->set_param( 'discipline', '1' );
+		$counts = rest_do_request( $request )->get_data();
+		$this->assertSame( BoardDashboard::vog_counts(), $counts['vog_counts'] );
+		$this->assertSame( [ 'total_people', 'total_teams', 'total_commissies', 'open_todos_count', 'open_feedback_count', 'vog_counts', 'discipline_case_count' ], array_keys( $counts ) );
+		wp_get_current_user()->remove_cap( 'vog' );
+		wp_get_current_user()->add_cap( 'vog', false );
+		$this->assertNull( rest_do_request( $request )->get_data()['vog_counts'] );
+		wp_set_current_user( 0 );
+		$this->assertGreaterThanOrEqual( 400, rest_do_request( $request )->get_status() );
+	}
+
+	public function test_membership_and_milestones_follow_metadata_edits_without_changing_visible_ids(): void {
+		\Rondo\People\PersonAggregates::register_hooks();
+		$id     = $this->createPerson(
+			[],
+			[
+				'type_lid'       => 'Bondslid',
+				'spelactiviteit' => 'Veldvoetbal',
+				'lid_sinds'      => current_datetime()->modify( '-25 years' )->format( 'Y-m-d' ),
+			]
+		);
+		$before = $this->workspace();
+		$this->assertSame( 1, $before['membership']['active'] );
+		$this->assertCount( 1, $before['anniversaries'] );
+		$this->assertSame( $before['membership'], $this->workspace()['membership'] );
+		update_post_meta( $id, 'spelactiviteit', '-' );
+		update_post_meta( $id, 'lid-sinds', current_time( 'Ymd' ) );
+		$after = $this->workspace();
+		$this->assertSame( 0, $after['membership']['active'] );
+		$this->assertSame( [], $after['anniversaries'] );
 	}
 
 	public function test_board_has_six_blocks_and_membership_anniversaries_only_in_ninety_day_window(): void {

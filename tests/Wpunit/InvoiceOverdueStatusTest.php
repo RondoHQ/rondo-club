@@ -7,6 +7,7 @@ use Rondo\Finance\InstallmentScheduler;
 use Rondo\Finance\InvoiceOverdueStatus;
 use Rondo\Finance\MollieWebhook;
 use Rondo\REST\Invoices;
+use Tests\Support\FakeMollie;
 use Tests\Support\RondoTestCase;
 use WP_REST_Request;
 use WP_REST_Server;
@@ -18,7 +19,19 @@ class InvoiceOverdueStatusTest extends RondoTestCase {
 	protected function set_up(): void {
 		parent::set_up();
 		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
-		$this->server = $this->bootRestControllers( [ Invoices::class ] );
+		$this->server = $this->bootRestControllers( [ Invoices::class, MollieWebhook::class ] );
+	}
+
+	/** Let Mollie report a paid first installment. */
+	private function pay_first_installment( int $id, string $link = 'pl_first' ): void {
+		FakeMollie::install()->add( $link, '40.00', true );
+		update_post_meta( $id, '_mollie_pid_' . $link, 1 );
+		update_post_meta( $id, '_installment_1_amount', 40 );
+		update_post_meta( $id, '_installment_1_mollie_payment_id', $link );
+		update_post_meta( $id, '_payment_account_id', 'account' );
+		$request = new WP_REST_Request( 'POST', '/rondo/v1/mollie/webhook' );
+		$request->set_param( 'id', $link );
+		$this->assertSame( 200, $this->server->dispatch( $request )->get_status() );
 	}
 
 	private function create_invoice( string $status = 'overdue', string $plan = 'monthly_8' ): int {
@@ -81,27 +94,21 @@ class InvoiceOverdueStatusTest extends RondoTestCase {
 		$id = $this->create_invoice();
 		update_post_meta( $id, '_installment_1_status', 'sent' );
 		update_post_meta( $id, '_installment_2_mollie_payment_id', 'pl_existing' );
-		$payment_link = new class() {
-			public function payments(): array {
-				return [];
-			}
-		};
-		$handler      = new \ReflectionMethod( MollieWebhook::class, 'handle_installment_paid' );
-		$handler->invoke( new MollieWebhook(), $id, 1, 'pl_first', $payment_link );
+		$this->pay_first_installment( $id );
+		$this->assertSame( 'betaald', get_post_meta( $id, '_installment_1_status', true ) );
 		$this->assertSame( 'rondo_sent', get_post_status( $id ) );
 
 		$other = $this->create_invoice();
 		update_post_meta( $other, '_installment_1_status', 'sent' );
 		update_post_meta( $other, '_installment_2_due_date', current_datetime()->modify( '-1 day' )->format( 'Y-m-d' ) );
 		update_post_meta( $other, '_installment_2_mollie_payment_id', 'pl_existing' );
-		$handler->invoke( new MollieWebhook(), $other, 1, 'pl_first', $payment_link );
+		$this->pay_first_installment( $other, 'pl_other' );
 		$this->assertSame( 'rondo_overdue', get_post_status( $other ) );
 	}
 
 	public function test_duplicate_payment_notification_repairs_a_stale_status(): void {
-		$id      = $this->create_invoice();
-		$handler = new \ReflectionMethod( MollieWebhook::class, 'handle_installment_paid' );
-		$handler->invoke( new MollieWebhook(), $id, 1, 'pl_first', null );
+		$id = $this->create_invoice();
+		$this->pay_first_installment( $id );
 		$this->assertSame( 'rondo_sent', get_post_status( $id ) );
 	}
 

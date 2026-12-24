@@ -1,21 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Coins, FileText, Loader2 } from 'lucide-react';
-import { useFeeSummary, useBulkInvoiceJob, feeKeys } from '@/hooks/useFees';
+import { useFeeForecast, useBulkInvoiceJob, feeKeys } from '@/hooks/useFees';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { prmApi } from '@/api/client';
 import { formatCurrency, getCategoryColor } from '@/utils/formatters';
 import SeasonSelector from './SeasonSelector';
 
-export function ContributieOverzicht() {
+export function ContributieOverzicht({ summary }) {
   const [isForecast, setIsForecast] = useState(false);
   const queryClient = useQueryClient();
 
   const config = window.rondoConfig || {};
   const isAdmin = config.isAdmin || false;
 
-  const { data, isLoading, error } = useFeeSummary(
-    isForecast ? { forecast: true } : {}
-  );
+  const forecast = useFeeForecast(isForecast);
+  const data = isForecast ? forecast.data : summary;
+  const isLoading = isForecast ? forecast.isLoading : !summary;
+  const error = isForecast && forecast.error;
 
   // Poll bulk invoice job status
   const { data: jobStatus } = useBulkInvoiceJob(isAdmin);
@@ -27,18 +28,11 @@ export function ContributieOverzicht() {
   // Mutation to start bulk invoice job
   const startBulkJob = useMutation({
     mutationFn: () => prmApi.startBulkInvoiceJob({ season: data?.season, confirmed: true }),
-    onSuccess: () => {
+    onSuccess: ({ data: job }) => {
+      queryClient.setQueryData(feeKeys.bulkJob, job);
       queryClient.invalidateQueries({ queryKey: feeKeys.bulkJob });
     },
   });
-
-  useEffect(() => {
-    if (jobStatus?.status === 'done') {
-      queryClient.invalidateQueries({ queryKey: feeKeys.summary({}) });
-      queryClient.invalidateQueries({ queryKey: feeKeys.list({}) });
-      queryClient.invalidateQueries({ queryKey: ['invoices'] });
-    }
-  }, [jobStatus?.status, jobStatus?.finished_at, queryClient]);
 
   const handleStartBulkJob = () => {
     const memberLabel = pendingInvoiceCount === 1 ? '1 lid' : `${pendingInvoiceCount} leden`;

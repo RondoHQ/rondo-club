@@ -1,0 +1,158 @@
+.shop {
+  max-width: 620px;
+  margin: 0 auto;
+  padding: 1rem 0 3rem;
+  line-height: 1.5;
+}
+.shop header,
+.shop nav,
+.shop .sum,
+.shop .quantity {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+.shop header {
+  margin-bottom: 1.4rem;
+}
+.shop .campaign {
+  width: 100%;
+  max-height: 340px;
+  object-fit: cover;
+  border-radius: 18px;
+}
+.shop h1 {
+  font-size: clamp(1.7rem, 6vw, 2.4rem);
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  margin: 0.65rem 0;
+}
+.shop h2 {
+  font-size: 1.4rem;
+  line-height: 1.25;
+}
+.shop p {
+  white-space: pre-line;
+  margin: 0.55rem 0;
+}
+.shop section {
+  margin: 1.25rem 0;
+  background: white;
+  padding: clamp(1rem, 4vw, 1.8rem);
+  border-radius: 18px;
+  box-shadow: 0 3px 14px #0f172a0b;
+  border: 1px solid #0f172a12;
+}
+.shop .when,
+.shop .notice {
+  font-weight: 650;
+}
+.shop .notice {
+  padding: 0.65rem 1rem;
+  border-left: 4px solid var(--accent-color);
+  background: #ffffffb0;
+}
+.shop .product {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0.3rem;
+  padding-top: 1rem;
+  margin-top: 1rem;
+  border-top: 1px solid #e2e8f0;
+}
+.shop button,
+.shop nav a {
+  border: none;
+  background: var(--accent-color);
+  color: white;
+  font: inherit;
+  font-weight: 650;
+  padding: 0.7rem 1rem;
+  cursor: pointer;
+  border-radius: 10px;
+  text-decoration: none;
+}
+.shop button[disabled] {
+  opacity: 0.4;
+  cursor: default;
+}
+.shop button[type='submit'] {
+  width: 100%;
+}
+.shop .quantity {
+  gap: 0.25rem;
+}
+.shop .quantity button {
+  font-size: 1.4rem;
+  padding: 0;
+  width: 44px;
+  height: 44px;
+}
+.shop input {
+  width: 100%;
+  display: block;
+  font-size: 1rem;
+  border: 1px solid #94a3b8;
+  padding: 0.68rem;
+  border-radius: 8px;
+  margin-top: 0.25rem;
+}
+.shop .quantity input {
+  width: 2rem;
+  margin: 0;
+  padding: 0;
+  text-align: center;
+  border: none;
+  appearance: textfield;
+}
+.shop .quantity input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.shop output {
+  grid-column: 2;
+  text-align: center;
+  font-weight: bold;
+}
+.shop label {
+  font-weight: 600;
+  display: block;
+  margin: 1rem 0;
+}
+.shop .sum {
+  justify-content: space-between;
+  font-size: 1.3rem;
+  margin-top: 1.5rem;
+}
+.shop #message {
+  color: #991b1b;
+}
+.shop .ticket {
+  text-align: center;
+  break-inside: avoid;
+}
+.shop .ticket img {
+  max-width: 95%;
+}
+.shop nav {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.shop footer {
+  text-align: center;
+  margin-top: 1.5rem;
+}
+.shop h2 {
+  margin-bottom: 0.35rem;
+  color: #0f172a;
+  letter-spacing: -0.015em;
+  text-transform: none;
+}
+.shop .product .quantity input {
+  width: 2.4rem;
+}
+.shop button:focus-visible,
+.shop a:focus-visible {
+  outline: 3px solid #0f172a;
+  outline-offset: 3px;
+}

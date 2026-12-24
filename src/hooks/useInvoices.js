@@ -94,23 +94,26 @@ export function useNextInvoiceNumber(options = {}) {
   });
 }
 
-/**
- * Get all invoices (optionally filtered)
- * @param {object} params - Query parameters (status, person_id)
- * @param {object} options - TanStack Query options
- * @returns {object} Query result with array of invoice objects
- */
-export function useInvoices(params = {}, options = {}) {
-  return useQuery({
+export function invoiceQuery(params) {
+  return {
     queryKey: ['invoices', params],
-    queryFn: async () => {
-      const response = await prmApi.getInvoices(params);
-      return response.data;
-    },
-    staleTime: 30000, // 30 seconds
-    enabled: options.enabled ?? true,
-    ...options,
-  });
+    queryFn: async () => (await prmApi.getInvoices(params)).data,
+    staleTime: 30_000,
+  };
+}
+
+export function invoiceTableStatus(raw) {
+  if (raw === null) return 'unpaid';
+  return raw === 'all' ? '' : raw;
+}
+
+export function invoiceTableQuery(status) {
+  return {
+    ...invoiceQuery({ view: 'table', table_status: status }),
+    // Reuse a just-started navigation request, but refresh when returning from an edit.
+    staleTime: 1500,
+    refetchOnMount: true,
+  };
 }
 
 /**
@@ -286,6 +289,19 @@ export function useRegeneratePaymentLink() {
 }
 
 /**
+ * Mark received payments that did not match the invoice as dealt with
+ * @returns {object} Mutation object
+ */
+export function useClosePaymentReviews() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id) => prmApi.closePaymentReviews(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['invoice'] }),
+  });
+}
+
+/**
  * Delete a draft invoice
  * @returns {object} Mutation object for deleting invoices
  */
@@ -327,14 +343,18 @@ export function useResetPaymentState() {
  * @param {object} options - TanStack Query options
  * @returns {object} Query result with array of invoiced case IDs
  */
+export const allInvoicedCaseIdsQuery = {
+  queryKey: ['invoiced-case-ids', 'all'],
+  queryFn: async () => {
+    const response = await prmApi.getAllInvoicedCaseIds();
+    return response.data.case_ids;
+  },
+  staleTime: 30000, // 30 seconds
+};
+
 export function useAllInvoicedCaseIds(options = {}) {
   return useQuery({
-    queryKey: ['invoiced-case-ids', 'all'],
-    queryFn: async () => {
-      const response = await prmApi.getAllInvoicedCaseIds();
-      return response.data.case_ids;
-    },
-    staleTime: 30000, // 30 seconds
+    ...allInvoicedCaseIdsQuery,
     ...options,
   });
 }

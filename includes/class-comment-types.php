@@ -513,7 +513,9 @@ class CommentTypes {
 		$person_id       = $request->get_param( 'person_id' );
 		$current_user_id = get_current_user_id();
 
-		$timeline = [];
+		$summary       = $request->get_param( 'view' ) === 'profile';
+		$comment_count = 0;
+		$timeline      = [];
 
 		// Notes, activities and logged e-mails are prose and follow the notes
 		// capability. Todos below do not: they carry their own author/assignee
@@ -532,21 +534,24 @@ class CommentTypes {
 
 			// Filter notes by visibility and format all comments
 			$filtered_comments = $this->filter_notes_by_visibility( $comments );
-			foreach ( $filtered_comments as $comment ) {
+			$comment_count     = count( $filtered_comments );
+			foreach ( $summary ? [] : $filtered_comments as $comment ) {
 				$type       = self::TYPE_MAP[ $comment->comment_type ] ?? 'note';
 				$timeline[] = $this->format_comment( $comment, $type );
 			}
 		}
 
 		// Also fetch todos from the rondo_todo CPT
-		// Access control is automatic via RONDO_Access_Control hooks on WP_Query
+		// AccessControl limits these to tasks the user wrote or was assigned. It only
+		// sees the query when suppress_filters is off; get_posts() turns it on by default.
 		// @todo: LIKE query on serialized native field data is inefficient. Consider custom meta table or relationship taxonomy.
 		$todos = get_posts(
 			[
-				'post_type'      => 'rondo_todo',
-				'post_status'    => [ 'rondo_open', 'rondo_awaiting', 'rondo_completed' ],
-				'posts_per_page' => -1,
-				'meta_query'     => [
+				'post_type'        => 'rondo_todo',
+				'post_status'      => [ 'rondo_open', 'rondo_awaiting', 'rondo_completed' ],
+				'posts_per_page'   => -1,
+				'suppress_filters' => false,
+				'meta_query'       => [
 					'relation' => 'OR',
 					[
 						'key'     => 'related_persons',
@@ -564,7 +569,7 @@ class CommentTypes {
 
 		foreach ( $todos as $todo ) {
 			// Get all related persons for this todo (native field returns array or false)
-			$related_person_ids = \Rondo\Fields\Fields::get_for_post( $todo->ID, 'related_persons' ) ?: [];
+			$related_person_ids = \Rondo\Core\AccessControl::filter_viewable_people( \Rondo\Fields\Fields::get_for_post( $todo->ID, 'related_persons' ) ?: [] );
 			$todo_dates         = \Rondo\Fields\Formatter::for_wire(
 				'rondo_todo',
 				[
@@ -604,6 +609,15 @@ class CommentTypes {
 
 		// Sort timeline by created date descending
 		usort( $timeline, fn( $a, $b ) => strtotime( $b['created'] ) <=> strtotime( $a['created'] ) );
+
+		if ( $summary ) {
+			return rest_ensure_response(
+				[
+					'count' => $comment_count + count( $timeline ),
+					'todos' => $timeline,
+				]
+				);
+		}
 
 		return rest_ensure_response( $timeline );
 	}

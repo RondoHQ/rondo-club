@@ -43,6 +43,8 @@ class UserRoles {
 		'communicatie'        => 'Communicatieplanning',
 		'enquetes'            => 'Enquêtes beheren',
 		'enquete_resultaten'  => 'Enquêteresultaten bekijken en exporteren',
+		'evenementenbeheer'   => 'Evenementenbeheer',
+		'evenementenkassa'    => 'Evenementenkassa',
 		'kassaomzet'          => 'Kassaomzet bekijken',
 		'rondo_alv_manage'    => 'ALV-stemmingen beheren',
 		'rondo_alv_edit'      => 'ALV-pagina’s redigeren',
@@ -180,6 +182,16 @@ class UserRoles {
 		}
 		$user = get_user_by( 'id', $user_id );
 		return $user && in_array( 'rondo_bestuur', (array) $user->roles, true );
+	}
+
+	/** The club's accommodation manager can use the calendar independently of board access. */
+	public static function can_access_sportpark_calendar( $user_id = null ): bool {
+		$user_id = $user_id ?? get_current_user_id();
+		if ( self::can_access_board( $user_id ) ) {
+			return true;
+		}
+		$user = $user_id ? get_user_by( 'id', $user_id ) : false;
+		return $user && in_array( 'rondo_accommodatiemanager', (array) $user->roles, true );
 	}
 
 	/**

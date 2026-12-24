@@ -38,6 +38,7 @@ class People extends Base {
 
 		// Add computed fields (is_deceased) to person REST responses
 		add_filter( 'rest_prepare_person', [ $this, 'add_person_computed_fields' ], 20, 3 );
+		add_filter( 'rest_request_after_callbacks', [ $this, 'attach_discipline_people' ], 10, 3 );
 
 		// Reject native field edits on persons marked former_member=true. Sportlink
 		// rejects writes to their historical member profile, but a former member
@@ -348,19 +349,30 @@ class People extends Base {
 			]
 		);
 
-		// Upload person photo with proper filename
 		register_rest_route(
 			'rondo/v1',
 			'/people/(?P<person_id>\d+)/photo',
 			[
-				'methods'             => \WP_REST_Server::CREATABLE,
-				'callback'            => [ $this, 'upload_person_photo' ],
-				'permission_callback' => [ $this, 'check_person_edit_permission' ],
-				'args'                => [
-					'person_id' => [
-						'validate_callback' => function ( $param ) {
-							return is_numeric( $param );
-						},
+				[
+					'methods'             => \WP_REST_Server::CREATABLE,
+					'callback'            => [ $this, 'upload_person_photo' ],
+					'args'                => [
+						'person_id' => [
+							'validate_callback' => static fn( $param ) => is_numeric( $param ),
+						],
+					],
+					'permission_callback' => [ $this, 'check_person_edit_permission' ],
+				],
+				[
+					'methods'             => \WP_REST_Server::DELETABLE,
+					'callback'            => [ $this, 'delete_person_photo' ],
+					'permission_callback' => fn( $request ) => current_user_can( 'manage_options' ) && $this->check_person_edit_permission( $request ),
+					'args'                => [
+						'knvb_id' => [
+							'type'      => 'string',
+							'required'  => true,
+							'minLength' => 1,
+						],
 					],
 				],
 			]
@@ -512,6 +524,10 @@ class People extends Base {
 				'callback'            => [ $this, 'get_filtered_people' ],
 				'permission_callback' => [ $this, 'check_user_approved' ],
 				'args'                => [
+					'list_columns'              => [
+						'type'      => 'string',
+						'maxLength' => 4096,
+					],
 					'exclude_companies'         => [
 						'type'    => 'boolean',
 						'default' => false,
@@ -1123,6 +1139,30 @@ class People extends Base {
 		];
 	}
 
+	/** Remove the verified import and its unshared private files. */
+	public function delete_person_photo( $request ) {
+		$person_id = (int) $request->get_url_params()['person_id'];
+		return PhotoSync::locked(
+			$person_id,
+			static function () use ( $person_id, $request ) {
+				if ( ! $person_id || $person_id !== (int) $request['person_id'] || get_post_status( $person_id ) !== 'publish'
+					|| $request['knvb_id'] !== (string) \Rondo\Fields\Fields::get_for_post( $person_id, 'knvb_id' ) ) {
+					return PhotoSync::error( 'identity', 'Het gekoppelde profiel is gewijzigd.' );
+				}
+				$outcome = \Rondo\Media\SportlinkPhotoRemoval::remove( $person_id, $request['knvb_id'] );
+				if ( is_wp_error( $outcome ) ) {
+					return $outcome;
+				}
+				return rest_ensure_response(
+					[
+						'success' => true,
+						'outcome' => $outcome,
+					]
+				);
+			}
+		);
+	}
+
 	/**
 	 * Upload person photo with proper filename based on person's name
 	 *
@@ -1217,6 +1257,8 @@ class People extends Base {
 		}
 		if ( $source === 'manual' ) {
 			PhotoSync::queue( $person_id, (int) $attachment_id );
+		} else {
+			update_post_meta( $attachment_id, '_rondo_sportlink_photo_person', $person_id );
 		}
 		\Rondo\Users\ProfileChangeLog::record_photo( $person_id, $previous_attachment_id, (int) $attachment_id, $source === 'sportlink' ? 'sportlink' : 'rondo' );
 
@@ -1340,6 +1382,95 @@ class People extends Base {
 		return is_wp_error( $result ) ? $result : rest_ensure_response( $result );
 	}
 
+	/**
+	 * Resolve only the people on this page, through the same scoped collection
+	 * as the people picker. Leave other consumers (including finance) unchanged.
+	 */
+	public function attach_discipline_people( $response, $handler, $request ) {
+		if ( untrailingslashit( $request->get_route() ) !== '/wp/v2/discipline-cases'
+			|| $request->get_method() !== 'GET'
+			|| ! ( $response instanceof \WP_REST_Response ) || $response->is_error()
+			|| ! in_array( 'discipline_person', wp_parse_list( $request['_fields'] ?? [] ), true )
+			|| ! current_user_can( 'fairplay' ) ) {
+			return $response;
+		}
+
+		$cases = $response->get_data();
+		$ids   = wp_parse_id_list( array_filter( array_column( array_column( $cases, 'fields' ), 'person' ) ) );
+		if ( ! $ids ) {
+			return $response;
+		}
+
+		$people = new \WP_REST_Request( 'GET', '/wp/v2/people' );
+		$people->set_query_params(
+			[
+				'include'  => array_values( $ids ),
+				'per_page' => 100,
+				'_fields'  => 'id,title.rendered,person_summary',
+			]
+		);
+		$result = rest_do_request( $people );
+		if ( $result->is_error() ) {
+			return $response;
+		}
+
+		// Nested REST dispatch does not run WordPress's final _fields filter.
+		$rows  = rest_filter_response_fields( $result, rest_get_server(), $people )->get_data();
+		$by_id = array_column( $rows, null, 'id' );
+		foreach ( $cases as $index => $case ) {
+			$cases[ $index ]['discipline_person'] = $by_id[ $case['fields']['person'] ?? 0 ] ?? null;
+		}
+		$response->set_data( $cases );
+		$response->header( 'Cache-Control', 'private, no-store' );
+		return $response;
+	}
+
+	/** Resolve the profile header and role history in one batch, including legacy untyped IDs. */
+	private function profile_work_entities( array $history ): array {
+		$ids = array_filter( wp_parse_id_list( array_column( $history, 'team_id' ) ) );
+		if ( ! $ids ) {
+			return [];
+		}
+		_prime_post_caches( $ids, false );
+		$access   = new \Rondo\Core\AccessControl( false );
+		$entities = [];
+		foreach ( $ids as $id ) {
+			$post = get_post( $id );
+			if ( ! $post || $post->post_status !== 'publish' || ! in_array( $post->post_type, [ 'team', 'commissie' ], true )
+				|| ! $access->user_can_access_post( $id ) ) {
+				continue;
+			}
+			$entities[] = [
+				'id'   => $id,
+				'type' => $post->post_type,
+				'name' => get_the_title( $post ),
+				'logo' => get_the_post_thumbnail_url( $post, 'full' ) ?: null,
+			];
+		}
+		return $entities;
+	}
+
+	/** Keep the same people collection scope as the compact relationship lookup. */
+	private function profile_relatives( array $relationships ): array {
+		$ids  = array_filter( wp_parse_id_list( array_column( $relationships, 'related_person_id' ) ) );
+		$rows = [];
+		foreach ( array_chunk( $ids, 100 ) as $chunk ) {
+			$request = new \WP_REST_Request( 'GET', '/wp/v2/people' );
+			$request->set_query_params(
+				[
+					'include'  => $chunk,
+					'per_page' => 100,
+					'_fields'  => 'id,birth_year,is_deceased',
+				]
+				);
+			$result = rest_do_request( $request );
+			if ( ! $result->is_error() ) {
+				array_push( $rows, ...rest_filter_response_fields( $result, rest_get_server(), $request )->get_data() );
+			}
+		}
+		return $rows;
+	}
+
 	public function add_person_computed_fields( $response, $post, $request ) {
 		// Return early if response is an error (e.g., unauthorized access)
 		if ( is_wp_error( $response ) ) {
@@ -1348,27 +1479,52 @@ class People extends Base {
 
 		$data = $response->get_data();
 
+		// Opt-in for compact tables. The standard people controller still scopes
+		// which posts are readable and RestFields applies the field permissions.
+		$requested = wp_parse_list( $request->get_param( '_fields' ) ?? [] );
+		if ( in_array( 'person_summary', $requested, true ) ) {
+			$data['person_summary']              = \Rondo\Fields\RestFields::for_post_fields(
+				'person',
+				(int) $post->ID,
+				[ 'first_name', 'infix', 'last_name' ]
+			);
+			$data['person_summary']['thumbnail'] = get_the_post_thumbnail_url( $post->ID, 'thumbnail' ) ?: null;
+		}
+		if ( ! $requested || in_array( 'is_deceased', $requested, true ) ) {
+			$data['is_deceased'] = \Rondo\People\CommunicationPolicy::is_deceased( (int) $post->ID );
+		}
+		if ( ! $requested || in_array( 'birth_year', $requested, true ) ) {
+			// Get birth year from birthdate field on person
+			$data['birth_year'] = null;
+			$birthdate          = \Rondo\Fields\Fields::get_for_post( $post->ID, 'birthdate' );
+			if ( $birthdate ) {
+				$year = (int) gmdate( 'Y', strtotime( $birthdate ) );
+				if ( $year > 0 ) {
+					$data['birth_year'] = $year;
+				}
+			}
+		}
+		if ( $requested && ! array_diff( $requested, [ 'id', 'title', 'title.rendered', 'person_summary', 'birth_year', 'is_deceased', '_links', '_embedded' ] ) ) {
+			$response->set_data( $data );
+			return $response;
+		}
+
+		if ( $request->get_param( 'profile_references' ) && $request->get_method() === 'GET'
+			&& (int) $request['id'] === (int) $post->ID && isset( $data['fields'] ) ) {
+			$data['work_entities']     = $this->profile_work_entities( (array) ( $data['fields']['work_history'] ?? [] ) );
+			$data['profile_relatives'] = $this->profile_relatives( (array) ( $data['fields']['relationships'] ?? [] ) );
+		}
+
 		if ( isset( $data['fields']['work_history'] ) && \Rondo\People\RoleEngagements::can_view() ) {
 			$data['role_engagements'] = \Rondo\People\RoleEngagements::for_person( (int) $post->ID );
 		}
 
-		$data['is_deceased']       = \Rondo\People\CommunicationPolicy::is_deceased( (int) $post->ID );
 		$is_former_member          = (bool) \Rondo\Fields\Fields::get_for_post( $post->ID, 'former_member' );
 		$data['is_current_parent'] = $is_former_member && $this->has_current_child_relationship( $post->ID );
 
 		// Computed data stays outside the editable domain-field payload.
 		if ( isset( $data['fields']['relationships'] ) ) {
 			$data['children_teams'] = ( new ParentRelationshipService() )->get_children_teams( (int) $post->ID );
-		}
-
-		// Get birth year from birthdate field on person
-		$data['birth_year'] = null;
-		$birthdate          = \Rondo\Fields\Fields::get_for_post( $post->ID, 'birthdate' );
-		if ( $birthdate ) {
-			$year = (int) gmdate( 'Y', strtotime( $birthdate ) );
-			if ( $year > 0 ) {
-				$data['birth_year'] = $year;
-			}
 		}
 
 		// Expose contributie exclusion flag only to users who may view finance data.
@@ -2176,6 +2332,26 @@ class People extends Base {
 		return array_values( array_unique( array_map( 'intval', array_merge( $person_ids, $post_links ) ) ) );
 	}
 
+	/** Resolve compound columns and preserve the canonical REST field allowlist. */
+	private static function directory_fields( array $columns ): array {
+		$dependencies = [
+			'first_name'      => [ 'wacht_op_overschrijving' ],
+			'team'            => [ 'work_history' ],
+			'characteristics' => [ 'spelactiviteit', 'knvb_id', 'huidig_vrijwilliger', 'person_type' ],
+			'type_lid'        => [ 'person_type', 'is_sponsor', 'isparent', 'knvb_id' ],
+			'email'           => [ 'email_1', 'email_2' ],
+			'phone'           => [ 'mobile_1', 'mobile_2', 'telephone_1', 'telephone_2' ],
+		];
+		$names        = $columns;
+		foreach ( $columns as $column ) {
+			if ( in_array( $column, [ 'address', 'postal_code', 'city', 'country' ], true ) ) {
+				$names[] = 'addresses';
+			}
+			$names = array_merge( $names, $dependencies[ $column ] ?? [] );
+		}
+		return array_keys( array_intersect_key( Registry::fields_for( 'person' ), array_flip( $names ) ) );
+	}
+
 	/**
 	 * Get filtered and paginated people
 	 *
@@ -2315,12 +2491,12 @@ class People extends Base {
 		$select_fields .= ', deceased.meta_value AS date_of_death';
 
 		// Always JOIN meta for first_name, infix, and last_name (needed for display and sorting)
-		$join_clauses[] = "LEFT JOIN {$wpdb->postmeta} fn ON p.ID = fn.post_id AND fn.meta_key = 'first_name'";
-		$join_clauses[] = "LEFT JOIN {$wpdb->postmeta} ix ON p.ID = ix.post_id AND ix.meta_key = 'infix'";
-		$join_clauses[] = "LEFT JOIN {$wpdb->postmeta} ln ON p.ID = ln.post_id AND ln.meta_key = 'last_name'";
-		$join_clauses[] = "LEFT JOIN {$wpdb->postmeta} tm ON p.ID = tm.post_id AND tm.meta_key = 'team'";
-		$select_fields .= ', fn.meta_value AS first_name, ix.meta_value AS infix, ln.meta_value AS last_name';
-		$select_fields .= ', tm.meta_value AS team_id';
+		$join_clauses['fn'] = "LEFT JOIN {$wpdb->postmeta} fn ON p.ID = fn.post_id AND fn.meta_key = 'first_name'";
+		$join_clauses['ix'] = "LEFT JOIN {$wpdb->postmeta} ix ON p.ID = ix.post_id AND ix.meta_key = 'infix'";
+		$join_clauses['ln'] = "LEFT JOIN {$wpdb->postmeta} ln ON p.ID = ln.post_id AND ln.meta_key = 'last_name'";
+		$join_clauses['tm'] = "LEFT JOIN {$wpdb->postmeta} tm ON p.ID = tm.post_id AND tm.meta_key = 'team'";
+		$select_fields     .= ', fn.meta_value AS first_name, ix.meta_value AS infix, ln.meta_value AS last_name';
+		$select_fields     .= ', tm.meta_value AS team_id';
 
 		// Legacy company-only contacts remain available by ID, but do not belong
 		// in the people directory or its CSV export. Apply this before pagination
@@ -2908,22 +3084,30 @@ class People extends Base {
 
 		// Prepare and execute main query
 		$prepared_sql = $wpdb->prepare( $paginated_sql, $prepare_values );
-		$results      = $wpdb->get_results( $prepared_sql );
-
-		// Count query (same joins/where, no order/limit)
-		// Need to rebuild prepare_values without the pagination values
-		$count_prepare_values = array_slice( $prepare_values, 0, -2 );
-		$count_sql            = "SELECT COUNT(DISTINCT p.ID)
-								 FROM {$wpdb->posts} p
-								 $join_sql
-								 WHERE $where_sql";
-
-		if ( ! empty( $count_prepare_values ) ) {
-			$prepared_count_sql = $wpdb->prepare( $count_sql, $count_prepare_values );
-		} else {
-			$prepared_count_sql = $count_sql;
+		$columns      = wp_parse_list( $request->get_param( 'list_columns' ) ?? [] );
+		$list_fields  = $columns ? self::directory_fields( $columns ) : [];
+		// Only the common directory columns qualify. Custom fields, contact details,
+		// shift data and plugin-filtered values always use the live serializer.
+		$basic      = [ 'first_name', 'last_name', 'team', 'leeftijdsgroep', 'huidig_vrijwilliger', 'birthdate', 'company_name', 'characteristics', 'modified' ];
+		$cache_page = $columns && ! array_diff( $columns, $basic ) && ! $with_shifts && ! has_filter( 'get_post_metadata' );
+		if ( $cache_page ) {
+			// Re-evaluate both row access (the prepared SQL) and the exact field
+			// visibility before every lookup, including after a role change.
+			$definitions = array_intersect_key( Registry::fields_for( 'person' ), array_flip( $list_fields ) );
+			$visible     = array_fill_keys( array_filter( array_column( $definitions, 'storage_name' ) ), true );
+			if ( \Rondo\Core\AccessControl::is_scoped_member() ) {
+				$visible = \Rondo\Core\AccessControl::filter_member_visible_fields( $visible );
+			}
+			$visible  = \Rondo\Core\AccessControl::filter_sensitive_fields( $visible );
+			$page_key = $current_user_id . '_' . md5( $prepared_sql . wp_json_encode( [ $columns, $visible ] ) );
+			$salt     = [ wp_cache_get_last_changed( 'posts' ), wp_cache_get_last_changed( 'terms' ), current_time( 'Ymd' ) ];
+			$cached   = wp_cache_get_salted( $page_key, 'rondo_directory_v1', $salt );
+			if ( is_array( $cached ) ) {
+				return rest_ensure_response( $cached );
+			}
 		}
-		$total = (int) $wpdb->get_var( $prepared_count_sql );
+		$results  = $wpdb->get_results( $prepared_sql );
+		$query_ok = ! $wpdb->last_error;
 
 		if ( $shift_status !== '' ) {
 			// Preserve the existing query's access rules and ordering, including
@@ -2936,11 +3120,41 @@ class People extends Base {
 			);
 			$total   = count( $results );
 			$results = array_slice( $results, $offset, $per_page );
+		} else {
+			// Display-only LEFT JOINs cannot change the distinct person count.
+			$count_joins = $join_clauses;
+			foreach ( [ 'fn', 'ix', 'ln', 'tm' ] as $alias ) {
+				if ( ! str_contains( $where_sql, $alias . '.' ) ) {
+					unset( $count_joins[ $alias ] );
+				}
+			}
+			$count_join_sql       = implode( ' ', $count_joins );
+			$count_prepare_values = array_slice( $prepare_values, 0, -2 );
+			$count_sql            = "SELECT COUNT(DISTINCT p.ID)
+									 FROM {$wpdb->posts} p
+									 $count_join_sql
+									 WHERE $where_sql";
+
+			if ( ! empty( $count_prepare_values ) ) {
+				$prepared_count_sql = $wpdb->prepare( $count_sql, $count_prepare_values );
+			} else {
+				$prepared_count_sql = $count_sql;
+			}
+			$total    = (int) $wpdb->get_var( $prepared_count_sql );
+			$query_ok = $query_ok && ! $wpdb->last_error;
 		}
 
-		// Format results
-		$is_scoped_member = \Rondo\Core\AccessControl::is_scoped_member();
-		$people           = [];
+		// The custom SQL bypasses WP_Query's post and meta cache priming.
+		// Only load the final page, after access checks and shift filtering.
+		if ( $results ) {
+			$page_ids = array_map( 'intval', wp_list_pluck( $results, 'ID' ) );
+			_prime_post_caches( $page_ids, false );
+			\Rondo\People\RosterPerson::prime_thumbnails( $page_ids );
+		}
+		$with_characteristics = ! $columns || in_array( 'characteristics', $columns, true );
+
+		$children_by_parent = $with_characteristics && $results ? ( new ParentRelationshipService() )->current_children_by_parent( $page_ids ) : [];
+		$people             = [];
 		foreach ( $results as $row ) {
 			$person = [
 				'id'            => (int) $row->ID,
@@ -2956,8 +3170,26 @@ class People extends Base {
 				'thumbnail'     => $this->sanitize_url( get_the_post_thumbnail_url( $row->ID, 'thumbnail' ) ),
 			];
 
-			$person['fields']          = \Rondo\Fields\RestFields::for_post( 'person', (int) $row->ID );
-			$person['characteristics'] = $this->get_person_characteristics( (int) $row->ID, $person['fields'] );
+			$person['fields'] = $columns
+				? \Rondo\Fields\RestFields::for_post_fields( 'person', (int) $row->ID, $list_fields )
+				: \Rondo\Fields\RestFields::for_post( 'person', (int) $row->ID );
+			// The table displays only the first current team when no primary team is set.
+			if ( in_array( 'team', $columns, true ) && ! in_array( 'work_history', $columns, true ) ) {
+				if ( ! $person['team_id'] ) {
+					foreach ( $person['fields']['work_history'] ?? [] as $job ) {
+						if ( ! empty( $job['is_current'] ) && ! empty( $job['team_id'] ) ) {
+							$person['team_id'] = (int) $job['team_id'];
+							break;
+						}
+					}
+				}
+				unset( $person['fields']['work_history'] );
+			}
+			if ( $with_characteristics ) {
+				$person['characteristics'] = $this->get_person_characteristics( (int) $row->ID, $person['fields'], isset( $children_by_parent[ $row->ID ] ) );
+			} elseif ( in_array( 'type_lid', $columns, true ) ) {
+				$person['characteristics'] = [ 'sponsor' => SponsorStatus::is_sponsor( (int) $row->ID ) ];
+			}
 
 			if ( $with_shifts ) {
 				$person['shift_progress'] = $shift_progress[ (int) $row->ID ] ?? null;
@@ -2966,15 +3198,17 @@ class People extends Base {
 			$people[] = $person;
 		}
 
-		return rest_ensure_response(
-			[
-				'people'      => $people,
-				'total'       => $total,
-				'page'        => $page,
-				'total_pages' => (int) ceil( $total / $per_page ),
-				...( $with_shifts ? [ 'shift_season' => \Rondo\Fees\SeasonKey::current() ] : [] ),
-			]
-		);
+		$data = [
+			'people'      => $people,
+			'total'       => $total,
+			'page'        => $page,
+			'total_pages' => (int) ceil( $total / $per_page ),
+			...( $with_shifts ? [ 'shift_season' => \Rondo\Fees\SeasonKey::current() ] : [] ),
+		];
+		if ( $cache_page && $query_ok ) {
+			wp_cache_set_salted( $page_key, $data, 'rondo_directory_v1', $salt, MINUTE_IN_SECONDS );
+		}
+		return rest_ensure_response( $data );
 	}
 
 	/**
@@ -3022,7 +3256,7 @@ class People extends Base {
 		$player_role_lookup = array_fill_keys( array_map( 'strval', \Rondo\Core\VolunteerStatus::get_player_roles() ), true );
 		$person_ids         = [];
 
-		update_meta_cache( 'post', $candidate_ids );
+		_prime_post_caches( $candidate_ids, false );
 
 		foreach ( $candidate_ids as $candidate_id ) {
 			$work_history            = \Rondo\Fields\Fields::get_for_post( (int) $candidate_id, 'work_history' );
@@ -3074,12 +3308,13 @@ class People extends Base {
 			]
 		);
 
-		return array_values(
-			array_filter(
-				array_map( 'intval', $candidate_ids ),
-				fn( int $person_id ): bool => $this->has_current_child_relationship( $person_id )
-			)
-		);
+		$parents = [];
+		$service = new ParentRelationshipService();
+		foreach ( array_chunk( $candidate_ids, 200 ) as $batch ) {
+			_prime_post_caches( $batch, false );
+			array_push( $parents, ...array_keys( $service->current_children_by_parent( $batch ) ) );
+		}
+		return $parents;
 	}
 
 	/**
@@ -3087,15 +3322,16 @@ class People extends Base {
 	 *
 	 * @param int   $person_id Person post ID.
 	 * @param array $fields    REST-formatted native fields.
+	 * @param bool $is_parent Whether the person has a current child.
 	 * @return array<string,bool>
 	 */
-	private function get_person_characteristics( int $person_id, array $fields ): array {
+	private function get_person_characteristics( int $person_id, array $fields, bool $is_parent ): array {
 		$spelactiviteit = trim( (string) ( $fields['spelactiviteit'] ?? '' ) );
 
 		return [
 			'playing_member' => $spelactiviteit !== '' && $spelactiviteit !== '-',
 			'knvb_known'     => trim( (string) ( $fields['knvb_id'] ?? '' ) ) !== '',
-			'parent'         => $this->has_current_child_relationship( $person_id ),
+			'parent'         => $is_parent,
 			'volunteer'      => (bool) ( $fields['huidig_vrijwilliger'] ?? false ),
 			'sponsor'        => SponsorStatus::is_sponsor( $person_id ),
 			'contact'        => ( $fields['person_type'] ?? '' ) === 'contact',

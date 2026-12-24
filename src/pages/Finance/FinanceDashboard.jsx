@@ -1,19 +1,13 @@
 import { Coins, FileText, Receipt } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import PullToRefreshWrapper from '@/components/PullToRefreshWrapper';
-import { useAllInvoicedCaseIds, useInvoices } from '@/hooks/useInvoices';
-import { useFeeList, feeKeys } from '@/hooks/useFees';
-import { useCurrentSeason, useDisciplineCases } from '@/hooks/useDisciplineCases';
+import { financeFees, financeInvoices } from '@/api/pageQueries';
+import { feeKeys } from '@/hooks/useFees';
+import { uninvoicedDisciplineCountQuery } from '@/hooks/useDisciplineCases';
 import { formatCurrency } from '@/utils/formatters';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { ContributieOverzicht } from '@/pages/Contributie/ContributieOverzicht';
-import { isDoorbelastException, isDoorbelastNVT } from '@/utils/disciplineCases';
-
-function toAmount(value) {
-  const parsed = parseFloat(value);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
 
 function FacturenStatusCard({ byStatus, href }) {
   const statusItems = [
@@ -120,14 +114,9 @@ export default function FinanceDashboard() {
   useDocumentTitle('Financiën');
 
   const queryClient = useQueryClient();
-  const { data: invoices = [], error: invoicesError } = useInvoices();
-  const { data: feeList } = useFeeList();
-  const { data: currentSeason, isLoading: isLoadingSeason } = useCurrentSeason();
-  const { data: disciplineCases = [] } = useDisciplineCases({
-    seizoen: currentSeason?.id || null,
-    enabled: !isLoadingSeason,
-  });
-  const { data: invoicedCaseIds = [] } = useAllInvoicedCaseIds();
+  const { data: invoiceTotals, error: invoicesError } = useQuery(financeInvoices);
+  const { data: feeTotals, error: feesError } = useQuery(financeFees);
+  const { data: caseCount, error: casesError } = useQuery(uninvoicedDisciplineCountQuery);
 
   const handleRefresh = async () => {
     await Promise.all([
@@ -138,89 +127,48 @@ export default function FinanceDashboard() {
     ]);
   };
 
-  if (invoicesError) {
+  if (invoicesError || feesError || casesError) {
     return (
       <div className="card p-8 text-center">
         <p className="text-red-600 dark:text-red-400">
-          Financieel dashboard kon niet worden geladen: {invoicesError.message}
+          Financieel dashboard kon niet worden geladen: {(invoicesError || feesError || casesError).message}
         </p>
       </div>
     );
   }
 
-  const invoiceTotals = invoices.reduce((acc, invoice) => {
-    const amount = toAmount(invoice.total_amount);
-    const status = invoice.status || 'draft';
-
-    acc.count += 1;
-    acc.amount += amount;
-    acc.byStatus[status] = (acc.byStatus[status] || 0) + 1;
-    acc.amountByStatus[status] = (acc.amountByStatus[status] || 0) + amount;
-    return acc;
-  }, {
-    count: 0,
-    amount: 0,
-    byStatus: { draft: 0, sent: 0, paid: 0, overdue: 0, cancelled: 0 },
-    amountByStatus: { draft: 0, sent: 0, paid: 0, overdue: 0, cancelled: 0 },
-  });
-
-  const members = feeList?.members ?? [];
-  const billingMethod = feeList?.billing_method ?? 'nikki';
-  const membersWithoutNikki = members.filter((m) => m.nikki_total === null);
-  const uninvoicedMembers = membersWithoutNikki.filter((m) => !m.invoice_id && toAmount(m.final_fee) > 0);
-  const invoicedCaseIdSet = new Set(invoicedCaseIds);
-  const uninvoicedDisciplineCases = disciplineCases.filter((disciplineCase) => {
-    if (invoicedCaseIdSet.has(disciplineCase.id)) return false;
-    if (isDoorbelastNVT(disciplineCase.fields || {})) return false;
-    if (isDoorbelastException(disciplineCase.fields || {})) return false;
-    return true;
-  });
-  const nikkiMembers = members.filter((m) => m.nikki_total !== null);
-
-  const nikkiOntvangen = nikkiMembers.reduce((sum, member) => {
-    const total = toAmount(member.nikki_total);
-    const saldo = toAmount(member.nikki_saldo);
-    return sum + Math.max(total - saldo, 0);
-  }, 0);
-
-  const nikkiNogTeOntvangen = nikkiMembers.reduce(
-    (sum, member) => sum + Math.max(toAmount(member.nikki_saldo), 0),
-    0
-  );
-
-  const openstaandFacturenCount = invoiceTotals.byStatus.sent + invoiceTotals.byStatus.overdue;
-  const openstaandFacturenBedrag = invoiceTotals.amountByStatus.sent + invoiceTotals.amountByStatus.overdue;
-
   return (
     <PullToRefreshWrapper onRefresh={handleRefresh}>
       <div className="space-y-6">
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          <FacturenBedragenCard
-            openstaandBedrag={openstaandFacturenBedrag}
-            openstaandCount={openstaandFacturenCount}
-            href="/financien/facturen"
-          />
-          <NogTeFacturerenCard
-            contributieCount={uninvoicedMembers.length}
-            tuchtzakenCount={uninvoicedDisciplineCases.length}
-            href="/financien/contributie/nog-te-factureren"
-          />
-          <FacturenStatusCard byStatus={invoiceTotals.byStatus} href="/financien/facturen" />
-          {billingMethod === 'nikki' && (
-            <NikkiStatsCard
-              ontvangen={nikkiOntvangen}
-              openstaand={nikkiNogTeOntvangen}
-              href="/financien/contributie"
+        {invoiceTotals && feeTotals && caseCount != null ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <FacturenBedragenCard
+              openstaandBedrag={invoiceTotals.amountByStatus.sent + invoiceTotals.amountByStatus.overdue}
+              openstaandCount={invoiceTotals.byStatus.sent + invoiceTotals.byStatus.overdue}
+              href="/financien/facturen"
             />
-          )}
-        </div>
+            <NogTeFacturerenCard
+              contributieCount={feeTotals.uninvoiced}
+              tuchtzakenCount={caseCount}
+              href="/financien/contributie/nog-te-factureren"
+            />
+            <FacturenStatusCard byStatus={invoiceTotals.byStatus} href="/financien/facturen" />
+            {feeTotals.billing_method === 'nikki' && (
+              <NikkiStatsCard
+                ontvangen={feeTotals.received}
+                openstaand={feeTotals.outstanding}
+                href="/financien/contributie"
+              />
+            )}
+          </div>
+        ) : <p role="status">Bedragen laden…</p>}
 
         <section className="card">
           <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50">
             <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Contributie overzicht</h2>
           </div>
           <div className="p-4">
-            <ContributieOverzicht />
+            <ContributieOverzicht summary={feeTotals?.summary} />
           </div>
         </section>
 

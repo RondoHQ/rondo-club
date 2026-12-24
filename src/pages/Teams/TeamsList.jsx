@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Building2, Filter, X, CheckSquare, Square, MinusSquare, Check, Pencil } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { teamsListQuery } from '@/api/pageQueries';
 import { wpApi, prmApi } from '@/api/client';
 import PullToRefreshWrapper from '@/components/PullToRefreshWrapper';
 import { getTeamName } from '@/utils/formatters';
@@ -276,13 +277,7 @@ export default function TeamsList() {
   const handleStartEdit = (teamId) => setEditingRowId(teamId);
   const handleCancelEdit = () => setEditingRowId(null);
 
-  const { data: teams, isLoading, error } = useQuery({
-    queryKey: ['teams'],
-    queryFn: async () => {
-      const response = await wpApi.getTeams({ per_page: 100 });
-      return response.data;
-    },
-  });
+  const { data: teams, isLoading, error } = useQuery(teamsListQuery);
 
   const { data: customFields = [] } = useQuery({
     queryKey: ['custom-fields-metadata', 'team'],

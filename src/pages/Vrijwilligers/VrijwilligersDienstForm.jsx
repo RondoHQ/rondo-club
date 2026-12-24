@@ -57,9 +57,12 @@ export default function VrijwilligersDienstForm() {
   const [form, setForm] = useState(EMPTY);
   const [feedback, setFeedback] = useState(null);
   const [cancellationOpen, setCancellationOpen] = useState(false);
+  const [correctionCredit, setCorrectionCredit] = useState('');
   const [cancellationReason, setCancellationReason] = useState('');
   const [canRetryNotifications, setCanRetryNotifications] = useState(false);
   const [addPersonOpen, setAddPersonOpen] = useState(false);
+  const [absenceFor, setAbsenceFor] = useState(null);
+  const [absenceNote, setAbsenceNote] = useState('');
   const [personSearch, setPersonSearch] = useState('');
   const [assignmentMode, setAssignmentMode] = useState('signup');
   const [overlapPrompt, setOverlapPrompt] = useState(null);
@@ -73,6 +76,7 @@ export default function VrijwilligersDienstForm() {
   const { data: existing, isLoading: existingLoading } = useQuery({
     queryKey: ['volunteer', 'dienst-shift', id],
     queryFn: async () => (await prmApi.getDienstShift(id)).data,
+    refetchOnMount: 'always',
     enabled: isEdit,
   });
 
@@ -158,11 +162,9 @@ export default function VrijwilligersDienstForm() {
   const retroactiveIds = existing?.retroactive_person_ids || [];
   const cancellation = existing?.cancellation || null;
   const templateLink = existing?.template_link || null;
-  const cancellationIsLastMinute = useMemo(() => {
-    if (!form.date || !form.start_time) return false;
-    const millisecondsUntilStart = new Date(`${form.date}T${form.start_time}`).getTime() - Date.now();
-    return millisecondsUntilStart > 0 && millisecondsUntilStart < 48 * 60 * 60 * 1000;
-  }, [form.date, form.start_time]);
+  const millisecondsUntilStart = new Date(existing?.fields?.start_datetime).getTime() - Date.now();
+  const isCorrection = existing?.fields?.status === 'voltooid' || millisecondsUntilStart <= 0;
+  const cancellationIsLastMinute = millisecondsUntilStart > 0 && millisecondsUntilStart < 48 * 60 * 60 * 1000;
 
   const saveMutation = useMutation({
     mutationFn: (payload) =>
@@ -189,7 +191,10 @@ export default function VrijwilligersDienstForm() {
   });
 
   const cancellationMutation = useMutation({
-    mutationFn: () => prmApi.cancelDienstShift(id, { reason: cancellationReason.trim() }),
+    mutationFn: () => prmApi.cancelDienstShift(id, {
+      reason: cancellationReason.trim(),
+      ...(isCorrection ? { correction_credit: correctionCredit === 'yes' } : {}),
+    }),
     onSuccess: async (response) => {
       const data = response?.data || {};
       const notifications = data.notifications || {};
@@ -198,19 +203,26 @@ export default function VrijwilligersDienstForm() {
       const creditText = data.credit_awarded
         ? 'De inschrijftaak telt mee voor de vrijwilligersplicht.'
         : 'De inschrijftaak telt niet mee; vrijwilligers moeten een nieuwe inschrijftaak kiezen.';
-      const mailText = issues > 0
+      const mailText = data.variant === 'correction' ? ' Er is geen annuleringsmail verstuurd.' : issues > 0
         ? ` ${delivered} bericht(en) zijn verzonden; ${notifications.failed || 0} verzending(en) mislukten en ${notifications.no_email || 0} vrijwilliger(s) hebben geen geldig e-mailadres.`
         : ` ${delivered} bericht(en) zijn verzonden.`;
 
       setFeedback({ kind: issues > 0 ? 'warning' : 'success', message: `Inschrijftaak geannuleerd. ${creditText}${mailText}` });
       setCanRetryNotifications(Number(notifications.failed || 0) > 0);
       setCancellationOpen(false);
-      await queryClient.refetchQueries({ queryKey: ['volunteer', 'dienst-shift', id], type: 'active' });
-      await refreshShiftCalendars(queryClient);
-      queryClient.invalidateQueries({ queryKey: ['my-shifts'] });
+      await Promise.all([refreshAttendanceQueries(), refreshShiftCalendars(queryClient)]);
     },
     onError: (err) => {
       setFeedback({ kind: 'error', message: err?.response?.data?.message || err?.message || 'Annuleren mislukt.' });
+    },
+  });
+
+  const absence = useMutation({
+    mutationFn: ({ personId, revert }) => prmApi.markShiftNoShow(id, personId, { revert, note: revert ? '' : absenceNote }),
+    onSuccess: async () => {
+      await refreshAttendanceQueries();
+      setAbsenceFor(null);
+      setAbsenceNote('');
     },
   });
 
@@ -465,7 +477,7 @@ export default function VrijwilligersDienstForm() {
               {cancellation.credit_awarded ? 'Deze inschrijftaak telt mee' : 'Deze inschrijftaak telt niet mee'} voor de vrijwilligersplicht.
             </div>
             <p className="mt-1">
-              {cancellation.credit_awarded
+              {cancellation.variant === 'correction' ? 'Achteraf gecorrigeerd zonder annuleringsmail. No-shows tellen niet mee.' : cancellation.credit_awarded
                 ? 'De annulering was minder dan 48 uur voor aanvang. Vrijwilligers hoeven geen vervangende inschrijftaak te kiezen.'
                 : 'De annulering was minimaal 48 uur voor aanvang. Vrijwilligers moeten een nieuwe inschrijftaak kiezen.'}
             </p>
@@ -521,7 +533,7 @@ export default function VrijwilligersDienstForm() {
               {saveMutation.isLoading ? 'Opslaan…' : 'Opslaan'}
             </button>
           )}
-          {isEdit && !isCancelled && assignedIds.length === 0 && (
+          {isEdit && !isCancelled && !isCorrection && assignedIds.length === 0 && (
             <button
               type="button"
               onClick={() => {
@@ -536,14 +548,15 @@ export default function VrijwilligersDienstForm() {
               Verwijderen
             </button>
           )}
-          {isEdit && !isCancelled && existing?.fields?.status !== 'voltooid' && assignedIds.length > 0 && (
+          {isEdit && !isCancelled && (isCorrection || assignedIds.length > 0) && (
             <button
               type="button"
               onClick={() => {
                 setFeedback(null);
+                setCorrectionCredit('');
                 setCancellationOpen(true);
               }}
-              disabled={cancellationMutation.isLoading}
+              disabled={cancellationMutation.isPending}
               className="inline-flex items-center gap-2 px-3 py-2 rounded text-sm bg-red-100 text-red-800 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-300"
             >
               <Trash2 className="w-4 h-4" />
@@ -554,7 +567,7 @@ export default function VrijwilligersDienstForm() {
             <button
               type="button"
               onClick={() => cancellationMutation.mutate()}
-              disabled={cancellationMutation.isLoading}
+              disabled={cancellationMutation.isPending}
               className="btn-tertiary inline-flex items-center gap-2"
             >
               Niet-verzonden mails opnieuw proberen
@@ -567,6 +580,16 @@ export default function VrijwilligersDienstForm() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="cancel-shift-title">
           <div className="w-full max-w-lg rounded-lg bg-white p-5 shadow-xl dark:bg-gray-800">
             <h2 id="cancel-shift-title" className="text-lg font-semibold text-gray-900 dark:text-gray-100">Inschrijftaak annuleren</h2>
+            {isCorrection ? <div className="mt-3 space-y-3 text-sm">
+              <p>Deze dienst is al begonnen of afgelopen. De aanmeldingen blijven bewaard en er wordt geen annuleringsmail verstuurd. No-shows tellen nooit mee.</p>
+              <Field label="Telt de dienst mee voor de vrijwilligersplicht?">
+                <select className={INPUT_CLS} value={correctionCredit} onChange={(event) => setCorrectionCredit(event.target.value)}>
+                  <option value="">Maak een keuze</option>
+                  <option value="yes">Ja, tellen als gewerkt</option>
+                  <option value="no">Nee, geen punten toekennen</option>
+                </select>
+              </Field>
+            </div> : (
             <div className={`mt-3 rounded-md border p-4 text-sm ${cancellationIsLastMinute ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200' : 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200'}`}>
               <div className="font-semibold">
                 {cancellationIsLastMinute ? 'Minder dan 48 uur: inschrijftaak telt mee' : 'Minimaal 48 uur: inschrijftaak telt niet mee'}
@@ -577,8 +600,9 @@ export default function VrijwilligersDienstForm() {
                   : 'Alle aangemelde vrijwilligers krijgen bericht en moeten een nieuwe inschrijftaak kiezen.'}
               </p>
             </div>
+            )}
             <label className="mt-4 block">
-              <span className="block text-sm font-medium text-gray-700 dark:text-gray-200">Reden of toelichting (optioneel)</span>
+              <span className="block text-sm font-medium text-gray-700 dark:text-gray-200">{isCorrection ? 'Reden van de correctie (verplicht, zichtbaar voor vrijwilligers)' : 'Reden of toelichting (optioneel)'}</span>
               <textarea
                 rows={3}
                 value={cancellationReason}
@@ -588,14 +612,15 @@ export default function VrijwilligersDienstForm() {
               />
             </label>
             <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-              De 48-uursregel wordt bij bevestigen opnieuw door de server berekend. De inschrijftaak en aanmeldingen blijven bewaard voor de historie.
+              {isCorrection ? 'Controleer je keuze. Deze correctie kan niet worden teruggedraaid.' : 'Bij bevestiging controleert Rondo opnieuw de 48-uursregel. De inschrijftaak en aanmeldingen blijven bewaard.'}
             </p>
+            {cancellationMutation.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{cancellationMutation.error?.response?.data?.message || 'Annuleren mislukt.'}</p>}
             <div className="mt-5 flex justify-end gap-2">
-              <button type="button" className="btn-tertiary" onClick={() => setCancellationOpen(false)} disabled={cancellationMutation.isLoading}>
+              <button type="button" className="btn-tertiary" onClick={() => setCancellationOpen(false)} disabled={cancellationMutation.isPending}>
                 Terug
               </button>
-              <button type="button" className="inline-flex items-center gap-2 rounded bg-red-700 px-3 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-50" onClick={() => cancellationMutation.mutate()} disabled={cancellationMutation.isLoading}>
-                {cancellationMutation.isLoading ? 'Annuleren…' : 'Bevestig annulering'}
+              <button type="button" className="inline-flex items-center gap-2 rounded bg-red-700 px-3 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-50" onClick={() => cancellationMutation.mutate()} disabled={cancellationMutation.isPending || (isCorrection && (!correctionCredit || !cancellationReason.trim()))}>
+                {cancellationMutation.isPending ? 'Annuleren…' : 'Bevestig annulering'}
               </button>
             </div>
           </div>
@@ -734,6 +759,7 @@ export default function VrijwilligersDienstForm() {
           <div className="w-full max-w-lg rounded-lg bg-white p-5 shadow-xl dark:bg-gray-800">
             <h2 id="overlap-title" className="text-lg font-semibold text-gray-900 dark:text-gray-100">Overlappende inschrijftaak</h2>
             <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">{overlapPrompt.message}</p>
+            {cancellationMutation.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{cancellationMutation.error?.response?.data?.message || 'Annuleren mislukt.'}</p>}
             <div className="mt-5 flex justify-end gap-2">
               <button type="button" className="btn-tertiary" onClick={() => setOverlapPrompt(null)}>
                 Annuleren
@@ -760,28 +786,57 @@ export default function VrijwilligersDienstForm() {
               : canRecordAttendance ? 'Achteraf toegevoegde registraties kun je bij een vergissing weer verwijderen.'
                 : <>Leden melden zich aan via <code>/vrijwillig</code>. Hier kun je iemand handmatig verwijderen — bv. bij vergissingen.</>}
           </p>
+          {!isCancelled && <p className="mb-3 text-sm text-gray-600 dark:text-gray-300">
+            Registreer een no-show vanaf de start tot 72 uur na afloop. De dienst telt dan niet als gewerkt. <Link className="underline" to="/vrijwilligers/no-shows">Bekijk alle no-shows</Link>
+          </p>}
+          {absence.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{absence.error?.response?.data?.message || 'Opslaan mislukt. Probeer opnieuw.'}</p>}
           <ul className="divide-y divide-gray-100 dark:divide-gray-700">
-            {assignedIds.map((pid) => (
-              <li key={pid} className="py-2 flex items-center justify-between gap-3 text-sm">
-                <Link to={`/people/${pid}`} className="min-w-0 flex-wrap text-bright-cobalt dark:text-electric-cyan hover:underline inline-flex items-center gap-1">
-                  {assignedPeopleLoading ? 'Naam laden…' : (assignedPeopleById.get(pid) || `Persoon ${pid}`)}
-                  {existing?.duty_assigned_person_ids?.includes(pid) && <span className="text-xs text-gray-600 dark:text-gray-300">(toegewezen)</span>} <ExternalLink className="w-3 h-3" />
-                  {retroactiveIds.includes(pid) && <span className="text-xs text-gray-600 dark:text-gray-300">Achteraf geregistreerd</span>}
-                </Link>
-                {!isCancelled && (retroactiveIds.includes(pid) || existing?.fields?.status !== 'voltooid') && <button
-                  type="button"
-                  onClick={() => {
-                    if (retroactiveIds.includes(pid) || window.confirm('Aanmelding verwijderen? Deze persoon ontvangt een afmeldmail.')) {
-                      removeAssigneeMutation.mutate(pid);
-                    }
-                  }}
-                  disabled={removeAssigneeMutation.isPending}
-                  className="text-xs text-red-700 dark:text-red-300 inline-flex items-center gap-1 hover:underline"
-                >
-                  <UserX className="w-3 h-3" /> Verwijder
-                </button>}
-              </li>
-            ))}
+            {assignedIds.map((pid) => {
+              const absent = Object.hasOwn(existing?.no_shows || {}, pid);
+              return (
+                <li key={pid} className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+                  <Link to={`/people/${pid}`} className="min-w-0 flex-wrap text-bright-cobalt dark:text-electric-cyan hover:underline inline-flex items-center gap-1">
+                    {assignedPeopleLoading ? 'Naam laden…' : (assignedPeopleById.get(pid) || `Persoon ${pid}`)}
+                    {existing?.duty_assigned_person_ids?.includes(pid) && <span className="text-xs text-gray-600 dark:text-gray-300">(toegewezen)</span>} <ExternalLink className="w-3 h-3" />
+                    {retroactiveIds.includes(pid) && <span className="text-xs text-gray-600 dark:text-gray-300">Achteraf geregistreerd</span>}
+                  </Link>
+                  {absent ? (
+                    <div className="flex items-center gap-3">
+                      <span className="font-semibold text-red-700 dark:text-red-300">No-show</span>
+                      <button type="button" className="btn-secondary text-xs" disabled={absence.isPending} onClick={() => {
+                        if (window.confirm('No-show ongedaan maken? De notitie wordt verwijderd en de normale puntentelling geldt weer.')) absence.mutate({ personId: pid, revert: true });
+                      }}>Ongedaan maken</button>
+                    </div>
+                  ) : !isCancelled && existing?.can_mark_no_show && absenceFor !== pid && (
+                    <button type="button" className="btn-secondary text-xs" disabled={absence.isPending || absenceFor !== null} onClick={() => { absence.reset(); setAbsenceFor(pid); }}>No-show</button>
+                  )}
+                  {!isCancelled && !absent && absenceFor !== pid && (retroactiveIds.includes(pid) || existing?.fields?.status !== 'voltooid') && <button
+                    type="button"
+                    onClick={() => {
+                      if (retroactiveIds.includes(pid) || window.confirm('Aanmelding verwijderen? Deze persoon ontvangt een afmeldmail.')) {
+                        removeAssigneeMutation.mutate(pid);
+                      }
+                    }}
+                    disabled={removeAssigneeMutation.isPending}
+                    className="text-xs text-red-700 dark:text-red-300 inline-flex items-center gap-1 hover:underline"
+                  >
+                    <UserX className="w-3 h-3" /> Verwijder
+                  </button>}
+                  {absent && existing.no_shows[pid] && <p className="w-full whitespace-pre-wrap break-words text-gray-600 dark:text-gray-300">{existing.no_shows[pid]}</p>}
+                  {absenceFor === pid && !absent && !isCancelled && (
+                    <div className="w-full space-y-3 rounded-lg bg-gray-50 p-3 dark:bg-gray-800">
+                      <Field label="Interne notitie (optioneel)" hint="Alleen zichtbaar voor vrijwilligerscoördinatoren en beheerders.">
+                        <textarea rows={2} className={INPUT_CLS} placeholder="Bijvoorbeeld: gebeld, geen gehoor" maxLength={1000} value={absenceNote} onChange={(event) => setAbsenceNote(event.target.value)} />
+                      </Field>
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" className="btn-primary" disabled={absence.isPending} onClick={() => absence.mutate({ personId: pid, revert: false })}>No-show registreren</button>
+                        <button type="button" className="btn-tertiary" disabled={absence.isPending} onClick={() => { absence.reset(); setAbsenceFor(null); setAbsenceNote(''); }}>Annuleren</button>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

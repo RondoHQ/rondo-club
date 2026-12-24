@@ -1,8 +1,8 @@
 import { useState, useCallback, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, Receipt, Square, CheckSquare, MinusSquare, Send, Loader2, Trash2, Copy, CalendarClock, Download } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
-import { useInvoices, useSendInvoice, useDeleteInvoice, useScheduleInvoice } from '@/hooks/useInvoices';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invoiceTableStatus, invoiceTableQuery, useSendInvoice, useDeleteInvoice, useScheduleInvoice } from '@/hooks/useInvoices';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { format, formatStoredDateTime, parseStoredDateTime, parseYmd } from '@/utils/dateFormat';
@@ -39,6 +39,7 @@ const typeLabels = {
   discipline: 'Tuchtzaken',
   manual: 'Handmatig',
   tournament: 'Toernooien',
+  ticket: 'Kaartverkoop',
   credit: 'Credit',
 };
 
@@ -164,12 +165,7 @@ export default function Facturen() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const filters = useMemo(() => ({
-    status: (() => {
-      const rawStatus = searchParams.get('status');
-      if (rawStatus === null) return STATUS_FILTER_UNPAID;
-      if (rawStatus === STATUS_FILTER_ALL) return '';
-      return rawStatus;
-    })(),
+    status: invoiceTableStatus(searchParams.get('status')),
     invoice_type: searchParams.get('invoice_type') || '',
     plan: searchParams.get('plan') || '',
     first_name: searchParams.get('first_name') || '',
@@ -208,9 +204,14 @@ export default function Facturen() {
 
   const queryClient = useQueryClient();
 
-  // Fetch all invoices — client-side filtering via DataTable
-  // refetchOnMount ensures fresh data when navigating back after create/send actions
-  const { data: invoices, isLoading, error } = useInvoices({}, { refetchOnMount: 'always' });
+  // The server returns only the selected status. Other filters and CSV use these same rows.
+  const { data: invoices, isLoading, error } = useQuery(invoiceTableQuery(filters.status));
+  const [selectionStatus, setSelectionStatus] = useState(filters.status);
+  if (selectionStatus !== filters.status) {
+    setSelectionStatus(filters.status);
+    setSelectedIds(new Set());
+    setShowScheduleInput(false);
+  }
   const invoiceNumberById = useMemo(
     () => new Map((invoices || []).map((invoice) => [invoice.id, invoice.invoice_number])),
     [invoices],
@@ -468,6 +469,7 @@ export default function Facturen() {
           { value: 'discipline', label: 'Tuchtzaken' },
           { value: 'manual', label: 'Handmatig' },
           { value: 'tournament', label: 'Toernooien' },
+          { value: 'ticket', label: 'Kaartverkoop' },
           { value: 'credit', label: 'Credit' },
         ],
         size: 130,

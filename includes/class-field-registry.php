@@ -23,6 +23,9 @@ final class Registry {
 	/** @var array<string,mixed>|null */
 	private static ?array $config = null;
 
+	/** Field aliases indexed by site and context, cleared on dynamic field changes. */
+	private static array $lookup = [];
+
 	/** @var bool */
 	private static bool $validated = false;
 
@@ -52,6 +55,7 @@ final class Registry {
 	 * Clear memoized configuration. Intended for tests and option migrations.
 	 */
 	public static function reset(): void {
+		self::$lookup    = [];
 		self::$config    = null;
 		self::$validated = false;
 	}
@@ -126,16 +130,19 @@ final class Registry {
 	 * @return array<string,mixed>
 	 */
 	public static function resolve( string $context, string $identifier ): array {
-		$matches = [];
-		foreach ( self::fields_for( $context ) as $definition ) {
-			if (
-				$definition['canonical_name'] === $identifier
-				|| $definition['storage_name'] === $identifier
-				|| ( isset( $definition['key'] ) && $definition['key'] === $identifier )
-			) {
-				$matches[] = $definition;
+		$site = get_current_blog_id();
+		if ( ! isset( self::$lookup[ $site ][ $context ] ) ) {
+			$index = [];
+			foreach ( self::fields_for( $context ) as $definition ) {
+				// A field can share its own aliases. Preserve collisions between distinct fields.
+				$aliases = [ $definition['canonical_name'], $definition['storage_name'], $definition['key'] ?? null ];
+				foreach ( array_unique( array_filter( $aliases, 'is_string' ) ) as $alias ) {
+					$index[ $alias ][] = $definition;
+				}
 			}
+			self::$lookup[ $site ][ $context ] = $index;
 		}
+		$matches = self::$lookup[ $site ][ $context ][ $identifier ] ?? [];
 
 		if ( count( $matches ) !== 1 ) {
 			$reason = count( $matches ) === 0 ? 'unresolved' : 'ambiguous';

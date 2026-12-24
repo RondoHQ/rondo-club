@@ -5,6 +5,450 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.194.0] - 2026-12-24
+
+### Added
+
+- Administrators can see unique accounts and successful logins per day for the last 30 days under Beheer → Gebruikers. Account switches are excluded.
+
+## [35.193.14] - 2026-12-24
+
+### Changed
+
+- Update Mollie, Lettermint, spreadsheet exports, VOG PDF support, Lucide icons, mobile React Query and lint-staged.
+
+## [35.193.13] - 2026-12-24
+
+### Security
+
+- Require two-factor login for demo administrators and isolate code delivery from showcase email.
+- Extend Dependabot coverage to mobile and the VOG reader.
+
+## [35.193.12] - 2026-12-24
+
+### Security
+
+- Update the isolated VOG document reader to pypdf 7.4.2.
+
+## [35.193.11] - 2026-12-24
+
+### Security
+
+- Update vulnerable dependencies in the Club build and mobile app, including Sharp, React Router and Capacitor.
+
+## [35.193.10] - 2026-12-24
+
+### Maintenance
+
+- Sign the production release inventory after deployment checks pass so the host can verify routine file changes.
+
+## [35.193.9] - 2026-12-24
+
+### Fixed
+
+- Correct the mobile lockfile's bplist-creator version to match the existing archive, integrity checksum and Capacitor dependency tree.
+
+## [35.193.8] - 2026-12-24
+
+### Maintenance
+
+- Remove unused clsx and rollup-plugin-visualizer dependencies from the Club build.
+
+## [35.193.7] - 2026-12-24
+
+### Fixed
+
+- Remove unshared private attachments and image sizes when Sportlink deletes a verified member photo. Retry incomplete file cleanup without removing a replacement photo.
+
+## [35.193.6] - 2026-12-24
+
+### Security
+
+- Check changes for credentials with Gitleaks before production deployment.
+
+## [35.193.5] - 2026-12-24
+
+### Fixed
+
+- Allow Sync to remove a verified Sportlink profile photo once, preserving manual photos, unknown imports and shared media.
+
+## [35.193.4] - 2026-12-24
+
+### Fixed
+
+- Use the season taxonomy's assignment capability when Sync creates a season for discipline cases.
+
+## [35.193.3] - 2026-12-24
+
+### Fixed
+
+- Allow the authenticated Sync service through the team and committee section checks before REST callbacks run.
+
+## [35.193.2] - 2026-12-24
+
+### Security
+
+- Limit the dedicated Sync account to its approved application password, REST routes and HTTP methods. Disable interactive login for that account.
+
+## [35.193.1] - 2026-12-24
+
+### Security
+
+- Deploy the administrator two-factor policy with the other must-use plugins. Demo logins remain unchanged.
+- Restrict the Rondo Sync application password to the configured sync server address.
+
+## [35.193.0] - 2026-12-22
+
+### Added
+
+- Let event managers edit the terms shown at ticket checkout per event. Events without their own text keep the standard text.
+
+## [35.192.0] - 2026-12-21
+
+### Added
+
+- Show received payments that do not match what was owed on the invoice, with a button to mark them as handled. Reminders and installment emails for that invoice pause until then.
+
+### Changed
+
+- Share calculated volunteer obligations, exemptions and statistics between requests until data changes. Volunteer pages, the fee list and the IVA list load faster and use much less memory.
+- Reuse an open payment link when the amount is unchanged, archive replaced links and keep recognising payments made through them.
+- Limit task lists, account search and message details to what each role needs. Staff see their own and assigned tasks on a person's timeline.
+- Update PHP and JavaScript dependencies, including the text editor.
+
+### Fixed
+
+- Settle an invoice or installment only when the received amount matches what is owed.
+- Ask Mollie to retry a notification when the payment could not be checked.
+- Prevent two simultaneous requests from creating the same invoice number or a second payment link.
+- Retry ticket emails that were interrupted while sending.
+- Close the other open links once an installment or invoice has been paid.
+- Create a new payment link before a reminder when the previous link was closed.
+
+## [35.191.1] - 2026-12-21
+
+### Changed
+
+- Load the text editor only when an editor is on screen. Tasks, invoices, newsletters, task instructions, settings and finance settings download about 120 kB less before they open.
+- Share ticket stock and scanner totals between shop views, tills and scanner polls until a sale, scan or refund changes them. Stock checks refresh these totals after waiting for the inventory lock.
+- Fetch related people, shifts, invoices, sponsors and tournament staff in batches instead of one query per record. This speeds up tournament staff selection, invoice lists and statistics, volunteer statistics, the shift calendar, sponsor lists and access event statistics, mostly just after data has changed.
+- Check for assigned tournament entries on page load without looking up the account and address of every assignee.
+
+## [35.191.0] - 2026-12-21
+
+### Added
+
+- Recover an interrupted entrance or locker scan at the same station after a reload without submitting the ticket again. Only the original operator can recover that decision.
+- Show a live admission count or separate sold, issued and outstanding locker totals without loading the financial report. Duplicate scans explicitly refuse a second admission or key.
+
+## [35.190.0] - 2026-12-21
+
+### Added
+
+- Scan membership and guest passes continuously by camera or keyboard scanner. Use a full-screen result with a photo, distinct sounds, optional vibration and a separate verification mode without admission.
+- Check keyboard input, sound and the server with a test QR. Pause on interruption, clear visitor details after five seconds and recheck access on resume.
+- Recover a match scan after a lost response using the original attempt. Continuous scanners refresh totals independently from admission decisions.
+
+## [35.189.0] - 2026-12-21
+
+### Added
+
+- Configure optional two-evening bundles, time-limited discount codes with usage limits, member rates and members-only online sales. Each evening retains its own admission, stock and refund amount.
+- Open paid online orders under Mijn tickets. Recipients can save individual tickets to Apple Wallet and Google Wallet with the club's existing wallet configuration.
+
+### Changed
+
+- Start every event with the same blank form. Removed the club-specific event shortcut and preset.
+
+## [35.188.0] - 2026-12-21
+
+### Added
+
+- Assign event entrance, locker and box-office shifts per evening. Rondo Scanner accepts a camera or a keyboard scanner, records one admission or key per ticket and can recover a lost response.
+- Sell at the door with separately enabled card terminal, cash and iDEAL QR payments. Share inventory with online sales, admit paid visitors directly and issue complimentary tickets from a separate guest reserve.
+- Review admissions, locker collections, emergency lists and closing totals per cashier and method. Remove individual scan records after 30 days while keeping aggregate counts.
+- Revoke unused tickets or cancel an evening. Track partial Mollie refunds and manual payouts separately from gross receipts, with financial write access required for refunds.
+
+## [35.187.2] - 2026-12-21
+
+### Fixed
+
+- Retain the payment link description when closing expired Mollie links so unpaid reservations can release their stock.
+
+## [35.187.1] - 2026-12-21
+
+### Fixed
+
+- Preserve the private, no-store cache policy on individual PDF ticket downloads.
+
+## [35.187.0] - 2026-12-21
+
+### Added
+
+- Manage event sales, preview a draft and plan Early Bird rates, entry capacity and lockers per evening. Includes an optional AWC lustrum template.
+- Let guests reserve and pay for multiple evenings in one Mollie checkout. Issue individual QR tickets and locker vouchers with share links and downloadable PDFs.
+- Track orders, delivery, stock and revenue by event, with a separate K invoice series, payment checks, email corrections and scheduled contact data cleanup.
+
+## [35.186.14] - 2026-12-16
+
+### Fixed
+
+- Match numeric account IDs against WordPress's localized string IDs so direct profile loads consume the preloaded responses without repeating the three requests.
+
+## [35.186.13] - 2026-12-16
+
+### Fixed
+
+- Bundle shared profile helpers into the application entry and preload the profile page on direct visits.
+- Seed the signed-in query cache from permission-checked WordPress REST responses.
+- Keep the regular API path for missing data, client-side navigation and historical season selection.
+
+## [35.186.12] - 2026-12-16
+
+### Fixed
+
+- Reduce the number of blocking profile modules and allow one recovery attempt for a stalled, untouched profile entry.
+- Bound profile reads so React Query can retry a stalled person, shift or finance request.
+
+## [35.186.11] - 2026-12-16
+
+### Changed
+
+- Limit the first batch of module preloads to the app shell so profile dependencies load separately without competing for the initial connection.
+
+## [35.186.10] - 2026-12-16
+
+### Changed
+
+- Start downloading the app's static JavaScript dependencies from the document head and preload profile modules on signed-in person detail visits.
+- Bundle shared Lucide icons together and load the profile task dialog and rich text editor only when a task is opened.
+
+## [35.186.9] - 2026-12-16
+
+### Changed
+
+- Resolve youth shift obligations by matching the full set of linked parents without rebuilding eligibility for the entire club.
+
+## [35.186.8] - 2026-12-16
+
+### Changed
+
+- Start the profile's shift and finance requests alongside the person details and load contribution history and the current fee in one response.
+- Limit individual fee calculations to the matching household. Stop preparing past shifts after the two most recent valid assignments.
+
+## [35.186.7] - 2026-12-16
+
+### Changed
+
+- Start person detail requests with the page module and include compact, permission-checked team, committee and relationship references.
+- Load only tasks and a visible timeline count on the profile. Fetch full timeline entries, invoice links and relationship options when their views open.
+
+## [35.186.6] - 2026-12-15
+
+### Changed
+
+- Bootstrap the signed-in account in the private app shell and preload person detail routes.
+- Filter discipline cases by person before pagination and cache scoped results with WordPress invalidation.
+- Return only the uninvoiced discipline count for the finance dashboard.
+
+## [35.186.5] - 2026-12-15
+
+### Changed
+
+- Load visible names and thumbnails with the Fairplay discipline list, removing the separate browser request for people.
+
+## [35.186.4] - 2026-12-15
+
+### Changed
+
+- Render preloaded pages as soon as their modules are ready to avoid the initial Suspense delay.
+- Include the discipline season in account data for finance and Fairplay users and preload cases, invoice status and the names needed by the discipline list.
+
+## [35.186.3] - 2026-12-15
+
+### Changed
+
+- Financiën shares the current contribution summary and sidebar counts with the dashboard queries. Forecast data loads when selected.
+- Check invoice presence with only the linked person field. Keep pending invoice counts live when reusing fee rows.
+- Read bulk job status on entry and refresh financial data when a running job completes. Opening a previously completed job no longer repeats the dashboard requests.
+
+## [35.186.2] - 2026-12-15
+
+### Changed
+
+- Financiën requests invoice and contribution totals without downloading individual invoices or member balances.
+- Facturen loads only the selected status and the fields used for display, filters, bulk actions and CSV. Changing status clears the selection to keep hidden drafts out of bulk actions.
+- Start financial queries alongside the page modules for users with finance access.
+
+## [35.186.1] - 2026-12-15
+
+### Changed
+
+- Contributie loads fee rows and linked membership and discipline amounts in parallel. The member table reuses the billing method from the fee list and waits for both sources before displaying totals.
+- Batch-read the required fields and reuse current fee rows for up to one minute within the viewer's record scope, season, day and fee rules.
+
+## [35.186.0] - 2026-12-15
+
+### Changed
+
+- Start the account check alongside the app download. Preload page modules on navigation intent, along with team counts and people list preferences on their respective routes.
+- Load Mijn team contacts alongside the page module after authorization. Keep contacts out of speculative requests.
+- Replace full dashboard and separate VOG and discipline lookups in the sidebar with one scoped counters request.
+- Precompute membership and VOG summaries in WordPress for active board viewers with a persistent object cache.
+
+## [35.185.1] - 2026-12-15
+
+### Changed
+
+- Dashboard tasks load related people after sorting and limiting the list. VOG checks and shift counts load referenced posts in batches.
+- The directory resolves shared children together. Mijn team batches parent contacts for players whose contacts the viewer may see.
+
+## [35.185.0] - 2026-12-15
+
+### Added
+
+- The people directory can request a compact response with list_columns. Requests without it and CSV exports keep the full field set.
+
+### Changed
+
+- The directory reuses common pages for up to one minute within the same user, query and field permissions. Post and term edits invalidate the cached pages.
+- Dashboard membership, VOG and anniversary summaries and available job titles reuse scoped results. Volunteer anniversaries load just the stored dates before looking up missing history.
+- Mijn team skips expired assignments before loading profiles. Roster photos are loaded in batches.
+
+## [35.184.3] - 2026-12-15
+
+### Changed
+
+- Team lists fetch only displayed fields. Player and staff counts use compact memberships indexed per person, check end dates on each calculation, and fall back to work history until the index is ready.
+
+## [35.184.2] - 2026-12-15
+
+### Changed
+
+- Users with other visible menu items can collapse the Persoonlijk section. It stays open when it is the only section.
+
+## [35.184.1] - 2026-12-15
+
+### Changed
+
+- Task dialogs search members on demand in pages of 25. Relationship and work history references are fetched in batches.
+- Team and committee selectors request only displayed fields. Compact person responses skip account lookups.
+- Team access and room booking narrow candidates by team. Member counts and role lists read selected work history fields, with short-lived counts scoped to the user and post updates.
+
+## [35.184.0] - 2026-12-15
+
+### Added
+
+- People REST requests can opt into `person_summary` with `_fields` for name parts and a thumbnail.
+
+### Changed
+
+- Tuchtzaken requests only the case fields, person summaries and team activities it displays. Invoice checks read only the case references from invoice lines.
+- Team, committee, volunteer role and parent lookups share indexed queries for numbered fields. The existing pattern lookup remains available for unusually long histories.
+
+## [35.183.3] - 2026-12-15
+
+### Changed
+
+- Mijn team looks up team assignments by indexed work history keys while checking current roles and contact permissions on every request.
+
+## [35.183.2] - 2026-12-15
+
+### Changed
+
+- The paying-member badge now reads selected membership and work history fields on a cache miss. Expired fees and new matches still go through the full fee calculation.
+
+## [35.183.1] - 2026-12-15
+
+### Changed
+
+- The board dashboard reads only five fields for membership totals and skips volunteer anniversaries it does not display.
+- The paying-member badge reuses counts for up to five minutes per user and visible member set. Post changes, fee rules and date changes invalidate the count.
+
+## [35.183.0] - 2026-12-15
+
+### Added
+
+- Finance readers can request just the number of open invoices or paying members through `/invoices/open-count` and `/fees/paying-count`.
+
+### Changed
+
+- The sidebar uses the new counts instead of downloading full finance lists. It skips hidden badges and the unused VOG expiry request.
+- Batch reads for parent filtering and fee eligibility, and reuse metadata when reading numbered repeater fields.
+
+## [35.182.4] - 2026-12-15
+
+### Changed
+
+- Speed up the people directory by reading metadata once per record, skipping unnecessary joins when counting people and loading sponsor logos only for relationship details.
+
+## [35.182.3] - 2026-12-15
+
+### Changed
+
+- Load posts and metadata in batches for each page of the people list and reuse field definitions across records in the same request.
+
+## [35.182.2] - 2026-12-15
+
+### Changed
+
+- Reuse the Dutch name collator and euro formatters to speed up sorting and displaying large lists.
+
+## [35.182.1] - 2026-12-14
+
+### Fixed
+
+- Match registrars can find and register active members with a previous playing role as guests, without changing current team rosters or profile access (#16917).
+
+## [35.182.0] - 2026-12-14
+
+### Added
+
+- Trainingsschema has a read-only weekly list of all teams, with a filter for full and partial cancellations. Match affairs, canteen managers and team staff can find it under Voetbal. Existing editing and cancellation permissions are unchanged (#16900).
+
+## [35.181.2] - 2026-12-14
+
+### Fixed
+
+- The ALV voting dialog now advances to the next unanswered question only after the server confirms the vote. Members can resume without skipping questions or repeating votes.
+
+## [35.181.1] - 2026-12-13
+
+### Changed
+
+- Accommodation managers can view and manage the sportpark calendar from a standalone menu item without gaining access to other board features.
+
+## [35.181.0] - 2026-12-13
+
+### Added
+
+- Administrators can select a finance user to notify when a match registration is completed and configure the recipient for Nmbrs exports. Finance managers can confirm and send the stored payroll file once per closed batch.
+- Board members can add color-coded events to the sportpark calendar without blocking volunteer shifts.
+- Volunteer coordinators can correct started and completed shifts with a reason and an explicit credit decision. Corrections retain the signup history and send no cancellation email.
+
+### Changed
+
+- Sportpark closures show the 48-hour credit outcome per shift before confirmation and report sent emails, credited signups and delivery problems afterwards.
+
+## [35.180.0] - 2026-12-13
+
+### Added
+
+- Volunteer coordinators can mark and undo no-shows on a shift, add an internal note and search the no-show list. The original signup stays available for attendance history.
+- Match payment files prefill the editable club account holder and IBAN from the default manual payment account for finance managers.
+
+### Fixed
+
+- Assigned match registrars can select current team players, search for active guest players and save participation without general access to personal profiles.
+
+## [35.179.2] - 2026-12-09
+
+### Fixed
+
+- Upload tournament program PDFs as multipart files so they are saved and included in participant emails; reject files accidentally serialized as JSON.
+- Show the program message, PDF booklet, and program link on participants' tournament pages.
+- Include current club-wide tournament coordinators in the Toernooien committee roster while preserving existing contact permissions.
+
 ## [35.179.1] - 2026-12-04
 
 ### Fixed

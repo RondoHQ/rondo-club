@@ -33,10 +33,15 @@ function Settings({ settings }) {
   const [assignments, setAssignments] = useState(settings.available_users.map((user) => ({ user_id: user.id, teams: user.teams.filter((id) => Number.isInteger(id) && id > 0) })).filter((assignment) => assignment.teams.length > 0));
   const [bankCode, setBankCode] = useState(settings.bank_code);
   const [payroll, setPayroll] = useState(Object.fromEntries(['debtor_number', 'company_number', 'basis_code', 'win_code', 'draw_code', 'payroll_import_confirmed', 'payroll_corrections_confirmed'].map((key) => [key, settings[key]])));
+  const [mail, setMail] = useState({
+    notification_user: settings.notification_user || 0,
+    nmbrs_recipient_name: settings.nmbrs_recipient_name || '',
+    nmbrs_recipient_email: settings.nmbrs_recipient_email || '',
+  });
   const [retention, setRetention] = useState(settings.retention_policy);
   const save = useAction('/settings');
   const changeTeam = (index, fields) => setTeams((old) => old.map((team, n) => n === index ? { ...team, ...fields } : team));
-  return <form className="card p-6 space-y-4" onSubmit={(event) => { event.preventDefault(); save.mutate({ ...payroll, teams, registrators: assignments, bank_code: bankCode, retention_policy: retention }); }}>
+  return <form className="card p-6 space-y-4" onSubmit={(event) => { event.preventDefault(); save.mutate({ ...payroll, ...mail, teams, registrators: assignments, bank_code: bankCode, retention_policy: retention }); }}>
     <h2 className="text-lg font-semibold">Pilotteams en registratoren</h2>
     <p className="text-sm text-gray-500">Koppel de bestaande teams aan hun regeling. Registratoren behouden hun bestaande teamtoegang.</p>
     {teams.map((team, index) => <div key={index} className="grid sm:grid-cols-3 gap-3">
@@ -53,6 +58,16 @@ function Settings({ settings }) {
     <button type="button" className="btn-secondary" onClick={() => setAssignments((old) => [...old, { user_id: 0, teams: [] }])}>Registrator toevoegen</button>
     {Object.entries({ debtor_number: 'Nmbrs-debiteurnummer', company_number: 'Nmbrs-bedrijfsnummer', basis_code: 'Looncode basis', win_code: 'Looncode winst', draw_code: 'Looncode gelijkspel' }).map(([key, label]) => <Input key={key} label={label} value={payroll[key] || ''} onChange={(event) => setPayroll({ ...payroll, [key]: event.target.value })} />)}
     {Object.entries({ payroll_import_confirmed: 'De loonadministratie heeft de proefimport en lege nulwaarden bevestigd.', payroll_corrections_confirmed: 'De loonadministratie heeft de verwerking van correctiebestanden bevestigd.' }).map(([key, label]) => <label key={key} className="flex gap-2 text-sm"><input type="checkbox" checked={!!payroll[key]} onChange={(event) => setPayroll({ ...payroll, [key]: event.target.checked })} />{label}</label>)}
+    <fieldset className="space-y-3 border-t pt-4 dark:border-gray-700">
+      <legend className="font-semibold">E-mail bij wedstrijdvergoedingen</legend>
+      <SearchableSelect label="Melding bij afronding van een wedstrijdregistratie" value={mail.notification_user} options={[{ id: 0, label: 'Geen melding' }, ...settings.available_users.filter((user) => user.can_notify).map((user) => ({ id: user.id, label: user.name }))]} onChange={(id) => setMail({ ...mail, notification_user: id })} />
+      <p className="text-sm text-gray-500">De gekozen gebruiker krijgt een melding zonder spelersgegevens. Kies iemand met financiële toegang.</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Input label="Naam ontvanger Nmbrs-bestand" required={!!mail.nmbrs_recipient_email} value={mail.nmbrs_recipient_name} onChange={(event) => setMail({ ...mail, nmbrs_recipient_name: event.target.value })} />
+        <Input label="E-mailadres ontvanger Nmbrs-bestand" type="email" required={!!mail.nmbrs_recipient_name} value={mail.nmbrs_recipient_email} onChange={(event) => setMail({ ...mail, nmbrs_recipient_email: event.target.value })} />
+      </div>
+      <p className="text-sm text-gray-500">Een financieel beheerder kan het bestand na het aanmaken eenmalig versturen. Laat beide velden leeg om dit uit te schakelen.</p>
+    </fieldset>
     <Input label="Nmbrs-code bankvergoeding" value={bankCode} onChange={(event) => setBankCode(event.target.value)} />
     <label className="block text-sm">Vastgesteld clubbeleid voor bewaren<textarea className="input mt-1 w-full" rows={3} value={retention} onChange={(event) => setRetention(event.target.value)} /></label>
     <p className="text-sm text-gray-500">Leg vóór de eerste maandafsluiting het vastgestelde beleid vast. Bewaren en eventuele verwijdering worden afzonderlijk beoordeeld.</p>
@@ -130,10 +145,15 @@ function RegistrationForm({ teamId, initial, roster, sourceCategory, onSaved }) 
   const [search, setSearch] = useState('');
   const [guestSearch, setGuestSearch] = useState('');
   const save = useAction(initial.id ? `/registrations/${initial.id}` : '/registrations', initial.id ? 'patch' : 'post');
-  const guests = useQuery({ queryKey: ['match-guests', guestSearch], queryFn: () => api.get('/wp/v2/people', { params: { search: guestSearch, per_page: 20, _fields: 'id,title' } }).then(({ data }) => data), enabled: guestSearch.length >= 3 });
+  const term = guestSearch.trim();
+  const guests = useQuery({
+    queryKey: ['match-compensation', 'guests', teamId, term],
+    queryFn: () => request(`/teams/${teamId}/players?search=${encodeURIComponent(term)}`),
+    enabled: term.length >= 3,
+  });
   const update = (fields) => setForm((old) => ({ ...old, ...fields }));
   const add = (person, guest = false) => {
-    if (!form.selection.some((row) => row.person_id === person.id)) update({ selection: [...form.selection, { person_id: person.id, player_name: person.name || person.title?.rendered || '', participation: '', guest }] });
+    if (!form.selection.some((row) => row.person_id === person.id)) update({ selection: [...form.selection, { person_id: person.id, player_name: person.name, participation: '', guest }] });
   };
   const submit = (phase) => {
     if (excludedCategory) return;
@@ -155,8 +175,12 @@ function RegistrationForm({ teamId, initial, roster, sourceCategory, onSaved }) 
     <ul className="divide-y dark:divide-gray-700">{form.selection.map((player) => <li key={player.person_id} className="py-3 flex flex-wrap items-center gap-3"><span className="flex-1 min-w-32">{player.player_name}{player.guest ? ' (gast)' : ''}</span><select aria-label={`Status ${player.player_name}`} className="input" value={player.participation} onChange={(event) => update({ selection: form.selection.map((row) => row.person_id === player.person_id ? { ...row, participation: event.target.value } : row) })}>{statuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><button className="btn-tertiary" onClick={() => update({ selection: form.selection.filter((row) => row.person_id !== player.person_id) })}>Verwijderen</button></li>)}</ul>
     <Select label="Speler uit het huidige team toevoegen" value={search} onChange={(event) => { const person = roster.find((person) => person.id === Number(event.target.value)); if (person) add(person); setSearch(''); }}><option value="">Kies een speler</option>{roster.filter((person) => !form.selection.some((row) => row.person_id === person.id)).map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</Select>
     <Input label="Gastspeler zoeken (minimaal 3 tekens)" value={guestSearch} onChange={(event) => setGuestSearch(event.target.value)} />
+    <p className="text-sm text-gray-500">Je kunt ook actieve leden met een eerdere spelersfunctie als gast toevoegen.</p>
     <ErrorMessage error={guests.error} />
-    {guestSearch.length >= 3 ? <div className="flex flex-wrap gap-2">{guests.data?.map((person) => <button className="btn-secondary" key={person.id} onClick={() => { add(person, true); setGuestSearch(''); }}>{person.title.rendered}</button>)}</div> : null}
+    {term.length >= 3 && guests.data ? <div className="flex flex-wrap gap-2">
+      {guests.data.length === 0 && <p role="status">Geen gastspelers gevonden.</p>}
+      {guests.data.map((person) => <button className="btn-secondary" key={person.id} disabled={form.selection.some((row) => row.person_id === person.id)} onClick={() => { add(person, true); setGuestSearch(''); }}>{person.name}</button>)}
+    </div> : null}
     <Input label="Toelichting bij handmatige invoer, afwijking of correctie" value={form.reason} onChange={(event) => update({ reason: event.target.value })} />
     <ErrorMessage error={save.error} />
     <div className="flex flex-wrap gap-3"><button className="btn-secondary" disabled={save.isPending || excludedCategory} onClick={() => submit('draft')}>Concept opslaan</button><button className="btn-primary" disabled={save.isPending || excludedCategory} onClick={() => submit('completed')}>Registratie afronden</button><button className="btn-tertiary" onClick={() => onSaved()}>Sluiten</button></div>
@@ -164,23 +188,43 @@ function RegistrationForm({ teamId, initial, roster, sourceCategory, onSaved }) 
 }
 function Registrations({ team }) {
   const [selected, setSelected] = useState(null);
+  const [notificationFailed, setNotificationFailed] = useState(false);
   const registrations = useQuery({ queryKey: ['match-compensation', 'registrations', team.team_id], queryFn: () => request(`/teams/${team.team_id}/registrations`) });
   const fixtures = useQuery({ queryKey: ['team-matches', team.team_id], queryFn: () => api.get(`/rondo/v1/teams/${team.team_id}/matches`).then(({ data }) => data) });
-  const roster = useQuery({ queryKey: ['team-people', String(team.team_id)], queryFn: () => api.get(`/rondo/v1/teams/${team.team_id}/people`).then(({ data }) => data) });
+  const roster = useQuery({ queryKey: ['match-compensation', 'players', team.team_id], queryFn: () => request(`/teams/${team.team_id}/players`) });
   const blank = (match) => { const score = match?.result?.trim().match(/^(\d+)\s*-\s*(\d+)$/); return ({ source_match_id: match?.id || `manual:${crypto.randomUUID()}`, played_on: match?.date || today(), opponent_name: match ? (match.home ? match.away_team : match.home_team) : '', home: match?.home ?? true, category: category(match?.competition), home_score: score ? Number(score[1]) : null, away_score: score ? Number(score[2]) : null, selection: [], reason: '' }); };
   return <div className="space-y-4">
+    {notificationFailed && <p role="alert">De registratie is opgeslagen, maar de e-mail is niet verstuurd. Informeer de financiële administratie.</p>}
     <ErrorMessage error={registrations.error || fixtures.error || roster.error} />
     <div className="card p-6 space-y-4"><h2 className="text-lg font-semibold">Registraties {team.name}</h2><p className="text-sm text-gray-500">Kies een wedstrijd of voeg deze handmatig toe. Controleer datum, tegenstander, thuis/uit, uitslag en wedstrijdsoort. Geef iedere speler een status en voeg spelers van buiten het team toe als gast. Concepten tellen niet mee; afronden maakt de wedstrijd beschikbaar voor financiën. Vergoedingen registreren kan alleen voor competitie- en nacompetitiewedstrijden. Het gastlabel bepaalt niet de betaalroute.</p>
       {registrations.data?.map((record) => <button key={record.id} className="block w-full text-left rounded border p-3 dark:border-gray-700" onClick={() => setSelected(record)}>{record.played_on} · {record.opponent_name} · {record.phase === 'completed' ? 'Afgerond' : 'Concept'}</button>)}
       <Select label="Wedstrijd uit het programma" value="" onChange={(event) => { const match = fixtures.data?.matches.find((match) => String(match.id) === event.target.value); if (match) setSelected(blank(match)); }}><option value="">Kies een wedstrijd</option>{fixtures.data?.matches.filter((match) => !match.cancelled && !registrations.data?.some((record) => String(record.source_match_id) === String(match.id))).map((match) => <option key={match.id} value={match.id}>{match.date} · {match.home_team} - {match.away_team}{match.result ? ` · ${match.result}` : ''}</option>)}</Select>
       <button className="btn-secondary" onClick={() => setSelected(blank())}>Handmatige wedstrijd</button>
     </div>
-    {selected ? <RegistrationForm key={`${selected.id || selected.source_match_id}:${selected.version || 0}`} teamId={team.team_id} initial={selected} sourceCategory={category(fixtures.data?.matches.find((match) => String(match.id) === String(selected.source_match_id))?.competition)} roster={roster.data?.current || []} onSaved={() => setSelected(null)} /> : null}
+    {selected ? <RegistrationForm key={`${selected.id || selected.source_match_id}:${selected.version || 0}`} teamId={team.team_id} initial={selected} sourceCategory={category(fixtures.data?.matches.find((match) => String(match.id) === String(selected.source_match_id))?.competition)} roster={roster.data || []} onSaved={(record) => { setSelected(null); setNotificationFailed(!!record?.notification_failed); }} /> : null}
   </div>;
 }
 
+function PayrollDelivery({ batch, route, onChanged }) {
+  const send = useAction('/batches/' + batch.id + '/email-payroll');
+  const target = batch.payroll_delivery;
+  if (!batch.summary.exported || batch.scheme !== 'awc1' || route === 'sepa_guest') return null;
+  if (target?.sent_at || send.isSuccess) return <p role="status">Nmbrs-bestand verstuurd op {new Date(target?.sent_at || send.data.sent_at).toLocaleString('nl-NL')}.</p>;
+  if (batch.summary.processing) return null;
+  if (!target?.email) return <p className="text-sm">Laat een beheerder eerst de Nmbrs-ontvanger instellen bij Instellingen.</p>;
+  return <section className="space-y-2 rounded-lg border p-4 dark:border-gray-700">
+    <p className="text-sm break-words">Ontvanger van het Nmbrs-bestand voor {batch.month} · versie {batch.version}<br /><strong>{target.name} ({target.email})</strong></p>
+    <button className="btn-secondary" disabled={send.isPending} onClick={() => {
+      if (window.confirm('Het bestand bevat loongegevens. Wil je het Nmbrs-bestand voor ' + batch.month + ' nu versturen naar ' + target.name + ' (' + target.email + ')?')) {
+        send.mutate({ route: 'payroll', confirmed: true, expected_email: target.email }, { onSuccess: onChanged });
+      }
+    }}>{send.isPending ? 'Versturen…' : 'Nmbrs-bestand versturen'}</button>
+    <ErrorMessage error={send.error} />
+  </section>;
+}
+
 function BatchActions({ batch, canManage, onChanged, route = null }) {
-  const [account, setAccount] = useState({ debtor_name: '', debtor_iban: '', execution_date: today(), confirmed: false });
+  const [account, setAccount] = useState({ debtor_name: '', debtor_iban: '', ...(route === 'sepa_guest' || batch.scheme === 'jo23' ? batch.payment_defaults : {}), execution_date: today(), confirmed: false });
   const [processing, setProcessing] = useState({ date: today(), reference: '', kind: (route ? route === 'payroll' : batch.scheme === 'awc1') ? 'nmbrs' : batch.rows.some((row) => row.amount_cents < 0) ? 'manual_correction' : 'paid' });
   const [reason, setReason] = useState('');
   const [unused, setUnused] = useState(false);
@@ -196,6 +240,7 @@ function BatchActions({ batch, canManage, onChanged, route = null }) {
     {!batch.summary.exported ? <label className="flex gap-2 text-sm"><input type="checkbox" checked={account.confirmed} onChange={(event) => setAccount({ ...account, confirmed: event.target.checked })} />Ik heb bedragen en gegevens gecontroleerd; deze maand is nog niet verwerkt of klaargezet.</label> : <p className="text-sm">Opnieuw downloaden levert hetzelfde bestand op. Importeer een bestand niet tweemaal.</p>}
     <button className="btn-primary" disabled={exportAction.isPending || (!batch.summary.exported && !account.confirmed)} onClick={download}>{batch.summary.exported ? 'Bestaand bestand downloaden' : (route === 'payroll' || (!route && batch.scheme === 'awc1')) ? 'Nmbrs-overzicht downloaden' : 'Rabobank-bestand downloaden'}</button>
     <ErrorMessage error={exportAction.error} />
+    <PayrollDelivery batch={batch} route={route} onChanged={onChanged} />
     {batch.summary.processing ? <p role="status">Verwerking vastgelegd: {batch.summary.processing.date} · {batch.summary.processing.reference}</p> : <details><summary className="cursor-pointer font-medium">Verwerking buiten Rondo vastleggen</summary><div className="mt-3 space-y-3"><Input label="Verwerkingsdatum" type="date" value={processing.date} onChange={(event) => setProcessing({ ...processing, date: event.target.value })} /><Input label="Referentie van betaling of Nmbrs-verwerking" value={processing.reference} onChange={(event) => setProcessing({ ...processing, reference: event.target.value })} /><button className="btn-secondary" disabled={process.isPending} onClick={() => process.mutate({ ...processing, ...(route ? { route } : {}) }, { onSuccess: onChanged })}>Verwerking vastleggen</button><ErrorMessage error={process.error} /></div></details>}
     {!route ? <details><summary className="cursor-pointer font-medium">Maand corrigeren</summary><div className="mt-3 space-y-3"><Input label="Reden" value={reason} onChange={(event) => setReason(event.target.value)} />{!batch.summary.processing ? <label className="flex gap-2 text-sm"><input type="checkbox" checked={unused} onChange={(event) => setUnused(event.target.checked)} />Het oude bestand is niet verwerkt en zal niet meer worden gebruikt.</label> : <p className="text-sm">De nieuwe maandversie bevat alleen het verschil met de al verwerkte bedragen. Negatieve correcties handel je handmatig af.</p>}<button className="btn-secondary" disabled={(!batch.summary.processing && !unused) || !reason || correct.isPending} onClick={() => correct.mutate({ reason, previous_file_unused: unused }, { onSuccess: onChanged })}>Correctieronde openen</button><ErrorMessage error={correct.error} /></div></details> : null}
   </div>;

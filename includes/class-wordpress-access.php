@@ -17,6 +17,25 @@ final class WordPressAccess {
 		if ( preg_match( '#^/wp/v2/comments(?:/|$)#i', $request->get_route() ) && ! current_user_can( 'manage_options' ) ) {
 			return new \WP_Error( 'rest_forbidden', 'Gebruik de Rondo-routes voor notities en activiteiten.', [ 'status' => rest_authorization_required_code() ] );
 		}
+		if ( preg_match( '#^/wp/v2/users(?:/(\d+|me))?/?$#i', $request->get_route(), $matches ) ) {
+			return $this->guard_accounts( $result, $request, strtolower( $matches[1] ?? '' ) );
+		}
+		return $result;
+	}
+
+	/** Core lists authors to anyone and lets people replace their login details without verification. */
+	private function guard_accounts( $result, $request, string $target ) {
+		$own = $target === 'me' || ( $target !== '' && (int) $target === get_current_user_id() && is_user_logged_in() );
+		if ( ! $own && ! current_user_can( 'list_users' ) ) {
+			return new \WP_Error( 'rest_forbidden', 'Je hebt geen toegang tot accounts.', [ 'status' => rest_authorization_required_code() ] );
+		}
+		if ( $own && ! in_array( $request->get_method(), [ 'GET', 'HEAD', 'OPTIONS' ], true ) && ! current_user_can( 'edit_users' ) ) {
+			foreach ( [ 'email', 'password', 'name', 'first_name', 'last_name', 'nickname', 'slug' ] as $field ) {
+				if ( $request->get_param( $field ) !== null ) {
+					return new \WP_Error( 'rest_forbidden', 'Wijzig deze gegevens via je profiel in Rondo.', [ 'status' => rest_authorization_required_code() ] );
+				}
+			}
+		}
 		return $result;
 	}
 

@@ -2,8 +2,11 @@
 /** Private match registrations and immutable monthly settlement snapshots. */
 namespace Rondo\Matches;
 
+use Rondo\Fields\RepeaterKeys;
 use Rondo\Core\AccessControl;
 use Rondo\Core\UserRoles;
+use Rondo\Core\VolunteerStatus;
+use Rondo\People\RosterPerson;
 use Rondo\Fields\Fields;
 use Rondo\Fields\Formatter;
 use Rondo\Finance\SepaCreditTransfer;
@@ -38,6 +41,9 @@ final class CompensationService {
 	public static function config(): array {
 		return array_merge(
 			[
+				'notification_user'             => 0,
+				'nmbrs_recipient_name'          => '',
+				'nmbrs_recipient_email'         => '',
 				'debtor_number'                 => '',
 				'company_number'                => '',
 				'basis_code'                    => 'U2150',
@@ -102,6 +108,9 @@ final class CompensationService {
 		if ( ! self::finance() ) {
 			unset( $config['bank_code'], $config['retention_policy'] );
 		}
+		if ( ! $config['can_configure'] ) {
+			unset( $config['notification_user'], $config['nmbrs_recipient_name'], $config['nmbrs_recipient_email'] );
+		}
 		if ( current_user_can( 'manage_options' ) ) {
 			$config['available_teams'] = array_map(
 				static fn( $post ) => [
@@ -121,9 +130,10 @@ final class CompensationService {
 				);
 			$config['available_users'] = array_map(
 				static fn( $user ) => [
-					'id'    => $user->ID,
-					'name'  => $user->display_name,
-					'teams' => array_values( array_filter( array_map( 'intval', (array) get_user_meta( $user->ID, '_rondo_match_teams', true ) ), static fn( $id ) => $id > 0 ) ),
+					'id'         => $user->ID,
+					'name'       => $user->display_name,
+					'can_notify' => user_can( $user, 'manage_options' ) || UserRoles::can_view_finances( $user->ID ),
+					'teams'      => array_values( array_filter( array_map( 'intval', (array) get_user_meta( $user->ID, '_rondo_match_teams', true ) ), static fn( $id ) => $id > 0 ) ),
 				],
 				get_users()
 				);
@@ -196,7 +206,11 @@ final class CompensationService {
 		foreach ( [ 'payroll_import_confirmed', 'payroll_corrections_confirmed' ] as $key ) {
 			$config[ $key ] = ( $input[ $key ] ?? self::config()[ $key ] ) === true;
 		}
-		update_option( self::CONFIG, $config, false );
+		$preferences = CompensationMail::preferences( $input, self::config() );
+		if ( is_wp_error( $preferences ) ) {
+			return $preferences;
+		}
+		update_option( self::CONFIG, $config + $preferences, false );
 		foreach ( $assignments as $id => $ids ) {
 			update_user_meta( $id, '_rondo_match_teams', array_values( $ids ) );
 			$user = get_user_by( 'id', $id );
@@ -320,6 +334,82 @@ final class CompensationService {
 			);
 	}
 
+	/** A registration grants player identity only, never general directory access. */
+	private static function eligible_player( int $person, int $team ): bool {
+		if ( ! RosterPerson::is_published_person( $person ) || Fields::get_for_post( $person, 'former_member' ) ) {
+			return false;
+		}
+		$roles = VolunteerStatus::get_player_roles();
+		foreach ( Fields::get_for_post( $person, 'work_history' ) ?: [] as $job ) {
+			$id = (int) ( $job['team'] ?? 0 );
+			if ( ! $id || ( $team && $team !== $id ) || ! in_array( $job['job_title'] ?? '', $roles, true )
+				|| get_post_type( $id ) !== 'team' || get_post_status( $id ) !== 'publish' ) {
+				continue;
+			}
+			if ( RosterPerson::is_current_position( $job ) ) {
+				return true;
+			}
+			// Only guest registrations (team 0) may use a past playing role.
+			if ( ! $team && self::past_position( $job ) && ! \Rondo\People\CommunicationPolicy::is_deceased( $person ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static function past_position( array $job ): bool {
+		$end   = str_replace( '-', '', trim( (string) ( $job['end_date'] ?? '' ) ) );
+		$start = str_replace( '-', '', trim( (string) ( $job['start_date'] ?? '' ) ) );
+		$today = current_datetime()->format( 'Ymd' );
+		foreach ( [ $start, $end ] as $value ) {
+			if ( $value !== '' ) {
+				$date = \DateTimeImmutable::createFromFormat( '!Ymd', $value, wp_timezone() );
+				if ( ! $date || $date->format( 'Ymd' ) !== $value || $value >= $today ) {
+					return false;
+				}
+			}
+		}
+		return $end !== '' ? $start <= $end : \Rondo\Core\WorkHistory::is_inactive_without_end_date( $job );
+	}
+
+	/** Without a search return the assigned roster. Guest lookups require a name fragment. */
+	public static function players( int $team, ?string $search ) {
+		if ( ! self::rule( $team ) || ! self::registrar( $team ) ) {
+			return self::error( 'Geen registratierechten voor dit team.', 403 );
+		}
+		$args = [
+			'post_type'        => 'person',
+			'post_status'      => 'publish',
+			'suppress_filters' => true,
+			'posts_per_page'   => -1,
+			'orderby'          => 'title',
+			'order'            => 'ASC',
+		];
+		if ( $search === null ) {
+			$args['meta_query'] = [
+				RepeaterKeys::clause( 'work_history', 'team', [ 'value' => $team ] ),
+			];
+		} else {
+			$search = trim( sanitize_text_field( $search ) );
+			if ( mb_strlen( $search ) < 3 || mb_strlen( $search ) > 100 || str_starts_with( $search, '-' ) ) {
+				return self::error( 'Zoek op minimaal 3 en maximaal 100 tekens.' );
+			}
+			$args['s']              = $search;
+			$args['sentence']       = true;
+			$args['search_columns'] = [ 'post_title' ];
+		}
+		$players = [];
+		foreach ( get_posts( $args ) as $post ) {
+			if ( self::eligible_player( $post->ID, $search === null ? $team : 0 ) ) {
+				$players[] = RosterPerson::identity( $post->ID );
+				if ( $search !== null && count( $players ) >= 20 ) {
+					break;
+				}
+			}
+		}
+		return $players;
+	}
+
 	/** List only a registrar's own team; financial readers never see absence reasons. */
 	public static function registrations( int $team ) {
 		if ( ! self::rule( $team ) || ! self::registrar( $team ) ) {
@@ -328,13 +418,13 @@ final class CompensationService {
 		return array_values( array_filter( array_map( static fn( $post ) => self::record( $post->ID ), self::posts( self::REG, $team ) ) ) );
 	}
 
-	public static function registration( int $id, array $input, bool $dry_run = false ) {
+	public static function registration( int $id, array $input, bool $dry_run = false, bool $notify = true ) {
 		$old  = $id ? self::record( $id ) : [];
 		$team = (int) ( $old['team_id'] ?? $input['team_id'] ?? 0 );
 		if ( ! self::rule( $team ) || ! self::registrar( $team ) || ( $id && get_post_type( $id ) !== self::REG ) ) {
 			return self::error( 'Geen registratierechten voor dit team.', 403 );
 		}
-		$work = static function ( $request_id ) use ( $input, $id, $team, $dry_run ) {
+		$work = static function ( $request_id ) use ( $input, $id, $team, $dry_run, $notify ) {
 				$old = $id ? self::record( $id ) : [];
 			if ( ( $old['last_request_id'] ?? '' ) === $request_id ) {
 				return $old;
@@ -398,8 +488,11 @@ final class CompensationService {
 				$seen = [];
 			foreach ( $selection as &$player ) {
 				$person = (int) ( $player['person_id'] ?? 0 );
-				if ( ! AccessControl::can_view_person( $person ) || get_post_type( $person ) !== 'person' || get_post_status( $person ) !== 'publish' || isset( $seen[ $person ] ) || ! in_array( $player['participation'] ?? '', array_merge( [ '' ], CompensationCalculator::STATUSES ), true ) ) {
+				if ( ! RosterPerson::is_published_person( $person ) || isset( $seen[ $person ] ) || ! in_array( $player['participation'] ?? '', array_merge( [ '' ], CompensationCalculator::STATUSES ), true ) ) {
 					return self::error( 'Controleer personen en statussen; dubbele of ontoegankelijke personen zijn niet toegestaan.' );
+				}
+				if ( ! AccessControl::can_view_person( $person ) && ! self::eligible_player( $person, empty( $player['guest'] ) ? $team : 0 ) ) {
+					return self::error( 'Kies een huidige teamspeler of voeg een actief lid met een huidige of eerdere spelersfunctie toe als gast.' );
 				}
 				$seen[ $person ] = true;
 				$player          = [
@@ -456,7 +549,13 @@ final class CompensationService {
 					return $id;
 				}
 			}
-				return self::save( $id, $data, $request_id );
+			$saved = self::save( $id, $data, $request_id );
+			if ( ! is_wp_error( $saved ) && $notify && $data['phase'] === 'completed' && ( $old['phase'] ?? '' ) !== 'completed' ) {
+				if ( CompensationMail::completed( $saved ) === 'failed' ) {
+					$saved['notification_failed'] = true;
+				}
+			}
+			return $saved;
 		};
 		return $dry_run ? $work( $input['request_id'] ?? '' ) : self::operation( $input, 'registration:' . $id, $work );
 	}
@@ -984,6 +1083,12 @@ final class CompensationService {
 						return self::error( 'Deze uitvoerroute is niet van toepassing.' );
 					}
 				}
+				if ( $action === 'email-payroll' ) {
+					if ( $modern && $route !== 'payroll' ) {
+						return self::error( 'Kies de loonadministratie.' );
+					}
+					return CompensationMail::send_payroll( $batch, $input );
+				}
 				if ( $action === 'processing' ) {
 					if ( empty( $input['reference'] ) || ! in_array( $input['kind'] ?? '', [ 'nmbrs', 'paid', 'manual_correction' ], true ) || empty( $input['date'] ) ) {
 						return self::error( 'Vul datum, soort verwerking en referentie in.' );
@@ -1161,7 +1266,7 @@ final class CompensationService {
 		if ( $commit ) {
 			$ids = [];
 			foreach ( $prepared as $entry ) {
-				$result = self::registration( 0, $entry );
+				$result = self::registration( 0, $entry, false, false );
 				if ( is_wp_error( $result ) ) {
 					return self::error( 'Import onderbroken: ' . $result->get_error_message() . ' Reeds opgeslagen wedstrijden blijven bewaard; hetzelfde bestand kan veilig opnieuw worden aangeboden.', 409 ); }
 				$ids[] = $result['id'];

@@ -51,6 +51,18 @@ class MyTeamTest extends RondoTestCase {
 		return rest_do_request( new \WP_REST_Request( 'GET', '/rondo/v1/my-teams' ) );
 	}
 
+	public function test_index_filters_history_but_current_positions_still_require_started_roles(): void {
+		wp_set_current_user( 1 );
+		$ids = [];
+		foreach ( [ [], [ 'end_date' => '2020-01-01' ], [ 'start_date' => '2099-01-01' ] ] as $dates ) {
+			$ids[] = $this->createPerson( [], [ 'work_history' => [ $this->position( $this->team_id, 'Teamspeler', $dates ) ] ] );
+		}
+		\Rondo\Teams\RosterIndex::fill( $ids );
+		$this->assertSame( [ $ids[0], $ids[2] ], \Rondo\Teams\RosterIndex::current_candidates( $ids, [ $this->team_id ] ) );
+		wp_set_current_user( $this->user_id );
+		$this->assertSame( [ $ids[0] ], array_column( $this->request()->get_data()[0]['players'], 'id' ) );
+	}
+
 	public function test_only_current_own_players_and_parent_contacts_are_returned(): void {
 		wp_set_current_user( 1 );
 		$parent     = $this->createPerson(
@@ -620,6 +632,24 @@ class MyTeamTest extends RondoTestCase {
 		$this->assertSame( 200, $this->request()->get_status() );
 		Fields::update_for_post( $this->coach_id, 'work_history', [] );
 		$this->assertSame( 403, $this->request()->get_status() );
+	}
+
+	public function test_roster_finds_new_positions_beyond_the_previous_longest_history(): void {
+		$other  = $this->createOrganization( [ 'post_title' => 'Other team' ] );
+		$player = $this->createPerson( [], [ 'work_history' => [ $this->position( $other ) ] ] );
+		$this->assertSame( [], $this->request()->get_data()[0]['players'] );
+
+		// A later sync adds a new highest row number. Also exercise the fallback
+		// for histories too large to expand into individual keys.
+		foreach ( [ 51, 257 ] as $index ) {
+			update_post_meta( $player, 'work_history', $index + 1 );
+			update_post_meta( $player, "work_history_{$index}_team", $this->team_id );
+			update_post_meta( $player, "work_history_{$index}_job_title", 'Teamspeler' );
+			update_post_meta( $player, "work_history_{$index}_is_current", '1' );
+			$this->assertSame( [ $player ], array_column( $this->request()->get_data()[0]['players'], 'id' ) );
+			delete_post_meta( $player, "work_history_{$index}_team" );
+			$this->assertSame( [], $this->request()->get_data()[0]['players'] );
+		}
 	}
 
 	public function test_multiple_teams_are_unique_and_request_parameters_cannot_expand_scope(): void {

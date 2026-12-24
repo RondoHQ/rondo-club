@@ -77,7 +77,16 @@ class WordPressAccessTest extends RondoTestCase {
 		wp_set_current_user( $other );
 		$request = new \WP_REST_Request( 'GET', '/rondo/v1/people/' . $person . '/timeline' );
 		$request->set_param( 'person_id', $person );
-		$data = ( new CommentTypes() )->get_timeline( $request )->get_data();
+		$data            = ( new CommentTypes() )->get_timeline( $request )->get_data();
+		$request['view'] = 'profile';
+		$summary         = ( new CommentTypes() )->get_timeline( $request )->get_data();
+		$this->assertSame(
+			[
+				'count' => count( $data ),
+				'todos' => [],
+			],
+			$summary
+			);
 		$this->assertNotContains( $private, array_column( $data, 'id' ) );
 		$this->assertContains( $shared, array_column( $data, 'id' ) );
 		$rows = array_values( array_filter( $data, fn( $row ) => $row['type'] === 'email' ) );

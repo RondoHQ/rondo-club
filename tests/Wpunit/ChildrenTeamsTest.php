@@ -74,6 +74,42 @@ class ChildrenTeamsTest extends RondoTestCase {
 		return $response->get_data();
 	}
 
+	public function test_profile_references_are_compact_and_do_not_include_trashed_teams(): void {
+		$team   = $this->createOrganization( [ 'post_title' => 'JO13-1' ] );
+		$old    = $this->createOrganization();
+		$child  = $this->player( $team, [], [ 'birthdate' => '2013-04-05' ] );
+		$parent = $this->parent_of(
+			[ $child ],
+			[
+				'work_history' => [
+					[
+						'team'      => $team,
+						'job_title' => 'Trainer',
+					],
+					[
+						'team'      => $team,
+						'job_title' => 'Leider',
+					],
+					[
+						'team'      => $old,
+						'job_title' => 'Trainer',
+					],
+				],
+			]
+			);
+		wp_trash_post( $old );
+		$this->assertArrayNotHasKey( 'work_entities', $this->profile( $parent ) );
+		$request                       = new \WP_REST_Request( 'GET', '/wp/v2/people/' . $parent );
+		$request['profile_references'] = 1;
+		$data                          = $this->server->dispatch( $request )->get_data();
+		$this->assertSame( [ $team ], array_column( $data['work_entities'], 'id' ) );
+		$this->assertSame( 'JO13-1', $data['work_entities'][0]['name'] );
+		$this->assertArrayNotHasKey( 'fields', $data['work_entities'][0] );
+		$this->assertSame( [ $child ], array_column( $data['profile_relatives'], 'id' ) );
+		$this->assertSame( 2013, $data['profile_relatives'][0]['birth_year'] );
+		$this->assertArrayNotHasKey( 'fields', $data['profile_relatives'][0] );
+	}
+
 	public function test_multiple_children_and_teams_are_deduplicated_and_preserve_names(): void {
 		$team      = $this->createOrganization( [ 'post_title' => 'JO13-1' ] );
 		$other     = $this->createOrganization( [ 'post_title' => 'JO13-1' ] );

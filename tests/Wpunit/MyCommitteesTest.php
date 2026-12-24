@@ -55,6 +55,48 @@ class MyCommitteesTest extends RondoTestCase {
 		return rest_do_request( $request );
 	}
 
+	public function test_club_wide_tournament_coordinator_appears_in_committee_without_contact_access(): void {
+		$committee = $this->createOrganization(
+			[
+				'post_type'  => 'commissie',
+				'post_title' => 'Toernooien',
+			]
+			);
+		$club      = $this->createOrganization(
+			[
+				'post_type'  => 'commissie',
+				'post_title' => 'Verenigingsbreed',
+			]
+			);
+		Fields::update_for_post( $this->person_id, 'work_history', [ $this->position( $committee, 'Voorzitter' ) ] );
+		$tom       = $this->createPerson(
+			[ 'post_title' => 'Tom Serrarens' ],
+			[ 'work_history' => [ $this->position( $club, 'Coördinator Toernooien' ) ] ]
+		);
+		$ended     = $this->createPerson( [], [ 'work_history' => [ $this->position( $club, 'Coördinator Toernooien', [ 'is_current' => false ] ) ] ] );
+		$former    = $this->createPerson(
+			[],
+			[
+				'former_member' => true,
+				'work_history'  => [ $this->position( $club, 'Coördinator Toernooien' ) ],
+			]
+			);
+		$unrelated = $this->createPerson( [], [ 'work_history' => [ $this->position( $club, 'Kaderlid Algemeen' ) ] ] );
+
+		$roster = $this->request()->get_data()[0];
+		$this->assertSame( $committee, $roster['id'] );
+		$this->assertEqualsCanonicalizing( [ $this->person_id, $tom ], array_column( $roster['members'], 'id' ) );
+		$this->assertNotContains( $ended, array_column( $roster['members'], 'id' ) );
+		$this->assertNotContains( $former, array_column( $roster['members'], 'id' ) );
+		$this->assertNotContains( $unrelated, array_column( $roster['members'], 'id' ) );
+
+		update_user_meta( $this->user_id, 'rondo_linked_person_id', $tom );
+		$roster = $this->request()->get_data()[0];
+		$this->assertFalse( $roster['can_view_contacts'] );
+		$this->assertArrayNotHasKey( 'emails', $roster['members'][0] );
+		$this->assertSame( $committee, MyCommittees::committees_for_user()[0]['id'] );
+	}
+
 	public function test_chair_sees_only_current_own_members_and_allowlisted_contacts(): void {
 		$member = $this->createPerson(
 			[],

@@ -5,6 +5,7 @@
 
 namespace Rondo\REST;
 
+use Rondo\Fields\RepeaterKeys;
 use Rondo\Notifications\EmailTemplate;
 use Rondo\Dashboard\DashboardPeople;
 
@@ -229,12 +230,13 @@ class Api extends Base {
 
 		$role_placeholders = implode( ', ', array_fill( 0, count( $player_roles ), '%s' ) );
 
-		$sql = $wpdb->prepare(
+		$job_titles = RepeaterKeys::job_title_sql();
+		$sql        = $wpdb->prepare(
 			"SELECT DISTINCT p.ID
 			 FROM {$wpdb->posts} p
 			 JOIN {$wpdb->postmeta} wh_jt
 			   ON wh_jt.post_id = p.ID
-			   AND wh_jt.meta_key REGEXP '^work_history_[0-9]+_job_title$'
+			   AND wh_jt.meta_key {$job_titles}
 			   AND wh_jt.meta_value <> ''
 			   AND wh_jt.meta_value NOT IN ($role_placeholders)
 			 LEFT JOIN {$wpdb->postmeta} wh_ed
@@ -251,7 +253,7 @@ class Api extends Base {
 
 		$player_roles  = array_map( 'strtolower', $player_roles );
 		$candidate_ids = array_map( 'intval', (array) $wpdb->get_col( $sql ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
-		update_meta_cache( 'post', $candidate_ids );
+		_prime_post_caches( $candidate_ids, false );
 		return array_values(
 			array_filter(
 				$candidate_ids,
@@ -288,12 +290,13 @@ class Api extends Base {
 		$ag_placeholders   = implode( ', ', array_fill( 0, count( $age_groups ), '%s' ) );
 		$role_placeholders = implode( ', ', array_fill( 0, count( $player_roles ), '%s' ) );
 
-		$sql = $wpdb->prepare(
+		$job_titles = RepeaterKeys::job_title_sql();
+		$sql        = $wpdb->prepare(
 			"SELECT DISTINCT wh_tm.meta_value AS team_id
 			 FROM {$wpdb->postmeta} lg
 			 JOIN {$wpdb->postmeta} wh_jt
 			   ON wh_jt.post_id = lg.post_id
-			   AND wh_jt.meta_key REGEXP '^work_history_[0-9]+_job_title$'
+			   AND wh_jt.meta_key {$job_titles}
 			   AND wh_jt.meta_value IN ($role_placeholders)
 			 JOIN {$wpdb->postmeta} wh_ic
 			   ON wh_ic.post_id = lg.post_id
@@ -645,6 +648,16 @@ class Api extends Base {
 						},
 					],
 				],
+			]
+		);
+
+		register_rest_route(
+			'rondo/v1',
+			'/dashboard/navigation',
+			[
+				'methods'             => \WP_REST_Server::READABLE,
+				'callback'            => [ $this, 'get_navigation_counts' ],
+				'permission_callback' => [ $this, 'check_user_approved' ],
 			]
 		);
 
@@ -1404,7 +1417,10 @@ class Api extends Base {
 	 * Get dashboard summary
 	 */
 	public function get_role_dashboard() {
-		$data           = \Rondo\Dashboard\RoleDashboard::overview();
+		$data = \Rondo\Dashboard\RoleDashboard::overview();
+		if ( $data['context']['board'] ) {
+			\Rondo\Dashboard\BoardDashboard::schedule_refresh( get_current_user_id() );
+		}
 		$data['tasks']  = $this->get_dashboard_todos( 10 );
 		$data['layout'] = \Rondo\Dashboard\RoleDashboard::settings();
 		return new \WP_REST_Response( $data, 200, [ 'Cache-Control' => 'no-store, private' ] );
@@ -1457,6 +1473,52 @@ class Api extends Base {
 		return new \WP_REST_Response( \Rondo\Dashboard\RoleDashboard::settings(), 200, [ 'Cache-Control' => 'no-store, private' ] );
 	}
 
+	/** Only return counters. Avoid building lists, reminders and settings for the menu. */
+	public function get_navigation_counts( $request ) {
+		$stats = $this->dashboard_stats( true, $request->get_param( 'vog' ) === '1', $request->get_param( 'discipline' ) === '1' );
+		unset( $stats['total_volunteers'], $stats['awaiting_todos_count'] );
+		return new \WP_REST_Response( $stats, 200, [ 'Cache-Control' => 'no-store, private' ] );
+	}
+
+	private function dashboard_stats( bool $navigation = false, bool $vog = true, bool $discipline = true ): array {
+		// Count visible people, volunteers and open feedback through cached native queries.
+		$counts              = $this->get_dashboard_counts( ! $navigation );
+		$total_people        = (int) $counts->total_people;
+		$total_volunteers    = (int) $counts->total_volunteers;
+		$open_feedback_count = \Rondo\Core\UserRoles::can_access_section( 'feedback' ) ? (int) $counts->open_feedback_count : 0;
+		$visible_teams       = \Rondo\Core\AccessControl::visible_team_ids_or_null();
+		$total_teams         = $visible_teams === null ? wp_count_posts( 'team' )->publish : count( $visible_teams );
+		$total_commissies    = \Rondo\Core\UserRoles::can_access_section( 'commissies' ) ? wp_count_posts( 'commissie' )->publish : 0;
+
+		// Get open/awaiting todos count (user-specific, can't consolidate)
+		$open_todos_count     = $this->count_open_todos();
+		$awaiting_todos_count = $navigation ? 0 : $this->count_awaiting_todos();
+
+		// VOG counts (conditional on capability)
+		$vog_counts = null;
+		if ( $vog && current_user_can( 'vog' ) ) {
+			$vog_counts = $this->get_vog_counts();
+		}
+
+		// Discipline case count (conditional on capability)
+		$discipline_case_count = null;
+		if ( $discipline && current_user_can( 'fairplay' ) ) {
+			$discipline_case_count = $this->get_discipline_case_count();
+		}
+
+		return [
+			'total_people'          => $total_people,
+			'total_teams'           => $total_teams,
+			'total_commissies'      => $total_commissies,
+			'open_todos_count'      => $open_todos_count,
+			'awaiting_todos_count'  => $awaiting_todos_count,
+			'total_volunteers'      => $total_volunteers,
+			'open_feedback_count'   => $open_feedback_count,
+			'vog_counts'            => $vog_counts,
+			'discipline_case_count' => $discipline_case_count,
+		];
+	}
+
 	public function get_dashboard_summary( $request ) {
 		$user_id = get_current_user_id();
 
@@ -1466,15 +1528,6 @@ class Api extends Base {
 		if ( $cached !== false ) {
 			return rest_ensure_response( $cached );
 		}
-
-		// Count visible people, volunteers and open feedback through cached native queries.
-		$counts              = $this->get_dashboard_counts();
-		$total_people        = (int) $counts->total_people;
-		$total_volunteers    = (int) $counts->total_volunteers;
-		$open_feedback_count = \Rondo\Core\UserRoles::can_access_section( 'feedback' ) ? (int) $counts->open_feedback_count : 0;
-		$visible_teams       = \Rondo\Core\AccessControl::visible_team_ids_or_null();
-		$total_teams         = $visible_teams === null ? wp_count_posts( 'team' )->publish : count( $visible_teams );
-		$total_commissies    = \Rondo\Core\UserRoles::can_access_section( 'commissies' ) ? wp_count_posts( 'commissie' )->publish : 0;
 
 		// Recent people (exclude former members)
 		$recent_people = get_posts(
@@ -1507,24 +1560,8 @@ class Api extends Base {
 			}
 		}
 
-		// Get open/awaiting todos count (user-specific, can't consolidate)
-		$open_todos_count     = $this->count_open_todos();
-		$awaiting_todos_count = $this->count_awaiting_todos();
-
 		// Recently contacted (people with most recent activities)
 		$recently_contacted = $this->get_recently_contacted_people( 5 );
-
-		// VOG counts (conditional on capability)
-		$vog_counts = null;
-		if ( current_user_can( 'vog' ) ) {
-			$vog_counts = $this->get_vog_counts();
-		}
-
-		// Discipline case count (conditional on capability)
-		$discipline_case_count = null;
-		if ( current_user_can( 'fairplay' ) ) {
-			$discipline_case_count = $this->get_discipline_case_count();
-		}
 
 		// Open todos for dashboard display (limited to 5)
 		$open_todos = $this->get_dashboard_todos( 5 );
@@ -1535,17 +1572,7 @@ class Api extends Base {
 		$current_user_data  = $user_settings->get_current_user_data( $user_id );
 
 		$response_data = [
-			'stats'                  => [
-				'total_people'          => $total_people,
-				'total_teams'           => $total_teams,
-				'total_commissies'      => $total_commissies,
-				'open_todos_count'      => $open_todos_count,
-				'awaiting_todos_count'  => $awaiting_todos_count,
-				'total_volunteers'      => $total_volunteers,
-				'open_feedback_count'   => $open_feedback_count,
-				'vog_counts'            => $vog_counts,
-				'discipline_case_count' => $discipline_case_count,
-			],
+			'stats'                  => $this->dashboard_stats(),
 			'recent_people'          => array_map( [ $this, 'format_person_summary' ], $recent_people ),
 			'upcoming_reminders'     => $this->limit_items_with_all_today( $upcoming_reminders, 5 ),
 			'upcoming_anniversaries' => $this->limit_items_with_all_today( $upcoming_anniversaries, 5 ),
@@ -1715,7 +1742,7 @@ class Api extends Base {
 	}
 
 	/** Count visible people with independent, WordPress-cacheable queries. */
-	private function get_dashboard_counts() {
+	private function get_dashboard_counts( bool $include_volunteers = true ) {
 		// Keep the legacy count semantics: missing, empty and zero mean active.
 		$people     = array_diff(
 			DashboardPeople::ids(),
@@ -1729,14 +1756,14 @@ class Api extends Base {
 				]
 				)
 		);
-		$volunteers = DashboardPeople::ids(
+		$volunteers = $include_volunteers ? DashboardPeople::ids(
 			[
 				[
 					'key'   => 'huidig-vrijwilliger',
 					'value' => '1',
 				],
 			]
-			);
+			) : [];
 		$feedback   = [];
 		if ( \Rondo\Core\UserRoles::can_access_section( 'feedback' ) ) {
 			$args     = [
@@ -1845,23 +1872,6 @@ class Api extends Base {
 				continue;
 			}
 
-			$person_ids = \Rondo\Fields\Fields::get_for_post( $todo->ID, 'related_persons' ) ?: [];
-			if ( ! is_array( $person_ids ) ) {
-				$person_ids = $person_ids ? [ $person_ids ] : [];
-			}
-
-			$persons = [];
-			foreach ( $person_ids as $pid ) {
-				if ( ! \Rondo\Core\AccessControl::can_view_person( (int) $pid ) ) {
-					continue;
-				}
-				$persons[] = [
-					'id'        => (int) $pid,
-					'name'      => html_entity_decode( get_the_title( $pid ), ENT_QUOTES, 'UTF-8' ),
-					'thumbnail' => get_the_post_thumbnail_url( $pid, 'thumbnail' ) ?: '',
-				];
-			}
-
 			$status_map = [
 				'rondo_open'      => 'open',
 				'rondo_awaiting'  => 'awaiting',
@@ -1880,10 +1890,10 @@ class Api extends Base {
 				'id'               => $todo->ID,
 				'type'             => 'todo',
 				'content'          => html_entity_decode( $todo->post_title, ENT_QUOTES, 'UTF-8' ),
-				'person_id'        => $persons[0]['id'] ?? null,
-				'person_name'      => $persons[0]['name'] ?? '',
-				'person_thumbnail' => $persons[0]['thumbnail'] ?? '',
-				'persons'          => $persons,
+				'person_id'        => null,
+				'person_name'      => '',
+				'person_thumbnail' => '',
+				'persons'          => [],
 				'author_id'        => (int) $todo->post_author,
 				'assigned_user_id' => $assigned_user > 0 ? $assigned_user : null,
 				'created'          => $todo->post_date,
@@ -1911,7 +1921,38 @@ class Api extends Base {
 			}
 		);
 
-		return array_slice( $formatted, 0, $limit );
+		$selected = array_slice( $formatted, 0, $limit );
+		$visible  = [];
+		foreach ( $selected as $todo ) {
+			$ids = \Rondo\Fields\Fields::get_for_post( $todo['id'], 'related_persons' ) ?: [];
+			foreach ( (array) $ids as $id ) {
+				$id = (int) $id;
+				if ( $id > 0 && \Rondo\Core\AccessControl::can_view_person( $id ) ) {
+					$visible[ $todo['id'] ][] = $id;
+				}
+			}
+		}
+		if ( $visible ) {
+			$ids = array_unique( array_merge( ...array_values( $visible ) ) );
+			_prime_post_caches( $ids, false );
+			\Rondo\People\RosterPerson::prime_thumbnails( $ids );
+		}
+		foreach ( $selected as &$todo ) {
+			$persons = [];
+			foreach ( $visible[ $todo['id'] ] ?? [] as $id ) {
+				$persons[] = [
+					'id'        => $id,
+					'name'      => html_entity_decode( get_the_title( $id ), ENT_QUOTES, 'UTF-8' ),
+					'thumbnail' => get_the_post_thumbnail_url( $id, 'thumbnail' ) ?: '',
+				];
+			}
+			$todo['person_id']        = $persons[0]['id'] ?? null;
+			$todo['person_name']      = $persons[0]['name'] ?? '';
+			$todo['person_thumbnail'] = $persons[0]['thumbnail'] ?? '';
+			$todo['persons']          = $persons;
+		}
+		unset( $todo );
+		return $selected;
 	}
 
 	/**

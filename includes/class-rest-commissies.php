@@ -7,6 +7,7 @@
 
 namespace Rondo\REST;
 
+use Rondo\Fields\RepeaterKeys;
 use InvalidArgumentException;
 use Rondo\Core\UserRoles;
 use Rondo\Fields\Fields;
@@ -283,12 +284,14 @@ class Commissies extends Base {
 				'post_status'    => 'publish',
 				'no_found_rows'  => true,
 				'meta_query'     => [
-					[
-						'key'         => '^work_history_[0-9]+_team$',
-						'compare_key' => 'REGEXP',
-						'value'       => (string) $commissie_id,
-						'compare'     => '=',
-					],
+					RepeaterKeys::clause(
+						'work_history',
+						'team',
+						[
+							'value'   => (string) $commissie_id,
+							'compare' => '=',
+						]
+						),
 				],
 			]
 		);

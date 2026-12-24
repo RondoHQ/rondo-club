@@ -24,8 +24,9 @@ class PeopleShiftProgress {
 		$units  = ( new VolunteerObligationCalculator() )->decorate_units( $units, $season );
 		$people = [];
 
-		foreach ( $units as $unit ) {
-			$exempt = VolunteerExemptionResolver::resolve_unit( $unit, $season ) !== null;
+		$exemptions = VolunteerExemptionResolver::resolve_units( $units, $season );
+		foreach ( $units as $index => $unit ) {
+			$exempt = $exemptions[ $index ] !== null;
 			$ids    = array_map( 'intval', $unit['person_ids'] );
 			if ( $unit['kind'] === 'gezin' ) {
 				// The parents owe this duty; the children themselves do not.

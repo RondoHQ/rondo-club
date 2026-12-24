@@ -31,6 +31,10 @@ class InvoiceNumbering {
 			'prefix' => 'C',
 			'pad'    => 3,
 		],
+		'ticket'     => [
+			'prefix' => 'K',
+			'pad'    => 3,
+		],
 		'tournament' => [
 			'prefix' => 'O',
 			'pad'    => 3,
@@ -45,6 +49,13 @@ class InvoiceNumbering {
 	private const DEFAULT_TYPE = 'manual';
 
 	/**
+	 * Locks held by this request, by invoice type.
+	 *
+	 * @var array<string, resource>
+	 */
+	private static array $sequences = [];
+
+	/**
 	 * Generate the next invoice number for the current calendar year.
 	 *
 	 * Format: 2026XNNN... (YYYY + type prefix + zero-padded sequential)
@@ -53,6 +64,7 @@ class InvoiceNumbering {
 	 * - discipline: T
 	 * - membership/contributie: C
 	 * - tournament/toernooi: O
+	 * - ticket/kaartverkoop: K
 	 *
 	 * Sequence is per prefix and resets every calendar year.
 	 * Number suffix is zero-padded to 3 digits.
@@ -60,11 +72,15 @@ class InvoiceNumbering {
 	 * Queries existing rondo_invoice posts for the current year and type prefix to find
 	 * the highest existing number, then increments by 1.
 	 *
-	 * @param string $type Invoice type slug (manual|discipline|membership|tournament).
+	 * @param string $type    Invoice type slug (manual|discipline|membership|tournament|ticket).
+	 * @param bool   $reserve False to only preview the number.
 	 * @return string The generated invoice number (e.g., "2026F0001").
 	 */
-	public static function generate_next( string $type = 'manual' ): string {
+	public static function generate_next( string $type = 'manual', bool $reserve = true ): string {
 		$format = self::get_type_format( $type );
+		if ( $reserve ) {
+			self::hold_sequence( $type );
+		}
 
 		// Get current year.
 		$year   = gmdate( 'Y' );
@@ -116,6 +132,26 @@ class InvoiceNumbering {
 	}
 
 	/**
+	 * Keep other requests from taking the same number until this request has stored its invoice.
+	 *
+	 * The lock is released when the request ends. Ticket invoices are already created one at a
+	 * time by the ticket lock; waiting here while holding that lock could block both requests.
+	 */
+	private static function hold_sequence( string $type ): void {
+		if ( $type === 'ticket' || isset( self::$sequences[ $type ] ) ) {
+			return;
+		}
+		$handle = MolliePaymentLinks::acquire( 'number-' . sanitize_key( $type ) );
+		if ( ! $handle ) {
+			error_log( 'Invoice numbering: no lock for ' . $type );
+			return;
+		}
+		self::$sequences[ $type ] = $handle;
+		// Another request may have stored an invoice while this one waited.
+		wp_cache_get( 'last_changed', 'posts', true );
+	}
+
+	/**
 	 * Resolve invoice type to number format.
 	 *
 	 * @param string $type Invoice type slug.
@@ -130,12 +166,12 @@ class InvoiceNumbering {
 	 * Validate invoice number format.
 	 *
 	 * Checks if the provided string matches the expected format:
-	 * 4-digit year + one of F/T/C/O + at least 3 digits (e.g., "2026F0001")
+	 * 4-digit year + one of F/T/C/O/K + at least 3 digits (e.g., "2026F0001")
 	 *
 	 * @param string $number The invoice number to validate.
 	 * @return bool True if valid, false otherwise.
 	 */
 	public static function is_valid( string $number ): bool {
-		return (bool) preg_match( '/^\d{4}[FTCO]\d{3,}$/', $number );
+		return (bool) preg_match( '/^\d{4}[FTCOK]\d{3,}$/', $number );
 	}
 }

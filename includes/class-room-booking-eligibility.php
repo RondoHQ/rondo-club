@@ -142,25 +142,7 @@ final class BookingEligibility {
 
 	/** Derive normalized player year groups from one current team roster. */
 	private static function year_groups_for_team( int $team_id ): array {
-		$people = get_posts(
-			[
-				'post_type'        => 'person',
-				'post_status'      => 'publish',
-				'posts_per_page'   => -1,
-				'fields'           => 'ids',
-				'no_found_rows'    => true,
-				'suppress_filters' => true,
-				'meta_query'       => [
-					[
-						'key'     => 'work_history',
-						'value'   => 0,
-						'compare' => '>',
-						'type'    => 'NUMERIC',
-					],
-				],
-			]
-		);
-
+		$people       = \Rondo\Core\WorkHistory::candidates_for_teams( [ $team_id ] );
 		$groups       = [];
 		$player_roles = VolunteerStatus::get_player_roles();
 		foreach ( $people as $person_id ) {

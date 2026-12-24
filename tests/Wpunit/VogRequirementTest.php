@@ -32,6 +32,16 @@ class VogRequirementTest extends RondoTestCase {
 		parent::tear_down();
 	}
 
+	public function test_cached_required_ids_follow_exemptions_and_direct_job_title_edits(): void {
+		\Rondo\People\PersonAggregates::register_hooks();
+		$id = $this->person_with_roles( 'Vrijwilliger', [ $this->role( $this->commissie( 'Test' ), 'Omroepster' ) ] );
+		$this->assertContains( $id, VOGRequirement::get_required_person_ids() );
+		( new VOGEmail() )->update_exempt_roles( [ 'Omroepster' ] );
+		$this->assertNotContains( $id, VOGRequirement::get_required_person_ids() );
+		update_post_meta( $id, 'work_history_0_job_title', 'Commissielid' );
+		$this->assertContains( $id, VOGRequirement::get_required_person_ids() );
+	}
+
 	public function test_exempt_role_removes_vog_requirement_but_keeps_volunteer_status(): void {
 		$commissie_id = $this->commissie( 'Verenigingsbreed' );
 		$person_id    = $this->person_with_roles(

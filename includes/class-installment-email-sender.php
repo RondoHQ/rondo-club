@@ -27,7 +27,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  *   - Reminder 1 (14 days overdue)
  *   - Reminder 2 (21 days overdue — treasurer receives BCC)
  *
- * Each method creates a fresh Mollie payment link before composing the email.
+ * Each method first checks with Mollie whether the installment has been paid meanwhile,
+ * then reuses its open payment link or creates one.
  * Status timestamps are written BEFORE wp_mail() to prevent duplicate sends
  * in the event of a cron re-run.
  */
@@ -57,7 +58,7 @@ class InstallmentEmailSender {
 	 * Send the initial installment email.
 	 *
 	 * Called when an installment's status is 'pending' and its due date has arrived.
-	 * Creates a fresh Mollie payment link, composes the installment email using the
+	 * Uses the open Mollie payment link, composes the installment email using the
 	 * configured template, and sends it to the member.
 	 *
 	 * Status is written to 'sent' BEFORE wp_mail() for idempotency. If Mollie
@@ -69,8 +70,7 @@ class InstallmentEmailSender {
 	 * @return true|\WP_Error True on success, WP_Error on failure.
 	 */
 	public static function send_installment_email( int $invoice_id, int $installment_number ): true|\WP_Error {
-		// Create fresh Mollie payment link — must succeed before we send the email.
-		$checkout_url = InstallmentPaymentService::create_payment( $invoice_id, $installment_number );
+		$checkout_url = self::checkout_url( $invoice_id, $installment_number );
 		if ( is_wp_error( $checkout_url ) ) {
 			return $checkout_url;
 		}
@@ -79,7 +79,10 @@ class InstallmentEmailSender {
 		$template = $config->get_installment_email_template();
 
 		// Write status BEFORE wp_mail to prevent duplicate sends.
-		update_post_meta( $invoice_id, '_installment_' . $installment_number . '_status', 'sent' );
+		// Only from pending: a payment that came in meanwhile must stay paid.
+		if ( ! update_post_meta( $invoice_id, '_installment_' . $installment_number . '_status', 'sent', 'pending' ) ) {
+			return new \WP_Error( 'installment_changed', 'De termijn is ondertussen gewijzigd.' );
+		}
 		update_post_meta( $invoice_id, '_installment_' . $installment_number . '_sent_at', current_time( 'mysql' ) );
 
 		$subject_prefix = 'Termijn ' . $installment_number;
@@ -91,7 +94,7 @@ class InstallmentEmailSender {
 	 * Send the first overdue reminder email.
 	 *
 	 * Called when an installment's status is 'sent' and it is 14+ days past the due date.
-	 * Creates a fresh Mollie payment link and sends a reminder using the configured template.
+	 * Uses the open Mollie payment link and sends a reminder using the configured template.
 	 *
 	 * Timestamp is written BEFORE wp_mail() for idempotency.
 	 *
@@ -100,8 +103,7 @@ class InstallmentEmailSender {
 	 * @return true|\WP_Error True on success, WP_Error on failure.
 	 */
 	public static function send_reminder_1( int $invoice_id, int $installment_number ): true|\WP_Error {
-		// Create fresh Mollie payment link — links expire, each email needs its own.
-		$checkout_url = InstallmentPaymentService::create_payment( $invoice_id, $installment_number );
+		$checkout_url = self::checkout_url( $invoice_id, $installment_number );
 		if ( is_wp_error( $checkout_url ) ) {
 			return $checkout_url;
 		}
@@ -121,7 +123,7 @@ class InstallmentEmailSender {
 	 * Send the second (final) overdue reminder email.
 	 *
 	 * Called when an installment's status is 'sent' and it is 21+ days past the due date.
-	 * Creates a fresh Mollie payment link and sends a second reminder using the configured
+	 * Uses the open Mollie payment link and sends a second reminder using the configured
 	 * template. The treasurer receives a BCC if configured.
 	 *
 	 * Timestamp is written BEFORE wp_mail() for idempotency.
@@ -131,8 +133,7 @@ class InstallmentEmailSender {
 	 * @return true|\WP_Error True on success, WP_Error on failure.
 	 */
 	public static function send_reminder_2( int $invoice_id, int $installment_number ): true|\WP_Error {
-		// Create fresh Mollie payment link — links expire, each email needs its own.
-		$checkout_url = InstallmentPaymentService::create_payment( $invoice_id, $installment_number );
+		$checkout_url = self::checkout_url( $invoice_id, $installment_number );
 		if ( is_wp_error( $checkout_url ) ) {
 			return $checkout_url;
 		}
@@ -146,6 +147,22 @@ class InstallmentEmailSender {
 		$subject_prefix = 'Tweede herinnering termijn ' . $installment_number;
 
 		return self::resolve_and_send( $invoice_id, $installment_number, $template, $checkout_url, $subject_prefix, true, 'reminder_2' );
+	}
+
+	/**
+	 * Payment URL for an installment that is still unpaid according to Mollie.
+	 *
+	 * @return string|\WP_Error
+	 */
+	private static function checkout_url( int $invoice_id, int $installment_number ): string|\WP_Error {
+		$synced = ( new MollieWebhook() )->sync_open_links( $invoice_id );
+		if ( is_wp_error( $synced ) ) {
+			return $synced;
+		}
+		if ( MolliePaymentLinks::reviews( $invoice_id ) ) {
+			return new \WP_Error( 'payment_review', 'Er is een betaling ontvangen die nog gecontroleerd moet worden.' );
+		}
+		return InstallmentPaymentService::create_payment( $invoice_id, $installment_number );
 	}
 
 	/**

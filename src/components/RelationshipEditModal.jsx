@@ -149,6 +149,7 @@ export default function RelationshipEditModal({
   // Fetch relationship types
   const { data: relationshipTypes = [], isLoading: isRelationshipTypesLoading } = useQuery({
     queryKey: ['relationship-types'],
+    enabled: isOpen,
     queryFn: async () => {
       const response = await wpApi.getRelationshipTypes();
       return response.data;

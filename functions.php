@@ -292,6 +292,9 @@ function rondo_init() {
 	new \Rondo\Fields\FieldSchema();
 	new AbilityRegistrar();
 	new FormerMemberWorkHistory();
+	\Rondo\People\PersonAggregates::register_hooks();
+	\Rondo\Dashboard\BoardDashboard::register_hooks();
+	\Rondo\Teams\RosterIndex::register_hooks();
 	new AccessControl();
 	new \Rondo\Core\WordPressAccess();
 	new \Rondo\Media\MemberMedia();
@@ -311,6 +314,7 @@ function rondo_init() {
 	// Turns the Magic Login email form into the single login/activation entry point.
 	new \Rondo\Users\MagicLoginActivation();
 	new \Rondo\Users\AccountSwitcher();
+	new \Rondo\Users\LoginStatistics();
 	// First-party OIDC provider for FreeScout login and durable exact-email proof.
 	new \Rondo\Identity\OidcIdentity();
 	new \Rondo\Identity\OidcProvider();
@@ -371,19 +375,21 @@ function rondo_init() {
 		new \Rondo\Volunteer\VolunteerCacheInvalidator();
 	}
 
+	// Direct profile visits dispatch these same permission-checked reads internally.
+	if ( $is_rest || rondo_profile_id() ) {
+		rondo_register_profile_controllers();
+	}
+
 	// REST API classes - only for REST requests
 	if ( $is_rest ) {
 		new \Rondo\MonitoringTunnel();
-		new RestFields();
 		new Api();
-		new People();
 		new Teams();
 		new \Rondo\REST\TeamMatches();
 		new \Rondo\REST\ClubDirectory();
 		new \Rondo\REST\Training();
 		new \Rondo\REST\SportparkClosures();
 		new \Rondo\REST\Onboarding();
-		new RESTSponsors();
 		new Commissies();
 		new Todos();
 		new RESTCustomFields();
@@ -392,6 +398,7 @@ function rondo_init() {
 		new \Rondo\REST\SurveyController();
 		new \Rondo\REST\NewsletterController();
 		new RESTInvoices();
+		new \Rondo\REST\DisciplineCases();
 		new RESTMembershipPasses();
 		new RESTAccessEvents();
 		new RESTGuestPasses();
@@ -403,14 +410,11 @@ function rondo_init() {
 		new \Rondo\REST\AppAccess();
 		new RESTUsers();
 		new RESTReminders();
-		new RESTVog();
 		new \Rondo\REST\VogSubmissions();
 		new RESTVolunteer();
 		new \Rondo\REST\VolunteerAssignments();
 		new \Rondo\REST\VolunteerPlans();
-		new RESTMemberShifts();
 		new \Rondo\Volunteer\ShiftDayCopier();
-		new RESTFees();
 		new RESTLettermint();
 		new RESTCapabilities();
 		new RESTFinanceSettings();
@@ -418,6 +422,7 @@ function rondo_init() {
 		if ( FeatureToggles::is_available( 'rooms' ) ) {
 			new RESTRooms();
 		}
+		new \Rondo\REST\TicketEvents();
 		new RESTTournaments();
 		new RESTTwelveReports();
 		new \Rondo\REST\KantineMargins();
@@ -466,6 +471,7 @@ function rondo_init() {
 
 	// Authenticated Apple and Google Wallet actions for personal membership passes.
 	new MembershipPassService();
+	new \Rondo\Tickets\TicketShop();
 	new PublicGuestPassPage();
 
 	// Public self-service account activation - /activeren
@@ -681,6 +687,73 @@ function rondo_theme_document_title_parts( $title ) {
 }
 add_filter( 'document_title_parts', 'rondo_theme_document_title_parts', 20 );
 
+/** A direct SPA profile load, excluding list and edit routes. */
+function rondo_profile_id(): int {
+	$path = wp_parse_url( wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_PATH );
+	return preg_match( '#^/people/([1-9]\d*)/?$#', (string) $path, $matches ) ? (int) $matches[1] : 0;
+}
+
+/** Include the same field and response filters for internal and external requests. */
+function rondo_register_profile_controllers(): void {
+	new RestFields();
+	new People();
+	new RESTSponsors();
+	new RESTVog();
+	new RESTMemberShifts();
+	new RESTFees();
+}
+
+/** Preload the profile entry for a direct visit, never its lazy dialogs. */
+function rondo_initial_modules( array $manifest, bool $profile = false ): array {
+	$queue = [ 'src/main.jsx' ];
+	if ( $profile ) {
+		$queue[] = 'src/pages/People/PersonDetail.jsx';
+	}
+	$files = [];
+	while ( $queue ) {
+		$key = array_shift( $queue );
+		if ( isset( $files[ $key ] ) || empty( $manifest[ $key ]['file'] ) ) {
+			continue;
+		}
+		$files[ $key ] = $manifest[ $key ]['file'];
+		foreach ( $manifest[ $key ]['imports'] ?? [] as $dependency ) {
+			$queue[] = $dependency;
+		}
+	}
+
+	return array_values( array_unique( $files ) );
+}
+
+/**
+ * A stalled module import never reaches React's error boundary. Retry an
+ * untouched direct profile visit once per history entry. Run before the
+ * bundle itself, since it too may be the request that never responds.
+ */
+function rondo_profile_startup_recovery(): void {
+	wp_print_inline_script_tag(
+		<<<'JS'
+(() => {
+  const initialUrl = location.href;
+  const listeners = new AbortController();
+  const cancel = () => {
+    clearTimeout(timer);
+    listeners.abort();
+  };
+  const timer = setTimeout(() => {
+    cancel();
+    if (history.state?.rondoProfileRetried || location.href !== initialUrl ||
+        document.hidden || !navigator.onLine) return;
+    history.replaceState({ ...history.state, rondoProfileRetried: true }, '');
+    location.reload();
+  }, 6000);
+  for (const event of ['rondo:profile-ready', 'pointerdown', 'keydown', 'input', 'pagehide']) {
+    window.addEventListener(event, cancel, { capture: true, signal: listeners.signal });
+  }
+})();
+JS
+	);
+}
+
 /**
  * Enqueue scripts and styles
  */
@@ -715,6 +788,23 @@ function rondo_theme_enqueue_assets() {
 			}
 
 			if ( isset( $main_js['file'] ) ) {
+				// Discover the route together with its shell, before the entry module runs.
+				$profile = is_user_logged_in() && rondo_profile_id();
+				$modules = rondo_initial_modules( $manifest, $profile );
+				add_action(
+					'wp_head',
+					static function () use ( $modules, $dist_url ) {
+						foreach ( $modules as $file ) {
+							printf( '<link rel="modulepreload" href="%s">' . "\n", esc_url( $dist_url . '/' . $file ) );
+						}
+					},
+					3
+				);
+
+				if ( $profile ) {
+					add_action( 'wp_head', 'rondo_profile_startup_recovery', 3 );
+				}
+
 				wp_enqueue_script(
 					'prm-theme-script',
 					$dist_url . '/' . $main_js['file'],
@@ -834,35 +924,66 @@ function rondo_theme_add_config_to_head() {
 add_action( 'wp_head', 'rondo_theme_add_config_to_head', 0 );
 
 /**
- * Preload the dashboard API endpoint so the browser starts fetching before JS boots.
- *
- * Fires an authenticated fetch (with X-WP-Nonce) inline in <head> and stashes the
- * promise on window.__dashboardPreload for the React app to consume.
+ * Prime the signed-in profile from WordPress core's REST preloader. Only 200
+ * responses are available. Never fetch secondary data for an inaccessible person.
  */
-function rondo_preload_dashboard_api() {
+function rondo_profile_snapshot( int $id, array $account ): array {
+	if ( ! $id || empty( $account['is_kader'] ) || ! is_user_logged_in() || get_current_user_id() !== (int) ( $account['id'] ?? 0 ) ) {
+		return [];
+	}
+
+	$path   = "/wp/v2/people/{$id}?_embed=true&profile_references=1";
+	$person = rest_preload_api_request( [], $path )[ $path ]['body'] ?? [];
+	if ( ( $person['id'] ?? null ) !== $id || ! isset( $person['fields'] ) ) {
+		return [];
+	}
+
+	$path     = "/rondo/v1/people/{$id}/shifts";
+	$snapshot = [
+		'userId' => get_current_user_id(),
+		'person' => $person,
+		'shifts' => rest_preload_api_request( [], $path )[ $path ]['body'] ?? null,
+	];
+
+	if ( ! empty( $account['can_access_financieel'] ) && ! isset( $_GET['financeSeason'] ) ) {
+		$path                = "/rondo/v1/fees/person/{$id}/history?view=profile";
+		$snapshot['finance'] = rest_preload_api_request( [], $path )[ $path ]['body'] ?? null;
+	}
+
+	return $snapshot;
+}
+
+/** Only the private app shell needs the initial account snapshot. */
+function rondo_render_account_data() {
 	if ( ! is_user_logged_in() ) {
 		return;
 	}
-
-	// WordPress renders the SPA shell for every client-side route. Avoid an
-	// expensive dashboard request when the visitor opened another route
-	// directly (for example /people/123 or /vrijwilligers).
-	$request_path = isset( $_SERVER['REQUEST_URI'] ) ? wp_parse_url( wp_unslash( $_SERVER['REQUEST_URI'] ), PHP_URL_PATH ) : '';
-	$home_path    = wp_parse_url( home_url( '/' ), PHP_URL_PATH );
-	$request_path = '/' . trim( (string) $request_path, '/' );
-	$home_path    = '/' . trim( (string) $home_path, '/' );
-
-	if ( $request_path !== $home_path ) {
+	$data = RESTUserSettings::get_current_user_data( get_current_user_id() );
+	$json = wp_json_encode( $data, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT );
+	if ( $json ) {
+		echo '<script>window.__rondoAccount = ' . $json . ';</script>';
+	}
+	$id = rondo_profile_id();
+	if ( ! $id || empty( $data['is_kader'] ) ) {
 		return;
 	}
 
-	$dashboard_url = rest_url( 'rondo/v1/dashboard' );
-	$nonce         = wp_create_nonce( 'wp_rest' );
-	// Handle early rejection before React boots, retaining the original promise
-	// so getDashboard() can still detect failure and retry through the API client.
-	echo '<script>window.__dashboardPreload = fetch(' . wp_json_encode( $dashboard_url ) . ', { headers: { "X-WP-Nonce": ' . wp_json_encode( $nonce ) . ' } });window.__dashboardPreload.catch(function () {});</script>' . "\n";
+	try {
+		$snapshot = rondo_profile_snapshot( $id, $data );
+	} catch ( Throwable $exception ) {
+		// A failed internal read must not prevent the regular app and REST fallback loading.
+		error_log( 'Rondo profile preload failed: ' . get_class( $exception ) );
+		return;
+	}
+
+	if ( $snapshot ) {
+		$json = wp_json_encode( $snapshot, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT );
+		if ( $json ) {
+			wp_print_inline_script_tag( 'window.__rondoProfile = ' . $json . ';' );
+		}
+	}
 }
-add_action( 'wp_head', 'rondo_preload_dashboard_api', 1 );
+
 
 /**
  * Output PWA meta tags for iOS and Android support
@@ -1169,6 +1290,7 @@ function rondo_theme_template_redirect() {
 	// If this is a request for our app routes, serve index.php
 	// This includes: /, /people, /people/:id, /teams, /teams/:id, /dates, /dates/:id, /settings, /login
 	$app_routes = [
+		'evenementen',
 		'people',
 		'teams',
 		'commissies',
@@ -1849,7 +1971,15 @@ function rondo_magic_login_dutch( $translation, $text, $domain ) {
 
 	return $strings[ $text ] ?? $translation;
 }
-add_filter( 'gettext', 'rondo_magic_login_dutch', 10, 3 );
+add_filter( 'gettext_magic-login', 'rondo_magic_login_dutch', 10, 3 );
+
+/** Texts of the login screens only; hooking them everywhere costs time on every translated string. */
+function rondo_login_texts() {
+	add_filter( 'gettext_default', 'rondo_magic_login_dutch', 10, 3 );
+	add_filter( 'gettext_default', 'rondo_registration_message_filter', 20, 3 );
+	add_filter( 'gettext_default', 'rondo_change_register_notice_text', 20, 3 );
+}
+add_action( 'login_init', 'rondo_login_texts' );
 
 /**
  * Point members without an account to the activation page, below the login box.
@@ -1966,7 +2096,6 @@ function rondo_registration_message_filter( $translated_text, $text, $domain ) {
 	}
 	return $translated_text;
 }
-add_filter( 'gettext', 'rondo_registration_message_filter', 20, 3 );
 
 /**
  * Change "Register For This Site" to "Register for Rondo Club"
@@ -1982,7 +2111,6 @@ function rondo_change_register_notice_text( $translated_text, $text, $domain ) {
 	}
 	return $translated_text;
 }
-add_filter( 'gettext', 'rondo_change_register_notice_text', 20, 3 );
 
 /**
  * Change login page titles

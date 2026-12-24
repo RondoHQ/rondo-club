@@ -1174,7 +1174,7 @@ class UserSettings extends Base {
 	 * @param int $user_id The user ID.
 	 * @return array|null User data array, or null if user not found.
 	 */
-	public function get_current_user_data( $user_id ) {
+	public static function get_current_user_data( $user_id ) {
 		$user = get_userdata( $user_id );
 
 		if ( ! $user ) {
@@ -1200,6 +1200,7 @@ class UserSettings extends Base {
 		// role is an extra WordPress role, but deliberately not a general kader role.
 		$has_extra_roles = \Rondo\Core\UserRoles::has_extra_staff_role( $user_id );
 		$is_kader        = \Rondo\Core\UserRoles::is_kader( $user_id );
+		$my_teams        = \Rondo\Teams\MyTeam::teams_for_user( $user_id );
 
 		$person_id           = (int) get_user_meta( $user_id, 'rondo_linked_person_id', true );
 		$is_parent           = $person_id ? ( new ParentRelationshipService() )->has_current_child( $person_id ) : false;
@@ -1227,7 +1228,7 @@ class UserSettings extends Base {
 			}
 		}
 
-		return [
+		$data = [
 			'id'                             => $user_id,
 			'name'                           => $user->display_name,
 			'email'                          => \Rondo\Users\UserProvisioning::contact_email( $user_id ) ?: $user->user_email,
@@ -1258,19 +1259,24 @@ class UserSettings extends Base {
 			'can_book_rooms_outside_hours'   => \Rondo\Config\FeatureToggles::can_access( 'rooms' ) && \Rondo\Rooms\BookingEligibility::is_board_member( $user_id ),
 			'can_manage_accommodatie'        => \Rondo\Config\FeatureToggles::can_access( 'rooms' ) && ( current_user_can( 'accommodatiebeheer' ) || $is_admin ),
 			'can_access_bestuur'             => \Rondo\Core\UserRoles::can_access_board( $user_id ),
+			'can_access_sportpark_calendar'  => \Rondo\Core\UserRoles::can_access_sportpark_calendar( $user_id ),
 			'can_manage_training'            => \Rondo\Core\UserRoles::can_manage_training( $user_id ),
 			'can_manage_tournaments'         => \Rondo\Tournaments\TournamentAccess::can_manage( $user_id ),
 			'has_tournament_assignments'     => \Rondo\Tournaments\TournamentAccess::has_assignments( $user_id ),
-			'has_my_teams'                   => ! empty( \Rondo\Teams\MyTeam::teams_for_user( $user_id ) ),
+			'has_my_teams'                   => ! empty( $my_teams ),
+			'is_team_staff'                  => in_array( true, array_column( $my_teams, 'can_view_contacts' ), true ),
+			'can_approve_iva'                => user_can( $user_id, \Rondo\Core\UserRoles::IVA_APPROVE_CAPABILITY ),
 			'has_my_committees'              => ! empty( \Rondo\Commissies\MyCommittees::committees_for_user( $user_id ) ),
 			'can_access_fairplay'            => current_user_can( 'fairplay' ),
 			'can_access_vog'                 => current_user_can( 'vog' ),
+			'can_sell_tickets'               => \Rondo\Tickets\TicketFloor::cashier(),
+			'can_manage_ticket_events'       => \Rondo\Tickets\EventCatalog::can_manage(),
 			'can_access_kassaomzet'          => \Rondo\Core\UserRoles::can_access_section( 'kassaomzet' ),
 			'can_access_financieel'          => \Rondo\Core\UserRoles::can_view_finances(),
 			'can_access_match_compensation'  => \Rondo\Matches\CompensationService::can_access(),
 			'can_edit_financieel'            => \Rondo\Core\UserRoles::can_manage_finances(),
 			'can_edit_commissie_info'        => \Rondo\Core\UserRoles::can_manage_commissie_info(),
-			'can_access_toegangscontrole'    => current_user_can( 'toegangscontrole' ),
+			'can_access_toegangscontrole'    => \Rondo\Tickets\TicketFloor::scanner(),
 			'can_access_clothing'            => \Rondo\Config\FeatureToggles::can_access( 'clothing' ) && ( current_user_can( 'manage_clothing' ) || current_user_can( 'manage_options' ) ),
 			'can_access_ledenadministratie'  => current_user_can( 'ledenadministratie' ) || current_user_can( 'manage_options' ),
 			'can_view_people_shift_progress' => \Rondo\Volunteer\PeopleShiftProgress::can_view(),
@@ -1290,6 +1296,12 @@ class UserSettings extends Base {
 			'can_switch_accounts'            => \Rondo\Users\AccountSwitcher::available(),
 			'feedback_intro_seen'            => get_user_meta( $user_id, self::FEEDBACK_INTRO_SEEN_META, true ) !== '',
 		];
+
+		if ( $data['can_access_fairplay'] || $data['can_access_financieel'] ) {
+			$data['current_discipline_season_id'] = \Rondo\Core\Taxonomies::get_current_season()->term_id ?? null;
+		}
+
+		return $data;
 	}
 
 	/**
@@ -1304,7 +1316,7 @@ class UserSettings extends Base {
 			return new \WP_Error( 'not_logged_in', __( 'User is not logged in.', 'rondo' ), [ 'status' => 401 ] );
 		}
 
-		$data = $this->get_current_user_data( $user_id );
+		$data = self::get_current_user_data( $user_id );
 
 		if ( ! $data ) {
 			return new \WP_Error( 'user_not_found', __( 'User not found.', 'rondo' ), [ 'status' => 404 ] );

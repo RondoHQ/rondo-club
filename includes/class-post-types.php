@@ -34,6 +34,8 @@ class PostTypes {
 		'rondo_park_closure'   => [ 'park_closure', 'park_closures' ],
 		'rondo_training'       => [ 'training_schedule', 'training_schedules' ],
 		'rondo_room_booking'   => [ 'room_booking', 'room_bookings' ],
+		'rondo_ticket_event'   => [ 'ticket_event', 'ticket_events' ],
+		'rondo_ticket_order'   => [ 'ticket_order', 'ticket_orders' ],
 		'rondo_tournament'     => [ 'tournament', 'tournaments' ],
 		'rondo_tourn_entry'    => [ 'tournament_entry', 'tournament_entries' ],
 		'rondo_display'        => [ 'display', 'displays' ],
@@ -155,6 +157,22 @@ class PostTypes {
 			)
 		);
 		$this->register_room_booking_post_type();
+		foreach ( [
+			'rondo_ticket_event' => 'Evenementen',
+			'rondo_ticket_order' => 'Kaartbestellingen',
+		] as $type => $label ) {
+			register_post_type(
+				$type,
+				[
+					'label'        => $label,
+					'public'       => false,
+					'show_in_rest' => false,
+					'query_var'    => false,
+					'rewrite'      => false,
+					'supports'     => [ 'title', 'author' ],
+				] + self::capability_args( $type )
+			);
+		}
 		$this->register_tournament_post_type();
 		$this->register_tournament_entry_post_type();
 		$this->register_display_post_type();

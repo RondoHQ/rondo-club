@@ -1,6 +1,8 @@
 import { wrapCreateBrowserRouter } from '@sentry/react';
 /* eslint-disable react-refresh/only-export-components */
 import { Suspense } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { prmApi } from '@/api/client';
 import { createBrowserRouter, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
@@ -27,13 +29,13 @@ import {
   CustomFields, Login, AccountSwitcher, Profile, ProfileIva, ProfileVog,
   MembershipPassScanner, AccessStatistics,
   ClothingPage,
-  VrijwilligersVoorstellen, VrijwilligersDashboard, VrijwilligersIndelen, VrijwilligersStatistieken, VrijwilligersExemptions, VrijwilligersExclusions, VrijwilligersIva, VrijwilligersDiensten, VrijwilligersAanmeldingen,
+  VrijwilligersVoorstellen, VrijwilligersDashboard, VrijwilligersIndelen, VrijwilligersStatistieken, VrijwilligersExemptions, VrijwilligersExclusions, VrijwilligersNoShows, VrijwilligersIva, VrijwilligersDiensten, VrijwilligersAanmeldingen,
   VrijwilligersDienstForm, VrijwilligersDienstTypeForm, VrijwilligersSjablonen, VrijwilligersSjabloonForm,
   VrijwilligersDataQuality, VrijwilligersRelationshipQuality, Vrijwillig, Household, MembershipPass,
   TaakuitlegList, TaakuitlegForm,
   Narrowcasting, NarrowcastingDisplay, PresentationSender,
   Rooms, Training, SportparkCalendar,
-  TournamentsList, TournamentDetail, MyTournaments, TournamentEntry, TournamentPayments,
+  TicketDesk, TicketEvents, MyTickets, TournamentsList, TournamentDetail, MyTournaments, TournamentEntry, TournamentPayments,
 } from './lazyPages';
 
 // Page loader for Suspense fallback
@@ -234,6 +236,23 @@ function KaderOrVrijwilligRedirect({ children }) {
   return children;
 }
 
+// Request private contacts only after the access check, in parallel with the page module.
+function MyTeamRoute() {
+  const { data: user } = useCurrentUser();
+  const roster = useQuery({
+    queryKey: ['my-teams', user?.id],
+    queryFn: async () => (await prmApi.getMyTeams()).data,
+    enabled: Boolean(user?.has_my_teams),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    networkMode: 'always',
+  });
+  return <Suspense fallback={<PageLoader />}><MyTeam roster={roster} /></Suspense>;
+}
+
 function DashboardRoute() {
   const { data: user, isLoading } = useCurrentUser();
   if (isLoading) return <PageLoadingSpinner />;
@@ -356,7 +375,7 @@ const router = wrapCreateBrowserRouter(createBrowserRouter)([
           { path: 'sponsors/:id', element: <SponsorRoute><SponsorDetail /></SponsorRoute> },
 
           { path: 'bestuur', element: <CapabilityRoute checkAccess={(user) => user?.can_access_bestuur}><Navigate to="/bestuur/sportparkkalender" replace /></CapabilityRoute> },
-          { path: 'bestuur/sportparkkalender', element: <CapabilityRoute checkAccess={(user) => user?.can_access_bestuur}><SportparkCalendar /></CapabilityRoute> },
+          { path: 'bestuur/sportparkkalender', element: <CapabilityRoute checkAccess={(user) => user?.can_access_sportpark_calendar}><SportparkCalendar /></CapabilityRoute> },
           // VOG routes - requires VOG capability
           // Canonical lives under /vrijwilligers/vog; legacy /vog kept for back-compat.
           {
@@ -514,6 +533,14 @@ const router = wrapCreateBrowserRouter(createBrowserRouter)([
             ),
           },
           {
+            path: 'vrijwilligers/no-shows',
+            element: (
+              <VrijwilligersRoute>
+                <VrijwilligersNoShows />
+              </VrijwilligersRoute>
+            ),
+          },
+          {
             path: 'vrijwilligers/vrijstellingen',
             element: (
               <VrijwilligersRoute>
@@ -568,8 +595,9 @@ const router = wrapCreateBrowserRouter(createBrowserRouter)([
           // Mijn gegevens — eigen record + kinderen. Server-side gescoped.
           { path: 'mijn-gegevens', element: <Household /> },
           { path: 'mijn-commissies', element: <CapabilityRoute checkAccess={(user) => user?.has_my_committees}><MyCommittees /></CapabilityRoute> },
-          { path: 'mijn-team', element: <CapabilityRoute checkAccess={(user) => user?.has_my_teams}><MyTeam /></CapabilityRoute> },
+          { path: 'mijn-team', element: <CapabilityRoute checkAccess={(user) => user?.has_my_teams}><MyTeamRoute /></CapabilityRoute> },
           { path: 'mijn-gegevens/pas/:personId', element: <MembershipPass /> },
+          { path: 'mijn-tickets', element: <MyTickets /> },
           { path: 'mijn-toernooien', element: <MyTournaments /> },
           { path: 'mijn-toernooien/:id', element: <TournamentAssignmentRoute><TournamentEntry /></TournamentAssignmentRoute> },
           // Legacy: /vrijwillig/profiel is verplaatst naar /profile/iva.
@@ -659,6 +687,8 @@ const router = wrapCreateBrowserRouter(createBrowserRouter)([
           { path: 'teams', element: <CapabilityRoute checkAccess={(user) => user?.can_access_teams}><TeamsList /></CapabilityRoute> },
           { path: 'teams/:id', element: <CapabilityRoute checkAccess={(user) => user?.can_access_teams || user?.has_my_teams}><TeamDetail /></CapabilityRoute> },
           { path: 'kaderlijst', element: <KaderlijstRoute><Kaderlijst /></KaderlijstRoute> },
+          { path: 'evenementen/kassa', element: <CapabilityRoute checkAccess={(user) => user?.can_sell_tickets}><TicketDesk /></CapabilityRoute> },
+          { path: 'evenementen/:id?', element: <CapabilityRoute checkAccess={(user) => user?.can_manage_ticket_events || user?.can_edit_financieel}><TicketEvents /></CapabilityRoute> },
           { path: 'toernooien/betalingen', element: <CapabilityRoute checkAccess={(user) => user?.can_manage_tournaments || user?.can_access_financieel}><TournamentPayments /></CapabilityRoute> },
           { path: 'toernooien', element: <TournamentManagerRoute><TournamentsList /></TournamentManagerRoute> },
           { path: 'toernooien/nieuw', element: <TournamentManagerRoute><TournamentDetail /></TournamentManagerRoute> },

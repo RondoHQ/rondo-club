@@ -19,7 +19,7 @@ const context = { board, coordinator, secretary, enabled: true };
 const user = snapshot?.user || {
   id: 1, name: 'Joost de Valk', linked_person_name: 'Joost de Valk', linked_person_id: 1,
   dashboard_context: context, feedback_intro_seen: true, is_kader: true, has_my_teams: true,
-  can_access_dashboard: true, can_access_commissies: board, can_access_bestuur: board,
+  can_access_dashboard: true, can_access_commissies: board, can_access_bestuur: board, can_access_sportpark_calendar: board || role === 'accommodatiemanager',
   can_access_financieel: board, can_access_vrijwilligers: board, can_access_vog: board,
   can_access_jubilarissen: board, can_access_feedback: true, can_access_teams: true,
   can_access_communication: board, can_manage_sponsors: board,
@@ -80,8 +80,8 @@ api.defaults.adapter = async config => {
   else if (path.endsWith('/user/me')) data = user;
   else if (path === '/rondo/v1/dashboard') data = { stats: { total_people: 1697, total_commissies: 32, open_todos_count: tasks.filter(task => task.status !== 'completed').length } };
   else if (path.endsWith('/people/filtered')) data = { people: [], total: board ? (config.params?.vog_justis_status === 'not_submitted' ? 2 : 86) : 0, total_pages: 1 };
-  else if (path.endsWith('/invoices')) data = [];
-  else if (path.endsWith('/fees')) data = { members: [] };
+  else if (path.endsWith('/invoices/open-count')) data = { count: 7 };
+  else if (path.endsWith('/fees/paying-count')) data = { count: 0 };
   else if (path.endsWith('/current-season')) data = { id: 1, name: '2026-2027' };
   else if (path.endsWith('/discipline-cases')) data = [];
   else if (path.endsWith('/search')) data = { people: [], teams: [], invoices: [] };
@@ -99,7 +99,7 @@ api.defaults.adapter = async config => {
   }
   // Opt-in synthetic regression cases: the first read fails, retry recovers.
   const invalidContract = path.endsWith('/workspace') ? 'workspace'
-    : path.endsWith('/invoices') ? 'invoices' : path.endsWith('/fees') ? 'fees' : null;
+    : path.endsWith('/invoices/open-count') ? 'invoices' : path.endsWith('/fees/paying-count') ? 'fees' : null;
   if (params.has('synthetic') && invalidContract && params.get('invalid-response') === invalidContract && !failedResponses.has(path)) {
     failedResponses.add(path);
     return { data: '<!doctype html><title>Unexpected response</title>', status: 200, statusText: 'OK', headers: { 'content-type': 'text/html' }, config };

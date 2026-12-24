@@ -1,4 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { pollInvoiceJob } from '@/utils/invoiceJob';
 import { prmApi } from '@/api/client';
 
 /**
@@ -13,36 +14,50 @@ export const feeKeys = {
   billingSettings: (season) => ['fees', 'billing-settings', season],
 };
 
-/**
- * Hook for fetching the membership fee list
- *
- * @param {Object} params - Optional params (season filter)
- * @returns {Object} Query result with data, isLoading, error
- */
-export function useFeeList(params = {}) {
-  return useQuery({
+export function feeListQuery(params = {}) {
+  return {
     queryKey: feeKeys.list(params),
-    queryFn: async () => {
-      const response = await prmApi.getFeeList(params);
-      return response.data;
-    },
+    queryFn: async () => (await prmApi.getFeeList(params)).data,
+  };
+}
+
+export function useFeeList(params = {}) {
+  return useQuery(feeListQuery(params));
+}
+
+export function useFeeForecast(enabled) {
+  const params = { forecast: true };
+  return useQuery({
+    enabled,
+    queryKey: feeKeys.summary(params),
+    queryFn: async () => (await prmApi.getFeeSummary(params)).data,
   });
 }
 
-/**
- * Hook for fetching the fee summary (aggregated by category)
- * Lightweight alternative to useFeeList for the overview tab.
- *
- * @param {Object} params - Optional params (season, forecast)
- * @returns {Object} Query result with data, isLoading, error
- */
-export function useFeeSummary(params = {}) {
-  return useQuery({
-    queryKey: feeKeys.summary(params),
-    queryFn: async () => {
-      const response = await prmApi.getFeeSummary(params);
-      return response.data;
-    },
+export function personHistoryQuery(personId, season = '') {
+  return {
+    queryKey: ['invoices', 'person', personId, 'history', season],
+    queryFn: async () => (await prmApi.getPersonFinanceHistory(personId, season ? { season } : {})).data,
+  };
+}
+
+// Share the initial transport, while keeping independent cache keys for invoice
+// mutations, fee recalculation, and historical season changes.
+export function preloadPersonFinance(client, personId, season) {
+  let pending;
+  const load = () => {
+    pending ??= prmApi.getPersonFinanceHistory(personId, { view: 'profile', season: season || undefined })
+      .then(response => response.data)
+      .finally(() => { pending = undefined; });
+    return pending;
+  };
+  void client.prefetchQuery({
+    queryKey: personHistoryQuery(personId, season).queryKey,
+    queryFn: async () => (await load()).history,
+  });
+  void client.prefetchQuery({
+    queryKey: feeKeys.person(personId, {}),
+    queryFn: async () => (await load()).fee,
   });
 }
 
@@ -72,14 +87,11 @@ export function usePersonFee(personId, params = {}) {
  * @returns {Object} Query result with data (job status), isLoading, error
  */
 export function useBulkInvoiceJob(processBatches = false) {
+  const client = useQueryClient();
   return useQuery({
     queryKey: feeKeys.bulkJob,
-    queryFn: async () => {
-      const response = processBatches
-        ? await prmApi.processBulkInvoiceJob()
-        : await prmApi.getBulkInvoiceJobStatus();
-      return response.data;
-    },
+    refetchOnMount: 'always',
+    queryFn: () => pollInvoiceJob(client, feeKeys, prmApi, processBatches),
     refetchInterval: (query) => {
       return query.state.data?.status === 'running' ? 2000 : false;
     },

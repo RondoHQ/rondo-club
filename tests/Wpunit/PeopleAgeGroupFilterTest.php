@@ -59,6 +59,32 @@ class PeopleAgeGroupFilterTest extends RondoTestCase {
 		);
 	}
 
+	public function test_cold_page_batches_post_and_metadata_reads(): void {
+		global $wpdb;
+
+		foreach ( $this->people as $person_id ) {
+			clean_post_cache( $person_id );
+		}
+
+		$reads = [];
+		$track = static function ( $sql ) use ( &$reads, $wpdb ) {
+			if ( str_contains( $sql, "SELECT * FROM $wpdb->posts WHERE ID =" )
+				|| str_contains( $sql, "FROM $wpdb->postmeta WHERE post_id IN (" ) ) {
+				$reads[] = $sql;
+			}
+			return $sql;
+		};
+		add_filter( 'query', $track );
+		try {
+			$data = $this->filtered_data( 'Onder 6,Onder 7,Onder 13' );
+		} finally {
+			remove_filter( 'query', $track );
+		}
+
+		$this->assertCount( 3, $data['people'] );
+		$this->assertLessThanOrEqual( 1, count( $reads ), implode( "\n", $reads ) );
+	}
+
 	public function test_unknown_groups_do_not_broaden_the_selection(): void {
 		$this->assertSame( [], $this->filtered_data( 'Unknown,Other' )['people'] );
 		$this->assertSame( [ $this->people['Onder 6'] ], array_column( $this->filtered_data( 'Onder 6,Unknown' )['people'], 'id' ) );

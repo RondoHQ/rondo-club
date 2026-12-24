@@ -287,7 +287,7 @@ export default function CommissieDetail() {
   
   // Fetch parent commissie if exists
   const { data: parentCommissie } = useQuery({
-    queryKey: ['commissie', commissie?.parent],
+    queryKey: ['commissie', commissie?.parent, 'summary'],
     queryFn: async () => {
       const response = await wpApi.getCommissie(commissie.parent, { _fields: 'id,title' });
       return response.data;
@@ -302,7 +302,7 @@ export default function CommissieDetail() {
       const response = await wpApi.getCommissies({
         parent: id,
         per_page: 100,
-        _embed: true,
+        _embed: 'wp:featuredmedia',
         _fields: 'id,title,featured_media,_links,_embedded',
       });
       return response.data;

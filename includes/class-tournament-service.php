@@ -7,9 +7,12 @@
 
 namespace Rondo\Tournaments;
 
+use Rondo\Fields\RepeaterKeys;
 use DateTimeImmutable;
 use Rondo\Core\VolunteerStatus;
+use Rondo\Core\WorkHistory;
 use Rondo\Fields\Fields;
+use Rondo\Fields\NativeFieldStorage;
 use Rondo\Notifications\EmailTemplate;
 use Rondo\REST\Teams;
 use Rondo\Users\UserProvisioning;
@@ -412,12 +415,14 @@ final class TournamentService {
 				'posts_per_page'   => -1,
 				'fields'           => 'ids',
 				'meta_query'       => [
-					[
-						'key'         => '^work_history_[0-9]+_job_title$',
-						'compare_key' => 'REGEXP',
-						'value'       => TournamentAccess::MANAGER_ROLE,
-						'compare'     => 'LIKE',
-					],
+					RepeaterKeys::clause(
+						'work_history',
+						'job_title',
+						[
+							'value'   => TournamentAccess::MANAGER_ROLE,
+							'compare' => 'LIKE',
+						]
+						),
 				],
 				'no_found_rows'    => true,
 				'suppress_filters' => true,
@@ -457,6 +462,7 @@ final class TournamentService {
 			]
 		);
 
+		_prime_post_caches( $team_ids, false, false );
 		foreach ( $team_ids as $team_id ) {
 			$team_id   = (int) $team_id;
 			$age_group = $this->age_group_for_team( $team_id );
@@ -856,6 +862,7 @@ final class TournamentService {
 			]
 		);
 
+		_prime_post_caches( $ids, false );
 		$entries = array_map( fn( int $id ): array => $this->format_entry( $id ), array_map( 'intval', $ids ) );
 		usort(
 			$entries,
@@ -1528,17 +1535,16 @@ final class TournamentService {
 				],
 			]
 			);
-		$users      = TournamentAssignees::users_by_person( $person_ids );
-		$by_team    = [];
-		foreach ( $person_ids as $person_id ) {
-			$person_id = (int) $person_id;
-			if ( Fields::get_for_post( $person_id, 'former_member' ) ) {
+		$person_ids = array_map( 'intval', $person_ids );
+		$former     = NativeFieldStorage::read_post_columns( 'person', $person_ids, [ 'former_member' ] );
+		$staff      = [];
+		// Most people are players: find the staff first, then load only their records.
+		foreach ( WorkHistory::positions_by_person( $person_ids, WorkHistory::POSITION_COLUMNS ) as $person_id => $history ) {
+			if ( $former[ $person_id ]['former_member'] ) {
 				continue;
 			}
-			$user = $users[ $person_id ] ?? null;
-
 			$roles_by_team = [];
-			foreach ( Fields::get_for_post( $person_id, 'work_history' ) ?: [] as $position ) {
+			foreach ( $history ?: [] as $position ) {
 				if ( ! is_array( $position ) || ! VolunteerStatus::is_position_current( $position ) || ! VolunteerStatus::is_volunteer_position( $position ) ) {
 					continue;
 				}
@@ -1551,7 +1557,16 @@ final class TournamentService {
 					$roles_by_team[ $team_id ][] = $role;
 				}
 			}
+			if ( $roles_by_team ) {
+				$staff[ $person_id ] = $roles_by_team;
+			}
+		}
 
+		_prime_post_caches( array_keys( $staff ), false );
+		$users   = TournamentAssignees::users_by_person( array_keys( $staff ) );
+		$by_team = [];
+		foreach ( $staff as $person_id => $roles_by_team ) {
+			$user   = $users[ $person_id ] ?? null;
 			$name   = $this->person_name( $person_id, $user ? (string) $user->display_name : get_the_title( $person_id ) );
 			$email  = TournamentAssignees::email( $person_id, $user ? (int) $user->ID : 0 );
 			$mobile = $this->person_mobile( $person_id );

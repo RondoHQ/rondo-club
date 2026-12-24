@@ -3,10 +3,37 @@
 
 namespace Rondo\Commissies;
 
+use Rondo\Fields\RepeaterKeys;
 use Rondo\Fields\Fields;
 use Rondo\People\RosterPerson;
 
 final class MyCommittees {
+
+	/** Project club-wide tournament coordinator functions onto their committee roster. */
+	private static function positions( int $person_id ): array {
+		$positions = Fields::get_for_post( $person_id, 'work_history' ) ?: [];
+		foreach ( $positions as $position ) {
+			$id = (int) ( $position['team'] ?? 0 );
+			if ( $id <= 0 || ! RosterPerson::is_current_position( $position ) || get_post_type( $id ) !== 'commissie' || get_post_status( $id ) !== 'publish' || strtolower( trim( get_the_title( $id ) ) ) !== 'verenigingsbreed' || strtolower( remove_accents( trim( (string) ( $position['job_title'] ?? '' ) ) ) ) !== strtolower( remove_accents( \Rondo\Tournaments\TournamentAccess::MANAGER_ROLE ) ) ) {
+				continue;
+			}
+			$committees = get_posts(
+				[
+					'post_type'        => 'commissie',
+					'post_status'      => 'publish',
+					'title'            => 'Toernooien',
+					'posts_per_page'   => 1,
+					'fields'           => 'ids',
+					'suppress_filters' => true,
+				]
+			);
+			if ( $committees ) {
+				$position['team'] = (int) $committees[0];
+				$positions[]      = $position;
+			}
+		}
+		return $positions;
+	}
 
 	/** Resolve only the signed-in person's own current committee assignments. */
 	public static function committees_for_user( ?int $user_id = null ): array {
@@ -17,7 +44,7 @@ final class MyCommittees {
 		}
 
 		$committees = [];
-		foreach ( Fields::get_for_post( $person_id, 'work_history' ) ?: [] as $position ) {
+		foreach ( self::positions( $person_id ) as $position ) {
 			$id   = (int) ( $position['team'] ?? 0 );
 			$role = trim( (string) ( $position['job_title'] ?? '' ) );
 			if ( $role === '' || ! RosterPerson::is_current_position( $position ) || get_post_type( $id ) !== 'commissie' || get_post_status( $id ) !== 'publish' ) {
@@ -57,13 +84,16 @@ final class MyCommittees {
 				'no_found_rows'    => true,
 				'suppress_filters' => true,
 				'meta_query'       => [
-					[
-						'key'         => '^work_history_[0-9]+_team$',
-						'compare_key' => 'REGEXP',
-						'value'       => array_keys( $by_committee ),
-						'compare'     => 'IN',
-						'type'        => 'NUMERIC',
-					],
+					'relation' => 'OR',
+					RepeaterKeys::teams( array_keys( $by_committee ) ),
+					RepeaterKeys::clause(
+						'work_history',
+						'job_title',
+						[
+							'value'   => \Rondo\Tournaments\TournamentAccess::MANAGER_ROLE,
+							'compare' => '=',
+						]
+						),
 				],
 			]
 		);
@@ -71,7 +101,7 @@ final class MyCommittees {
 			if ( Fields::get_for_post( $person->ID, 'former_member' ) ) {
 				continue;
 			}
-			foreach ( Fields::get_for_post( $person->ID, 'work_history' ) ?: [] as $position ) {
+			foreach ( self::positions( $person->ID ) as $position ) {
 				$id   = (int) ( $position['team'] ?? 0 );
 				$role = trim( (string) ( $position['job_title'] ?? '' ) );
 				if ( ! isset( $by_committee[ $id ] ) || $role === '' || ! RosterPerson::is_current_position( $position ) ) {
