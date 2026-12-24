@@ -16,7 +16,7 @@
     "@capacitor/android": "8.7.2",
     "@capacitor/app": "8.1.1",
     "@capacitor/browser": "8.0.4",
-    "@capacitor/core": "8.7.2",
+    "@capacitor/core": "9.2.0",
     "@capacitor/ios": "8.7.2",
     "@tanstack/react-query": "5.108.9",
     "i18n-iso-countries": "7.14.0",
