@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.194.3] - 2026-12-24
+
+### Fixed
+
+- Exclude the retired native app directory from release archives and files carried forward from earlier deployments.
+
 ## [35.194.2] - 2026-12-24
 
 ### Removed
