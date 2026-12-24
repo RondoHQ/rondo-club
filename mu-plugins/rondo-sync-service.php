@@ -112,8 +112,9 @@ final class Rondo_Sync_Service {
 		if ( str_contains( $route, '/photo' ) || str_ends_with( $route, '/logo/upload' ) ) {
 			$caps['upload_files'] = true;
 		}
-		if ( str_starts_with( $route, '/wp/v2/seizoen' ) ) {
-			$caps['manage_categories'] = true;
+		if ( rtrim( $route, '/' ) === '/wp/v2/seizoen' && self::$active->get_method() === 'POST' ) {
+			// WordPress checks assign_terms for a non-hierarchical taxonomy.
+			$caps[ get_taxonomy( 'seizoen' )->cap->assign_terms ] = true;
 		}
 		if ( str_starts_with( $route, '/wp/v2/discipline-cases' ) ) {
 			$caps['edit_posts'] = true; // Assign season terms.
