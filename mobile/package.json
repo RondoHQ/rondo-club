@@ -17,7 +17,7 @@
     "@capacitor/app": "8.1.1",
     "@capacitor/browser": "8.0.4",
     "@capacitor/core": "8.7.2",
-    "@capacitor/ios": "8.7.2",
+    "@capacitor/ios": "9.2.0",
     "@tanstack/react-query": "5.108.9",
     "i18n-iso-countries": "7.14.0",
     "qrcode": "1.5.4",
