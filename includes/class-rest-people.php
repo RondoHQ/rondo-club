@@ -1139,7 +1139,7 @@ class People extends Base {
 		];
 	}
 
-	/** Only unlink the current Sportlink import. Attachments may be shared or retained for history. */
+	/** Remove the verified import and its unshared private files. */
 	public function delete_person_photo( $request ) {
 		$person_id = (int) $request->get_url_params()['person_id'];
 		return PhotoSync::locked(
@@ -1149,21 +1149,9 @@ class People extends Base {
 					|| $request['knvb_id'] !== (string) \Rondo\Fields\Fields::get_for_post( $person_id, 'knvb_id' ) ) {
 					return PhotoSync::error( 'identity', 'Het gekoppelde profiel is gewijzigd.' );
 				}
-				$attachment = (int) get_post_thumbnail_id( $person_id );
-				if ( ! $attachment ) {
-					$outcome = 'absent';
-				} elseif ( PhotoSync::protects_photo( $person_id ) ) {
-					$outcome = 'manual_photo_protected';
-				} elseif ( get_post_type( $attachment ) !== 'attachment' || wp_get_post_parent_id( $attachment ) !== $person_id
-					|| ! \Rondo\Users\ProfileChangeLog::is_sportlink_photo( $person_id, $attachment ) ) {
-					$outcome = 'unverified_photo';
-				} else {
-					// Compare the previous ID so a concurrent replacement cannot be removed.
-					if ( ! delete_post_meta( $person_id, '_thumbnail_id', $attachment ) || get_post_thumbnail_id( $person_id ) ) {
-						return PhotoSync::error( 'changed', 'De profielfoto kon niet worden verwijderd.' );
-					}
-					\Rondo\Users\ProfileChangeLog::record_photo( $person_id, $attachment, 0, 'sportlink' );
-					$outcome = 'deleted';
+				$outcome = \Rondo\Media\SportlinkPhotoRemoval::remove( $person_id, $request['knvb_id'] );
+				if ( is_wp_error( $outcome ) ) {
+					return $outcome;
 				}
 				return rest_ensure_response(
 					[
