@@ -77,12 +77,23 @@ final class Rondo_Sync_Service {
 		if ( ! self::is_service( $user ) ) {
 			return $caps;
 		}
-		if ( ! self::$active || self::$authenticated !== $user->ID ) {
+		if ( self::$authenticated !== $user->ID ) {
+			return [];
+		}
+		// Club checks team and committee sections before WordPress matches a handler.
+		$sections = [
+			'teams'      => true,
+			'commissies' => true,
+		];
+		if ( ! self::$active && doing_filter( 'rest_pre_dispatch' ) ) {
+			return $sections;
+		}
+		if ( ! self::$active ) {
 			return [];
 		}
 
 		$route = self::$active->get_route();
-		$caps  = [ 'read' => true ];
+		$caps  = [ 'read' => true ] + $sections;
 		if ( str_starts_with( $route, '/wp/v2/users/me' ) ) {
 			return $caps;
 		}
