@@ -118,6 +118,39 @@ final class ProfileChangeLog {
 		return (int) $post_id;
 	}
 
+	/** Older imports have only the single-person photo audit entry as proof of origin. */
+	public static function is_sportlink_photo( int $person_id, int $attachment_id ): bool {
+		$owner = get_post_meta( $attachment_id, '_rondo_sportlink_photo_person', true );
+		if ( $owner !== '' ) {
+			return (int) $owner === $person_id;
+		}
+		$logs = get_posts(
+			[
+				'post_type'      => self::POST_TYPE,
+				'post_status'    => 'private',
+				'posts_per_page' => 1,
+				'fields'         => 'ids',
+				'orderby'        => 'ID',
+				'order'          => 'DESC',
+				'meta_query'     => [
+					[
+						'key'   => '_rondo_profile_change_type',
+						'value' => 'photo',
+					],
+					[
+						'key'   => '_rondo_profile_change_person_ids',
+						'value' => maybe_serialize( [ $person_id ] ),
+					],
+				],
+			]
+		);
+		if ( ! $logs || get_post_meta( $logs[0], '_rondo_profile_change_source', true ) !== 'sportlink' ) {
+			return false;
+		}
+		$changes = get_post_meta( $logs[0], '_rondo_profile_change_changes', true );
+		return ( $changes[0]['new_attachment_id'] ?? null ) === $attachment_id;
+	}
+
 	/** Log only a successfully saved photo, never a protected/skipped import. */
 	public static function record_photo( int $person_id, int $before, int $after, string $source ) {
 		return self::record(
@@ -129,7 +162,7 @@ final class ProfileChangeLog {
 					'field'             => 'photo',
 					'label'             => 'Profielfoto',
 					'old'               => $before ? 'Vorige foto' : 'Geen foto',
-					'new'               => 'Nieuwe foto opgeslagen',
+					'new'               => $after ? 'Nieuwe foto opgeslagen' : 'Geen foto',
 					'old_attachment_id' => $before,
 					'new_attachment_id' => $after,
 					'sync'              => false, // PhotoSync owns its own revision-bound queue.
