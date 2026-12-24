@@ -21,7 +21,7 @@
     "@icons-pack/react-simple-icons": "^13.8.0",
     "@sentry/react": "^11.6.0",
     "@tailwindcss/typography": "^0.5.19",
-    "@tailwindcss/vite": "^4.3.2",
+    "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.17.0",
     "@tanstack/react-table": "^8.21.3",
     "@tiptap/extension-image": "^3.35.3",
