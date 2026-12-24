@@ -346,9 +346,10 @@ retry_remote "${SCP_CMD[@]}" "$LOCAL_ARCHIVE" "$REMOTE_TARGET:$REMOTE_ARCHIVE"
 for helper in retain-assets.php; do
     retry_remote "${SCP_CMD[@]}" "$SCRIPT_DIR/$helper" "$REMOTE_TARGET:$RELEASE_ROOT/$RELEASE_ID-$helper"
 done
-for loader in rondo-00-release.php rondo-error-monitoring.php; do
+mu_plugins="$(python3 "$SCRIPT_DIR/atomic-release.py" --list-mu-plugins)"
+while IFS= read -r loader; do
     retry_remote "${SCP_CMD[@]}" "$PROJECT_ROOT/mu-plugins/$loader" "$REMOTE_TARGET:$RELEASE_ROOT/$RELEASE_ID-$loader"
-done
+done <<< "$mu_plugins"
 
 echo "Preparing and checking the inactive release..."
 remote_release prepare "$REMOTE_ARCHIVE" "$ARCHIVE_SHA" "$PRUNE_DELETED"

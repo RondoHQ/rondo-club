@@ -58,8 +58,9 @@ class AtomicReleaseTests(unittest.TestCase):
         archive = self.root / ('upload-' + identifier + '.tar.gz')
         with tarfile.open(archive, 'w:gz') as stream:
             stream.add(source or self.source, arcname='.')
-        for name, directory in [('retain-assets.php', 'bin'), ('rondo-00-release.php', 'mu-plugins'), ('rondo-error-monitoring.php', 'mu-plugins')]:
-            shutil.copy2(REPO / directory / name, self.root / (identifier + '-' + name))
+        shutil.copy2(REPO / 'bin/retain-assets.php', self.root / (identifier + '-retain-assets.php'))
+        for name in release.MU_PLUGINS:
+            shutil.copy2(REPO / 'mu-plugins' / name, self.root / (identifier + '-' + name))
         return archive, hashlib.sha256(archive.read_bytes()).hexdigest()
 
     def action(self, action, identifier='candidate', *args):
@@ -70,6 +71,51 @@ class AtomicReleaseTests(unittest.TestCase):
 
     def candidate(self, identifier='candidate'):
         return self.root / identifier / 'rondo-club'
+
+    def test_deploys_managed_mu_plugins_without_replacing_unrelated_files(self):
+        names = subprocess.check_output(
+            [sys.executable, REPO / 'bin/atomic-release.py', '--list-mu-plugins'], text=True
+        ).splitlines()
+        self.assertEqual(set(names), {p.name for p in (REPO / 'mu-plugins').glob('rondo-*.php')})
+        mu = self.wp / 'wp-content/mu-plugins'
+        mu.mkdir()
+        (mu / 'unrelated.php').write_text('keep')
+        (mu / 'rondo-admin-two-factor.php').write_text('previous')
+        self.action('prepare')
+        self.action('activate')
+        for name in names:
+            self.assertEqual((mu / name).read_bytes(), (REPO / 'mu-plugins' / name).read_bytes())
+        self.assertEqual((mu / 'unrelated.php').read_text(), 'keep')
+
+    def test_sync_origin_uses_server_address_and_limits_only_sync(self):
+        script = """define('ABSPATH', __DIR__);
+        function add_action($name, $callback, $priority, $args) {
+            if ($name === 'wp_authenticate_application_password_errors' && $args === 3) {
+                $GLOBALS['check'] = $callback;
+            }
+        }
+        require $argv[1];
+        function allowed($name, $id) {
+            $error = new class {
+                public $blocked = false;
+                public function add($code, $message) { $this->blocked = true; }
+            };
+            $GLOBALS['check']($error, null, ['name' => $name, 'uuid' => $id]);
+            return !$error->blocked;
+        }
+        $_SERVER['HTTP_X_FORWARDED_FOR'] = $_SERVER['HTTP_CF_CONNECTING_IP'] = '192.0.2.1';
+        $_SERVER['REMOTE_ADDR'] = '192.0.2.1';
+        if (allowed('rondo-sync', 'id')) exit(1);
+        define('RONDO_SYNC_SOURCE_IP', '192.0.2.1');
+        define('RONDO_SYNC_APP_UUID', 'id');
+        if (!allowed('rondo-sync', 'id')) exit(2);
+        $_SERVER['REMOTE_ADDR'] = '192.0.2.2';
+        if (allowed('renamed', 'id') || allowed('rondo-sync', 'new')) exit(3);
+        if (!allowed('other', 'different')) exit(4);
+        unset($_SERVER['REMOTE_ADDR']);
+        if (allowed('rondo-sync', 'id')) exit(5);
+        """
+        subprocess.run(['php', '-r', script, REPO / 'mu-plugins/rondo-sync-origin.php'], check=True)
 
     def test_prepare_never_changes_live_code_or_manifest_and_preserves_old_assets(self):
         (self.old / 'includes/deleted.php').write_text('<?php // retired')
