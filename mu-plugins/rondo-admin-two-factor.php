@@ -6,8 +6,43 @@
 defined( 'ABSPATH' ) || exit;
 
 function rondo_requires_admin_2fa( $user ) {
-	return $user instanceof WP_User && in_array( 'administrator', (array) $user->roles, true ) && ! get_option( 'rondo_is_demo_site', false );
+	return $user instanceof WP_User && in_array( 'administrator', (array) $user->roles, true );
 }
+
+// Showcase mail stays blocked. Only a Two Factor code for the pinned demo
+// administrator can use the local relay. No mail credentials live on demo.
+add_filter(
+	'two_factor_token_email_message',
+	static function ( $message, $token, $id ) {
+		if ( ! get_option( 'rondo_is_demo_site', false ) || ! get_option( 'rondo_demo_showcase_manifest', false ) ) {
+			return $message;
+		}
+		$user = get_userdata( $id );
+		if ( ! rondo_requires_admin_2fa( $user ) || ! preg_match( '/^[0-9]{8}$/D', $token ) ) {
+			return $message;
+		}
+		$relay = static function ( $pre, $atts ) use ( &$relay, $message, $token, $user ) {
+			remove_filter( 'pre_wp_mail', $relay, 2 );
+			if ( $pre !== false || $atts['message'] !== $message || array_values( (array) $atts['to'] ) !== [ $user->user_email ] ) {
+				return $pre;
+			}
+			$socket = stream_socket_client( 'unix:///run/rondo-demo-code.sock', $errno, $error, 2 );
+			if ( ! $socket ) {
+				return false;
+			}
+			stream_set_timeout( $socket, 10 );
+			$request = wp_json_encode( [ $user->user_email, $token ] ) . "\n";
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Unix socket, not a file.
+			$success = fwrite( $socket, $request ) === strlen( $request ) && fgets( $socket, 16 ) === "OK\n";
+			fclose( $socket );
+			return $success;
+		};
+		add_filter( 'pre_wp_mail', $relay, 2, 2 );
+		return $message;
+	},
+	PHP_INT_MAX,
+	3
+);
 
 // Bootstrap email codes without overriding a verified authenticator configuration.
 add_filter(
