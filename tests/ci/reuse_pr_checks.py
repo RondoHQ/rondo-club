@@ -10,7 +10,6 @@ REQUIRED_JOBS = {
     "Plan checks",
     "JavaScript lint and build",
     "PHP coding standards",
-    "Capacitor spike checks",
     "PHP tests",
     *(f"PHP tests (group {group}/3)" for group in range(1, 4)),
 }

@@ -87,23 +87,6 @@ jobs:
         run: node --test tests/js/error-monitoring.test.mjs tests/js/performance-monitoring.test.mjs tests/js/nonceRecovery.test.mjs tests/js/dashboardResponse.test.mjs tests/js/clubDirectoryAccess.test.mjs tests/js/peopleExport.test.mjs
       - run: npm run build
 
-  mobile-spike:
-    needs: check-plan
-    if: needs.check-plan.outputs.reuse != 'true'
-    name: Capacitor spike checks
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: mobile/package-lock.json
-      - run: npm ci --prefix mobile
-      - run: npm test --prefix mobile
-      - run: npm run sync --prefix mobile
-      - run: npm run prepare:pilot --prefix mobile
-
   php:
     needs: check-plan
     if: needs.check-plan.outputs.reuse != 'true'
@@ -225,13 +208,6 @@ jobs:
           composer test -- --group ci --override "groups: ci: tests/_output/ci-group.txt" --xml php-tests.xml
           python3 tests/ci/split_php_tests.py --group "${{ matrix.group }}" --verify-report tests/_output/php-tests.xml
 
-      - name: Test the opt-in mobile adapter in a development environment
-        if: matrix.group == 1
-        env:
-          WP_ENVIRONMENT_TYPE: local
-          WPBROWSER_LOOP_DEBUG: 1
-        run: vendor/bin/codecept run Wpunit MobileSpikeTest --xml mobile-tests.xml
-
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -239,7 +215,6 @@ jobs:
           name: php-tests-group-${{ matrix.group }}
           path: |
             tests/_output/php-tests.xml
-            tests/_output/mobile-tests.xml
             tests/_output/ci-group.txt
           retention-days: 7
 
@@ -283,7 +258,6 @@ jobs:
       - javascript
       - php
       - tests
-      - mobile-spike
     # Skipped checks are allowed only with verified identical PR evidence.
     if: >-
       !cancelled() &&
@@ -294,8 +268,7 @@ jobs:
       needs.build-release.result == 'success' &&
       needs.tests.result == 'success' &&
       (needs.check-plan.outputs.reuse == 'true' ||
-       (needs.javascript.result == 'success' && needs.php.result == 'success' &&
-        needs.mobile-spike.result == 'success'))
+       (needs.javascript.result == 'success' && needs.php.result == 'success'))
     uses: ./.github/workflows/_deploy-production.yml
     with:
       ref: ${{ needs.build-release.outputs.commit_sha }}

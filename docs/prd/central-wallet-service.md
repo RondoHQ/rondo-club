@@ -1,14 +1,13 @@
 # Centrale Wallet-uitgifte voor Rondo-clubs
 
 Datum: 6 september 2026. Status: ontwerpvoorstel; uitsluitend planning.
-Gerelateerd: [eerste apprelease](mobile-app-first-release.md).
 
 ## Voorgesteld model
 
 Rondo beheert één nieuw centraal Google Wallet-uitgeversaccount voor nieuwe clubs. Iedere club
 krijgt eigen pasontwerpen en een blijvende, onafhankelijke club-ID. Eén serverdienst doet de
 Google-aanroepen en ondertekent toevoeglinks. Clubsites bepalen wie welke pas mag ontvangen.
-De dienst werkt voor de website en voor de toekomstige app; publicatie van de app is geen voorwaarde.
+De website en de geïnstalleerde PWA gebruiken dezelfde dienst.
 
 Google beschrijft zowel één uitgever voor meerdere organisaties als afzonderlijke uitgevers onder
 centraal beheer. Eén uitgever is passend zolang clubs geen rechtstreekse Google-API-toegang krijgen.
@@ -42,7 +41,7 @@ Gecontroleerd in broncode, niet via een actuele productie-inventaris:
 
 ```mermaid
 sequenceDiagram
-    participant U as Lid in website of app
+    participant U as Lid op de website of in de PWA
     participant C as Eigen Rondo-clubsite
     participant W as Centrale Wallet-dienst
     participant G as Google Wallet
@@ -147,12 +146,11 @@ bijgewerkte bronversies; herstart nooit een oude wachtrij die ingetrokken passen
 Test terugschakelen vóór lokale credentials worden opgeruimd. Bestaande passen moeten ook bij
 storing van de centrale uitgiftedienst via de clubscanner controleerbaar blijven.
 
-## Apple Wallet en de iPhone-app
+## Apple Wallet
 
-Apple-uitgifte blijft voor de eerste app-pilot via de bestaande clubgenerator werken.
+De bestaande clubgenerator blijft Apple Wallet-passen uitgeven.
 De centrale dienst krijgt een providergrens zodat later ook Apple kan worden ondergebracht.
-Een Apple Developer-account ondersteunt registratie van Pass Type ID's en ondertekeningscertificaten;
-deze inrichting hoort naast de appregistratie bij hetzelfde ontwikkelaarsbeheer.
+Een Apple Developer-account ondersteunt registratie van Pass Type ID's en ondertekeningscertificaten.
 [Apple Wallet-certificaten](https://developer.apple.com/help/account/capabilities/create-wallet-identifiers-and-certificates)
 
 Behoud bij bestaande Apple-passen de combinatie passTypeIdentifier/serialNumber en juiste
