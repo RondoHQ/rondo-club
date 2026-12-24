@@ -127,7 +127,9 @@ def run(action, live, root, release_id, args):
         if candidate.exists():
             shutil.rmtree(candidate.parent)
         # Preserve existing host-only files; controlled code is replaced in staging.
-        excluded = {'.git', 'node_modules', 'tests', '.artifacts', '.bg-shell', 'certs', '.env'}
+        # Older releases contain the retired native app. Never inherit it as
+        # host-only data, including on deployments without --prune.
+        excluded = {'.git', 'node_modules', 'tests', '.artifacts', '.bg-shell', 'certs', '.env', 'mobile'}
         if prune == 'true':
             excluded.update(('includes', 'bin', 'src', 'vendor'))
         shutil.copytree(current, candidate, symlinks=True,

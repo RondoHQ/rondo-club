@@ -329,7 +329,7 @@ php "$SCRIPT_DIR/retain-assets.php" inventory "$SOURCE_DIR/dist"
 TAR_EXCLUDES=(
     --exclude='./.git' --exclude='./.github' --exclude='./.env'
     --exclude='./.claude' --exclude='./.agents' --exclude='./.codex'
-    --exclude='./.DS_Store' --exclude='./tests' --exclude='./release'
+    --exclude='./.DS_Store' --exclude='./tests' --exclude='./release' --exclude='./mobile'
     --exclude='./.impeccable' --exclude='./.husky' --exclude='./graphify-out'
     --exclude='./PRODUCT.md' --exclude='./DESIGN.md' --exclude='./CLAUDE.md'
     --exclude='./certs' --exclude='./dist/.asset-retention.json*'

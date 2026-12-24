@@ -117,6 +117,15 @@ class AtomicReleaseTests(unittest.TestCase):
         """
         subprocess.run(['php', '-r', script, REPO / 'mu-plugins/rondo-sync-origin.php'], check=True)
 
+    def test_retired_native_app_is_not_inherited_from_a_previous_release(self):
+        retired = self.old / 'mobile/pilot-plugin'
+        retired.mkdir(parents=True)
+        (retired / 'adapter.php').write_text('<?php // retired')
+        self.action('prepare')
+        self.assertFalse((self.candidate() / 'mobile').exists())
+        self.assertTrue((retired / 'adapter.php').is_file())
+        self.assertTrue((self.candidate() / 'dist/sw.js').is_file())
+
     def test_prepare_never_changes_live_code_or_manifest_and_preserves_old_assets(self):
         (self.old / 'includes/deleted.php').write_text('<?php // retired')
         self.action('prepare')
