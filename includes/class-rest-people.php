@@ -349,19 +349,30 @@ class People extends Base {
 			]
 		);
 
-		// Upload person photo with proper filename
 		register_rest_route(
 			'rondo/v1',
 			'/people/(?P<person_id>\d+)/photo',
 			[
-				'methods'             => \WP_REST_Server::CREATABLE,
-				'callback'            => [ $this, 'upload_person_photo' ],
-				'permission_callback' => [ $this, 'check_person_edit_permission' ],
-				'args'                => [
-					'person_id' => [
-						'validate_callback' => function ( $param ) {
-							return is_numeric( $param );
-						},
+				[
+					'methods'             => \WP_REST_Server::CREATABLE,
+					'callback'            => [ $this, 'upload_person_photo' ],
+					'args'                => [
+						'person_id' => [
+							'validate_callback' => static fn( $param ) => is_numeric( $param ),
+						],
+					],
+					'permission_callback' => [ $this, 'check_person_edit_permission' ],
+				],
+				[
+					'methods'             => \WP_REST_Server::DELETABLE,
+					'callback'            => [ $this, 'delete_person_photo' ],
+					'permission_callback' => fn( $request ) => current_user_can( 'manage_options' ) && $this->check_person_edit_permission( $request ),
+					'args'                => [
+						'knvb_id' => [
+							'type'      => 'string',
+							'required'  => true,
+							'minLength' => 1,
+						],
 					],
 				],
 			]
@@ -1128,6 +1139,30 @@ class People extends Base {
 		];
 	}
 
+	/** Remove the verified import and its unshared private files. */
+	public function delete_person_photo( $request ) {
+		$person_id = (int) $request->get_url_params()['person_id'];
+		return PhotoSync::locked(
+			$person_id,
+			static function () use ( $person_id, $request ) {
+				if ( ! $person_id || $person_id !== (int) $request['person_id'] || get_post_status( $person_id ) !== 'publish'
+					|| $request['knvb_id'] !== (string) \Rondo\Fields\Fields::get_for_post( $person_id, 'knvb_id' ) ) {
+					return PhotoSync::error( 'identity', 'Het gekoppelde profiel is gewijzigd.' );
+				}
+				$outcome = \Rondo\Media\SportlinkPhotoRemoval::remove( $person_id, $request['knvb_id'] );
+				if ( is_wp_error( $outcome ) ) {
+					return $outcome;
+				}
+				return rest_ensure_response(
+					[
+						'success' => true,
+						'outcome' => $outcome,
+					]
+				);
+			}
+		);
+	}
+
 	/**
 	 * Upload person photo with proper filename based on person's name
 	 *
@@ -1222,6 +1257,8 @@ class People extends Base {
 		}
 		if ( $source === 'manual' ) {
 			PhotoSync::queue( $person_id, (int) $attachment_id );
+		} else {
+			update_post_meta( $attachment_id, '_rondo_sportlink_photo_person', $person_id );
 		}
 		\Rondo\Users\ProfileChangeLog::record_photo( $person_id, $previous_attachment_id, (int) $attachment_id, $source === 'sportlink' ? 'sportlink' : 'rondo' );
 
@@ -3219,7 +3256,7 @@ class People extends Base {
 		$player_role_lookup = array_fill_keys( array_map( 'strval', \Rondo\Core\VolunteerStatus::get_player_roles() ), true );
 		$person_ids         = [];
 
-		update_meta_cache( 'post', $candidate_ids );
+		_prime_post_caches( $candidate_ids, false );
 
 		foreach ( $candidate_ids as $candidate_id ) {
 			$work_history            = \Rondo\Fields\Fields::get_for_post( (int) $candidate_id, 'work_history' );

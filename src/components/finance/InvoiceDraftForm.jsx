@@ -4,7 +4,7 @@ import { ArrowLeft, ChevronDown, Plus, Search, Trash2, X } from 'lucide-react';
 import { addDays, format, parseISO } from 'date-fns';
 import { useSearch } from '@/hooks/useDashboard';
 import { useFinanceSettings } from '@/hooks/useFinanceSettings';
-import RichTextEditor from '@/components/RichTextEditor';
+import RichTextEditor from '@/components/LazyRichTextEditor';
 import InvoiceContactPicker from '@/components/finance/InvoiceContactPicker';
 import InvoiceContactSave from '@/components/finance/InvoiceContactSave';
 

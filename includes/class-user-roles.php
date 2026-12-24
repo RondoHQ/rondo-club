@@ -43,6 +43,8 @@ class UserRoles {
 		'communicatie'        => 'Communicatieplanning',
 		'enquetes'            => 'Enquêtes beheren',
 		'enquete_resultaten'  => 'Enquêteresultaten bekijken en exporteren',
+		'evenementenbeheer'   => 'Evenementenbeheer',
+		'evenementenkassa'    => 'Evenementenkassa',
 		'kassaomzet'          => 'Kassaomzet bekijken',
 		'rondo_alv_manage'    => 'ALV-stemmingen beheren',
 		'rondo_alv_edit'      => 'ALV-pagina’s redigeren',

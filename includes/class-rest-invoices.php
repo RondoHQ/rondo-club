@@ -17,6 +17,8 @@ use Rondo\Finance\PublicPaymentPage;
 use Rondo\Finance\RabobankOAuth;
 use Rondo\Finance\RabobankPayment;
 use Rondo\Finance\MolliePayment;
+use Rondo\Finance\MolliePaymentLinks;
+use Rondo\Finance\MollieWebhook;
 use Rondo\Finance\FinanceServices;
 use Rondo\Config\FinanceConfig;
 use Rondo\Fields\NativeFieldStorage;
@@ -91,7 +93,7 @@ class Invoices extends Base {
 						'invoice_type' => [
 							'required'          => false,
 							'sanitize_callback' => 'sanitize_key',
-							'validate_callback' => static fn( $value ): bool => empty( $value ) || in_array( $value, [ 'membership', 'discipline', 'manual', 'tournament' ], true ),
+							'validate_callback' => static fn( $value ): bool => empty( $value ) || in_array( $value, [ 'membership', 'discipline', 'manual', 'tournament', 'ticket' ], true ),
 						],
 					],
 				],
@@ -159,7 +161,7 @@ class Invoices extends Base {
 						'invoice_type' => [
 							'required'          => false,
 							'validate_callback' => function ( $param ) {
-								return empty( $param ) || in_array( $param, [ 'manual', 'discipline', 'membership', 'tournament' ], true );
+								return empty( $param ) || in_array( $param, [ 'manual', 'discipline', 'membership', 'tournament', 'ticket' ], true );
 							},
 						],
 					],
@@ -203,7 +205,7 @@ class Invoices extends Base {
 						'type'         => [
 							'default'           => '',
 							'validate_callback' => function ( $param ) {
-								return empty( $param ) || in_array( $param, [ 'membership', 'discipline', 'manual', 'tournament' ], true );
+								return empty( $param ) || in_array( $param, [ 'membership', 'discipline', 'manual', 'tournament', 'ticket' ], true );
 							},
 						],
 						'payment_plan' => [
@@ -458,6 +460,17 @@ class Invoices extends Base {
 						],
 					],
 				],
+			]
+		);
+
+		// Sign off received payments that did not match the invoice
+		register_rest_route(
+			'rondo/v1',
+			'/invoices/(?P<id>\d+)/close-payment-reviews',
+			[
+				'methods'             => \WP_REST_Server::CREATABLE,
+				'callback'            => [ $this, 'close_payment_reviews' ],
+				'permission_callback' => [ $this, 'check_financieel_permission' ],
 			]
 		);
 
@@ -803,13 +816,13 @@ class Invoices extends Base {
 	 */
 	public function get_next_invoice_number( $request ) {
 		$invoice_type = sanitize_key( (string) ( $request->get_param( 'invoice_type' ) ?: 'manual' ) );
-		if ( ! in_array( $invoice_type, [ 'manual', 'discipline', 'membership', 'tournament' ], true ) ) {
+		if ( ! in_array( $invoice_type, [ 'manual', 'discipline', 'membership', 'tournament', 'ticket' ], true ) ) {
 			$invoice_type = 'manual';
 		}
 
 		return rest_ensure_response(
 			[
-				'invoice_number' => InvoiceNumbering::generate_next( $invoice_type ),
+				'invoice_number' => InvoiceNumbering::generate_next( $invoice_type, false ),
 			]
 		);
 	}
@@ -939,7 +952,9 @@ class Invoices extends Base {
 		}
 
 		// Execute query
-		$query    = new \WP_Query( $args );
+		$query   = new \WP_Query( $args );
+		$persons = NativeFieldStorage::read_post_columns( 'rondo_invoice', wp_list_pluck( $query->posts, 'ID' ), [ 'person' ] );
+		_prime_post_caches( array_unique( array_filter( array_map( 'intval', array_column( $persons, 'person' ) ) ) ), false );
 		$invoices = array_map( [ $this, 'format_invoice' ], $query->posts );
 
 		return rest_ensure_response( $invoices );
@@ -1214,6 +1229,17 @@ class Invoices extends Base {
 			);
 		}
 
+		// A test send may have issued a link. Deleting the invoice removes the only trace of it.
+		( new MolliePayment() )->archive_payment_links( $invoice_id );
+		if ( MolliePaymentLinks::open_ids( $invoice_id )
+			&& FinanceServices::mollie()->get_mollie_api_key_for_account( MolliePaymentLinks::account_id( $invoice_id ) ) !== '' ) {
+			return new \WP_Error(
+				'payment_link_open',
+				__( 'De betaallink van dit concept kon niet worden gesloten. Probeer het later opnieuw.', 'rondo' ),
+				[ 'status' => 502 ]
+			);
+		}
+
 		// Clean up PDF file from disk
 		$this->clear_pdf( $invoice_id );
 
@@ -1221,7 +1247,6 @@ class Invoices extends Base {
 		$this->clear_qr_code( $invoice_id );
 
 		// Clear payment provider data
-		delete_post_meta( $invoice_id, '_mollie_payment_link_id' );
 		delete_post_meta( $invoice_id, '_rabobank_payment_request_id' );
 
 		// Reset linked discipline cases (is_charged back to empty)
@@ -1348,9 +1373,11 @@ class Invoices extends Base {
 			delete_post_meta( $invoice_id, '_manually_marked_unpaid_at' );
 			delete_post_meta( $invoice_id, '_manually_marked_unpaid_by' );
 
+			// Archive the links before forgetting them, so the invoice cannot be paid twice.
+			( new MolliePayment() )->archive_payment_links( $invoice_id );
+
 			// Remove payment artifacts (link/QR/provider IDs).
 			\Rondo\Fields\Fields::update_for_post( $invoice_id, 'payment_link', '' );
-			delete_post_meta( $invoice_id, '_mollie_payment_link_id' );
 			delete_post_meta( $invoice_id, '_rabobank_payment_request_id' );
 			$this->clear_qr_code( $invoice_id );
 		}
@@ -1369,7 +1396,6 @@ class Invoices extends Base {
 			// Remove payment artifacts (link/QR/provider IDs). The _payment_token is kept so the
 			// public payment page can show a "vervallen" message instead of a broken-link error.
 			\Rondo\Fields\Fields::update_for_post( $invoice_id, 'payment_link', '' );
-			delete_post_meta( $invoice_id, '_mollie_payment_link_id' );
 			delete_post_meta( $invoice_id, '_rabobank_payment_request_id' );
 			$this->clear_qr_code( $invoice_id );
 		} elseif ( $invoice->post_status === 'rondo_cancelled' ) {
@@ -1616,7 +1642,7 @@ class Invoices extends Base {
 		$id      = (int) $request->get_param( 'id' );
 		$reports = get_post_meta( $id, \Rondo\Twelve\BusinessclubInvoicing::REPORTS, true );
 		if ( ! $reports ) {
-			return $this->send_invoice_unlocked( $request );
+			return $this->send_invoice_once( $request );
 		}
 		foreach ( (array) $reports as $report_id ) {
 			if ( (int) get_post_meta( $report_id, \Rondo\Twelve\BusinessclubInvoicing::CLAIM, true ) !== $id
@@ -1636,10 +1662,15 @@ class Invoices extends Base {
 			return new \WP_Error( 'twelve_send_busy', 'Deze factuur wordt al verstuurd.', [ 'status' => 409 ] );
 		}
 		try {
-			return $this->send_invoice_unlocked( $request );
+			return $this->send_invoice_once( $request );
 		} finally {
 			delete_option( $key );
 		}
+	}
+
+	/** A second click, or the scheduled sender, waits and then finds that the invoice is no longer a draft. */
+	private function send_invoice_once( $request ) {
+		return MolliePaymentLinks::locked( (int) $request->get_param( 'id' ), fn() => $this->send_invoice_unlocked( $request ) );
 	}
 
 	private function send_invoice_unlocked( $request ) {
@@ -1691,13 +1722,20 @@ class Invoices extends Base {
 
 		if ( $invoice_kind === 'credit' ) {
 			// Credit invoices should not create payment links; they represent a financial adjustment.
-			delete_post_meta( $invoice_id, '_mollie_payment_link_id' );
+			( new MolliePayment() )->archive_payment_links( $invoice_id );
 			delete_post_meta( $invoice_id, '_rabobank_payment_request_id' );
 			\Rondo\Fields\Fields::update_for_post( $invoice_id, 'payment_link', '' );
 			$this->clear_qr_code( $invoice_id );
 		} elseif ( $invoice_type === 'membership' ) {
-			// Membership invoices: QR points to /betaling/{token} plan selection page.
+			// Membership invoices: QR points to /betaling/{token} plan selection page, or to a
+			// direct link when installments are disabled for this invoice.
 			$payment_url = \Rondo\Fields\Fields::get_for_post( $invoice_id, 'payment_link' );
+			if ( empty( $payment_url ) && FinanceServices::mollie()->get_active_payment_provider() === 'mollie' ) {
+				$payment_url = ( new MolliePayment() )->create_payment_link( $invoice_id );
+				if ( is_wp_error( $payment_url ) ) {
+					return $payment_url;
+				}
+			}
 			if ( ! empty( $payment_url ) ) {
 				$qr_result = \Rondo\Finance\QrCodeGenerator::generate( $payment_url, $invoice_id );
 				if ( is_wp_error( $qr_result ) ) {
@@ -2117,12 +2155,7 @@ class Invoices extends Base {
 		$active_provider = FinanceServices::mollie()->get_active_payment_provider();
 
 		if ( $active_provider === 'mollie' ) {
-			// Clear Mollie payment link ID to bypass idempotency and force a new payment link
-			delete_post_meta( $invoice_id, '_mollie_payment_link_id' );
-			\Rondo\Fields\Fields::update_for_post( $invoice_id, 'payment_link', '' );
-
-			$mollie_payment = new MolliePayment();
-			$result         = $mollie_payment->create_payment_link( $invoice_id );
+			$result = MolliePaymentLinks::locked( $invoice_id, fn() => $this->replace_payment_link( $invoice_id ) );
 			if ( is_wp_error( $result ) ) {
 				return $result;
 			}
@@ -2161,6 +2194,48 @@ class Invoices extends Base {
 		return rest_ensure_response( $this->format_invoice_detail( $invoice ) );
 	}
 
+	/** Mark received payments that did not match the invoice as dealt with. */
+	public function close_payment_reviews( \WP_REST_Request $request ) {
+		$invoice = get_post( (int) $request->get_param( 'id' ) );
+		if ( ! $invoice || $invoice->post_type !== 'rondo_invoice' ) {
+			return new \WP_Error( 'invoice_not_found', __( 'Factuur niet gevonden.', 'rondo' ), [ 'status' => 404 ] );
+		}
+		$result = MolliePaymentLinks::locked( $invoice->ID, static fn() => MolliePaymentLinks::close_reviews( $invoice->ID ) );
+		return is_wp_error( $result ) ? $result : rest_ensure_response( $this->format_invoice_detail( $invoice ) );
+	}
+
+	/**
+	 * Replace the payment link of an unpaid invoice.
+	 *
+	 * @return string|\WP_Error New payment URL.
+	 */
+	private function replace_payment_link( int $invoice_id ) {
+		$synced = ( new MollieWebhook() )->sync_open_links( $invoice_id );
+		if ( is_wp_error( $synced ) ) {
+			return $synced;
+		}
+		if ( $synced ) {
+			return new \WP_Error( 'payment_received', __( 'Er blijkt al een betaling te zijn ontvangen. Vernieuw de pagina om de actuele stand te zien.', 'rondo' ), [ 'status' => 409 ] );
+		}
+
+		// Members choose a plan and pay installments through the payment page, so keep it. A paid plan
+		// that was reopened by hand, for example after a chargeback, needs a link for the whole amount.
+		$reopened = MolliePaymentLinks::is_plan_complete( $invoice_id );
+		$token    = (string) get_post_meta( $invoice_id, '_payment_token', true );
+		if ( ! $reopened && $token !== '' && ! get_post_meta( $invoice_id, '_disable_installments', true ) ) {
+			$url = home_url( '/betaling/' . $token );
+			\Rondo\Fields\Fields::update_for_post( $invoice_id, 'payment_link', $url );
+			return $url;
+		}
+		if ( ! $reopened && MolliePaymentLinks::has_paid_installment( $invoice_id ) ) {
+			return new \WP_Error( 'installment_paid', __( 'Er zijn al termijnen betaald. Een link voor het volledige bedrag zou te veel in rekening brengen.', 'rondo' ), [ 'status' => 409 ] );
+		}
+
+		MolliePaymentLinks::retire_all( $invoice_id );
+		\Rondo\Fields\Fields::update_for_post( $invoice_id, 'payment_link', '' );
+		return ( new MolliePayment() )->create_payment_link( $invoice_id );
+	}
+
 	/**
 	 * Toggle installments disabled flag for a membership invoice.
 	 *
@@ -2178,10 +2253,28 @@ class Invoices extends Base {
 		$disabled = (bool) $request->get_param( 'disabled' );
 
 		if ( $disabled ) {
+			$cleared = MolliePaymentLinks::locked(
+				$invoice_id,
+				static function () use ( $invoice_id ) {
+					$synced = ( new MollieWebhook() )->sync_open_links( $invoice_id );
+					if ( is_wp_error( $synced ) ) {
+						return $synced;
+					}
+					if ( $synced || MolliePaymentLinks::has_paid_installment( $invoice_id ) ) {
+						return new \WP_Error( 'installment_paid', __( 'Er zijn al termijnen betaald. Termijnbetaling kan niet meer worden uitgeschakeld.', 'rondo' ), [ 'status' => 409 ] );
+					}
+					return PublicPaymentPage::clear_plan( $invoice_id )
+						?: new \WP_Error( 'mollie_archive_failed', __( 'De bestaande betaallink kon niet worden gesloten. Probeer het later opnieuw.', 'rondo' ), [ 'status' => 502 ] );
+				}
+			);
+			if ( is_wp_error( $cleared ) ) {
+				return $cleared;
+			}
 			update_post_meta( $invoice_id, '_disable_installments', '1' );
 			// Clear betaling page token — send_invoice() creates a direct Mollie link instead.
 			delete_post_meta( $invoice_id, '_payment_token' );
 			\Rondo\Fields\Fields::update_for_post( $invoice_id, 'payment_link', '' );
+			$this->clear_qr_code( $invoice_id );
 		} else {
 			delete_post_meta( $invoice_id, '_disable_installments' );
 			// Generate betaling page token so member can choose a payment plan.
@@ -2361,6 +2454,14 @@ class Invoices extends Base {
 		\Rondo\Fields\Fields::update_for_post( $invoice_id, 'line_items', $updated_line_items );
 		\Rondo\Fields\Fields::update_for_post( $invoice_id, 'total_amount', $new_total );
 
+		// A direct link asks for the old total; the next send, reminder or the button creates a new one.
+		if ( get_post_meta( $invoice_id, '_mollie_payment_link_id', true ) ) {
+			( new MolliePayment() )->archive_payment_links( $invoice_id );
+			$token = (string) get_post_meta( $invoice_id, '_payment_token', true );
+			\Rondo\Fields\Fields::update_for_post( $invoice_id, 'payment_link', $token !== '' ? home_url( '/betaling/' . $token ) : '' );
+			$this->clear_qr_code( $invoice_id );
+		}
+
 		// Existing PDF contains outdated totals; force explicit regeneration.
 		$this->clear_pdf( $invoice_id );
 
@@ -2470,7 +2571,7 @@ class Invoices extends Base {
 		}
 
 		// Clear Mollie payment data
-		delete_post_meta( $invoice_id, '_mollie_payment_link_id' );
+		( new MolliePayment() )->archive_payment_links( $invoice_id );
 		\Rondo\Fields\Fields::update_for_post( $invoice_id, 'payment_link', '' );
 
 		// Clear Mollie payment detail meta (stored by webhook on payment confirmation)
@@ -3062,6 +3163,9 @@ class Invoices extends Base {
 		$invoice['mollie_dashboard_url']    = (string) get_post_meta( $post->ID, '_mollie_dashboard_url', true ) ?: null;
 		$invoice['mollie_consumer_name']    = (string) get_post_meta( $post->ID, '_mollie_consumer_name', true ) ?: null;
 		$invoice['mollie_consumer_account'] = (string) get_post_meta( $post->ID, '_mollie_consumer_account', true ) ?: null;
+
+		// Received payments that did not match what was owed.
+		$invoice['payment_reviews'] = array_values( MolliePaymentLinks::reviews( $post->ID ) );
 
 		// Manual payment audit trail.
 		$invoice['manually_marked_paid_at'] = (string) get_post_meta( $post->ID, '_manually_marked_paid_at', true ) ?: null;

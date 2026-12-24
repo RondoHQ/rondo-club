@@ -39,22 +39,37 @@ class InstallmentPaymentService {
 	 * creates the payment link via the Mollie API, and stores the results
 	 * (payment link ID, checkout URL, reverse-lookup meta) back on the invoice.
 	 *
-	 * For the `full` plan (no installment meta written by write_installment_meta),
+	 * For the `full` plan without a stored installment amount,
 	 * the amount falls back to the native field total_amount field.
+	 *
+	 * An unpaid link that was issued earlier for the same amount is returned again, so that
+	 * one installment never has several payable links.
 	 *
 	 * @param int $invoice_id         Invoice post ID.
 	 * @param int $installment_number Which installment to create (1-based).
 	 * @return string|\WP_Error Mollie checkout URL on success, WP_Error on failure.
 	 */
 	public static function create_payment( int $invoice_id, int $installment_number ): string|\WP_Error {
+		return MolliePaymentLinks::locked(
+			$invoice_id,
+			static fn() => self::create_payment_locked( $invoice_id, $installment_number )
+		);
+	}
+
+	private static function create_payment_locked( int $invoice_id, int $installment_number ): string|\WP_Error {
+		if ( get_post_status( $invoice_id ) === 'rondo_paid' || get_post_meta( $invoice_id, '_installment_' . $installment_number . '_status', true ) === 'betaald' ) {
+			return new \WP_Error( 'installment_paid', 'Deze termijn is al betaald.', [ 'status' => 409 ] );
+		}
+
 		// Guard: Mollie API key must be configured.
 		$mollie     = FinanceServices::mollie();
 		$account_id = (string) get_post_meta( $invoice_id, '_payment_account_id', true );
 		if ( $account_id === '' ) {
 			$account_id = $mollie->get_default_mollie_account_id( 'membership' );
 		}
-		$api_key = $mollie->get_mollie_api_key_for_account( $account_id );
-		if ( empty( $api_key ) ) {
+		try {
+			$client = MollieClient::for_account( $account_id );
+		} catch ( \RuntimeException $e ) {
 			return new \WP_Error( 'mollie_not_configured', 'Voor deze contributiefactuur is geen Mollie API-sleutel geconfigureerd.' );
 		}
 
@@ -64,16 +79,19 @@ class InstallmentPaymentService {
 		$count = max( 1, $count ); // Floor at 1.
 		$token = get_post_meta( $invoice_id, '_payment_token', true );
 
-		// Calculate amount.
-		// For multi-installment plans, use stored per-installment amounts.
-		// For the full plan, use native field total_amount (no admin fee for full plan).
-		$installment_amount = get_post_meta( $invoice_id, '_installment_' . $installment_number . '_amount', true );
-		if ( $installment_amount !== '' && $installment_amount !== false ) {
-			$admin_fee = (float) get_post_meta( $invoice_id, '_installment_' . $installment_number . '_admin_fee', true );
-			$amount    = (float) $installment_amount + $admin_fee;
-		} else {
-			// Full plan — no admin fee, use total amount directly.
-			$amount = (float) \Rondo\Fields\Fields::get_for_post( $invoice_id, 'total_amount' );
+		// Installment amount including admin fee; the full plan falls back to the invoice total.
+		$amount = MolliePaymentLinks::due_amount( $invoice_id, $installment_number );
+
+		$existing_id  = (string) get_post_meta( $invoice_id, '_installment_' . $installment_number . '_mollie_payment_id', true );
+		$existing_url = (string) get_post_meta( $invoice_id, '_installment_' . $installment_number . '_payment_link', true );
+		if ( $existing_id !== '' ) {
+			$reusable = MolliePaymentLinks::is_reusable( $invoice_id, $existing_id, $installment_number, $amount, $account_id );
+			if ( is_wp_error( $reusable ) ) {
+				return $reusable;
+			}
+			if ( $reusable && $existing_url !== '' ) {
+				return $existing_url;
+			}
 		}
 
 		// Build description.
@@ -102,22 +120,18 @@ class InstallmentPaymentService {
 
 		// Create payment link via Mollie Payment Links API (persistent, no expiry).
 		try {
-			$mollie_client = new MollieClient( $api_key );
-			$mollie        = $mollie_client->get();
-			$payment_link  = MollieClient::with_retry(
-				fn() => $mollie->paymentLinks->create( $payload )
+			$payment_link = MollieClient::with_retry(
+				fn() => $client->paymentLinks->create( $payload )
 			);
-		} catch ( \Mollie\Api\Exceptions\ApiException $e ) {
+		} catch ( \Mollie\Api\Exceptions\MollieException $e ) {
 			error_log( 'Mollie API exception (installment ' . $installment_number . '): ' . $e->getMessage() );
 			return new \WP_Error( 'mollie_api_error', $e->getMessage() );
 		}
 
-		// Store payment link results on invoice (raw WP meta).
+		// Store payment link results on invoice (raw WP meta), the webhook lookup first.
+		MolliePaymentLinks::remember( $invoice_id, $payment_link->id, $installment_number, $amount, $account_id );
 		update_post_meta( $invoice_id, '_installment_' . $installment_number . '_mollie_payment_id', $payment_link->id );
 		update_post_meta( $invoice_id, '_installment_' . $installment_number . '_payment_link', $payment_link->getCheckoutUrl() );
-
-		// Reverse-lookup meta for O(1) webhook matching.
-		update_post_meta( $invoice_id, '_mollie_pid_' . $payment_link->id, $installment_number );
 
 		return $payment_link->getCheckoutUrl();
 	}

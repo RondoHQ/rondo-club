@@ -12,6 +12,7 @@ const INVOICE_TYPES = [
   { value: 'discipline', label: 'Tuchtzaken' },
   { value: 'manual', label: 'Handmatig' },
   { value: 'tournament', label: 'Toernooien' },
+  { value: 'ticket', label: 'Kaartverkoop' },
 ];
 
 const dateFormatter = new Intl.DateTimeFormat('nl-NL', { day: 'numeric', month: 'short' });

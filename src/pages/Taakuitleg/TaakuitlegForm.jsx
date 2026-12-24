@@ -10,7 +10,7 @@ import {
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { ContentLoadingSpinner } from '@/components/LoadingSpinner';
 import { decodeHtml } from '@/utils/formatters';
-import RichTextEditor from '@/components/RichTextEditor';
+import RichTextEditor from '@/components/LazyRichTextEditor';
 import QrPrintModal from './QrPrintModal';
 
 const publicUrl = (slug) => `${window.location.origin}/uitleg/${slug}`;

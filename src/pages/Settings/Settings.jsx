@@ -9,9 +9,10 @@ import api, { prmApi, wpApi } from '@/api/client';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import PersonAvatar from '@/components/PersonAvatar';
 import TabButton from '@/components/TabButton';
+import LoginStatistics from './LoginStatistics';
 import FinanceSettings from '@/pages/Finance/FinanceSettings';
 import VOGSettings from '@/pages/VOG/VOGSettings';
-import RichTextEditor from '@/components/RichTextEditor';
+import RichTextEditor from '@/components/LazyRichTextEditor';
 import { useClothingSettings, useUpdateClothingSettings } from '@/hooks/useClothing';
 import { canAccessFeature } from '@/utils/featureToggles';
 import { decodeHtml } from '@/utils/formatters';
@@ -2688,6 +2689,8 @@ function GebruikersTab() {
           {provisionMessage.text}
         </div>
       )}
+
+      <LoginStatistics />
 
       {/* Active users */}
       <div className="card p-6">

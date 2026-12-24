@@ -51,8 +51,7 @@ class VOGRequirement {
 		$rules      = self::rules();
 		$histories  = [];
 		$legacy_ids = [];
-		$columns    = [ 'team', 'entity_type', 'start_date', 'end_date', 'is_current', 'job_title' ];
-		foreach ( \Rondo\Core\WorkHistory::positions_by_person( $person_ids, $columns ) as $person_id => $history ) {
+		foreach ( \Rondo\Core\WorkHistory::positions_by_person( $person_ids, \Rondo\Core\WorkHistory::POSITION_COLUMNS ) as $person_id => $history ) {
 			if ( ! is_array( $history ) || ! $history ) {
 				continue;
 			}

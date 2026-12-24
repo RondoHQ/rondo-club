@@ -172,6 +172,31 @@ class MembershipPassApple {
 		];
 	}
 
+	public function generate_for_ticket( array $data ): string {
+		if ( ! $this->is_configured() ) {
+			return '';
+		}
+		try {
+			$pass = new PKPass( $this->get_cert_path(), $this->get_cert_password() );
+			$pass->setData(
+				[
+					'formatVersion'      => 1,
+					'passTypeIdentifier' => $this->get_pass_type_identifier(),
+					'teamIdentifier'     => $this->get_team_identifier(),
+					'organizationName'   => $this->get_organization_name(),
+					'logoText'           => $this->get_organization_name(),
+					'foregroundColor'    => 'rgb(255,255,255)',
+					'labelColor'         => 'rgb(255,255,255)',
+					'backgroundColor'    => $this->get_background_color(),
+				] + $data
+			);
+			$this->add_default_images( $pass, 0 );
+			return (string) $pass->create( false );
+		} catch ( \Throwable $error ) {
+			return '';
+		}
+	}
+
 	/** Generate an Apple Wallet pass for one reusable guest slot. */
 	public function generate_for_guest( int $guest_pass_id ) {
 		if ( ! class_exists( PKPass::class ) ) {

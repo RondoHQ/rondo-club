@@ -20,7 +20,7 @@ class EntreeAccountTest extends RondoTestCase {
 		( new UserRoles() )->register_role();
 		$this->user_id = self::factory()->user->create( [ 'role' => UserRoles::ENTREE_ROLE ] );
 		wp_set_current_user( $this->user_id );
-		$this->bootRestControllers( [ AccessEvents::class, MembershipPasses::class, UserSettings::class, Api::class ] );
+		$this->bootRestControllers( [ AccessEvents::class, MembershipPasses::class, UserSettings::class, Api::class, \Rondo\REST\TicketEvents::class ] );
 	}
 
 	public function test_account_has_no_member_link_or_general_data_capabilities(): void {
@@ -43,7 +43,7 @@ class EntreeAccountTest extends RondoTestCase {
 	}
 
 	public function test_only_scanner_routes_and_methods_are_accessible(): void {
-		foreach ( [ '/rondo/v1/version', '/rondo/v1/access-events/matches' ] as $route ) {
+		foreach ( [ '/rondo/v1/version', '/rondo/v1/ticket-stations', '/rondo/v1/access-events/matches' ] as $route ) {
 			$this->assertSame( 200, rest_do_request( $route )->get_status(), $route );
 		}
 		foreach ( [
@@ -52,6 +52,10 @@ class EntreeAccountTest extends RondoTestCase {
 			'/wp/v2/teams',
 			'/wp/v2/media',
 			'/rondo/v1/dashboard',
+			'/rondo/v1/ticket-events',
+			'/rondo/v1/ticket-events/1/orders',
+			'/rondo/v1/ticket-desk',
+			'/rondo/v1/ticket-orders/1/refund',
 			'/rondo/v1/search',
 			'/rondo/v1/access-events',
 			'/rondo/v1/fees',
@@ -66,6 +70,8 @@ class EntreeAccountTest extends RondoTestCase {
 		}
 		$this->assertSame( 403, rest_do_request( new \WP_REST_Request( 'POST', '/rondo/v1/user/me' ) )->get_status() );
 		$this->assertSame( 403, rest_do_request( new \WP_REST_Request( 'GET', '/rondo/v1/access-events/select' ) )->get_status() );
+		$this->assertSame( 400, rest_do_request( new \WP_REST_Request( 'POST', '/rondo/v1/ticket-stations/recover' ) )->get_status() );
+		$this->assertSame( 403, rest_do_request( new \WP_REST_Request( 'GET', '/rondo/v1/ticket-stations/recover' ) )->get_status() );
 		// The allowed selection route reaches normal parameter validation.
 		$this->assertSame( 400, rest_do_request( new \WP_REST_Request( 'POST', '/rondo/v1/access-events/select' ) )->get_status() );
 	}

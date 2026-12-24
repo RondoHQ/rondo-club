@@ -268,7 +268,7 @@ class FamilyGroupingService {
 				]
 				);
 			$person_ids = $query->posts;
-			update_meta_cache( 'post', $person_ids );
+			_prime_post_caches( $person_ids, false );
 		}
 
 		$families    = [];

@@ -396,7 +396,7 @@ class AccountSwitcher {
 		add_filter( 'auth_cookie_expiration', $lifetime );
 		wp_set_auth_cookie( $user_id, false, is_ssl(), $token );
 		remove_filter( 'auth_cookie_expiration', $lifetime );
-		do_action( 'wp_login', $user->user_login, $user );
+		do_action( 'wp_login', $user->user_login, $user, 'rondo_account_switch' );
 		return [ 'redirect_url' => home_url( '/' ) ];
 	}
 

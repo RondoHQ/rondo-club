@@ -7,6 +7,7 @@
 
 namespace Rondo\People;
 
+use Rondo\Core\PersonDerivedCache;
 use Rondo\Core\VolunteerStatus;
 use Rondo\Fields\Fields;
 
@@ -140,7 +141,7 @@ final class RoleEngagements {
 
 	/** Current, permission-filtered counts; one person may occur in multiple categories. */
 	public static function statistics(): array {
-		$ids = get_posts(
+		$ids  = get_posts(
 			[
 				'post_type'        => 'person',
 				'post_status'      => 'publish',
@@ -149,7 +150,13 @@ final class RoleEngagements {
 				'suppress_filters' => false,
 			]
 			);
-		update_meta_cache( 'post', $ids );
+		$rows = PersonDerivedCache::remember( 'role_engagements', $ids, static fn() => self::count_roles( $ids ) );
+		return [ 'as_of' => current_datetime()->format( DATE_ATOM ) ] + $rows;
+	}
+
+	/** Count the current roles of these people. */
+	private static function count_roles( array $ids ): array {
+		_prime_post_caches( $ids, false );
 		$totals   = [];
 		$entities = [];
 		foreach ( $ids as $id ) {
@@ -179,7 +186,6 @@ final class RoleEngagements {
 		}
 		usort( $by_entity, static fn( $a, $b ) => strnatcasecmp( $a['name'], $b['name'] ) );
 		return [
-			'as_of'     => current_datetime()->format( DATE_ATOM ),
 			'totals'    => self::counts( $totals ),
 			'by_entity' => $by_entity,
 		];

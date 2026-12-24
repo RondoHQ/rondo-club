@@ -145,17 +145,24 @@ class CreditSepaExportTest extends RondoTestCase {
 		$payment->details = $details;
 		$link             = new class( $payment ) {
 			public int $calls = 0;
-			public function __construct( private object $payment ) {}
+			public object $amount;
+			public function __construct( private object $payment ) {
+				$this->amount = (object) [
+					'currency' => 'EUR',
+					'value'    => '40.00',
+				];
+			}
 			public function payments(): array {
 				++$this->calls;
 				return [ $this->payment ];
 			}
 		};
 		$handler          = ( new \ReflectionClass( MollieWebhook::class ) )->newInstanceWithoutConstructor();
-		$method           = new \ReflectionMethod( MollieWebhook::class, 'handle_installment_paid' );
-		$method->setAccessible( true );
-		$method->invoke( $handler, $source, $n, 'pl_fixture', $link );
-		$method->invoke( $handler, $source, $n, 'pl_fixture', $link );
+		$method           = new \ReflectionMethod( MollieWebhook::class, 'apply_payment' );
+		update_post_meta( $source, '_mollie_pid_pl_fixture_' . $n, $n );
+		update_post_meta( $source, '_installment_' . $n . '_amount', 40 );
+		$method->invoke( $handler, $source, 'pl_fixture_' . $n, $link );
+		$method->invoke( $handler, $source, 'pl_fixture_' . $n, $link );
 		$this->assertSame( 1, $link->calls, 'Duplicate webhooks must not fetch or replace payer details.' );
 		return $link;
 	}

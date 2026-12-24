@@ -60,6 +60,43 @@ class AccessEventTest extends RondoTestCase {
 		$this->assertStringNotContainsString( 'TEST123', wp_json_encode( get_post_meta( $admission_id ) ) );
 	}
 
+	public function test_continuous_scans_recover_only_the_original_attempt_without_recounting(): void {
+		$user = self::factory()->user->create( [ 'role' => 'rondo_toegangscontrole' ] );
+		wp_set_current_user( $user );
+		$person             = $this->createPerson( [ 'post_title' => 'Proeflid' ], [ 'type-lid' => 'Bondslid' ] );
+		$match              = $this->home_match();
+		$match['starts_at'] = wp_date( DATE_RFC3339 );
+		$cache              = [ 'feeds' => [ 'matches' => [ 'items' => [ $match ] ] ] ];
+		update_option( 'rondo_narrowcasting_matchday_cache', $cache );
+		$service    = new AdmissionService( false );
+		$event      = $service->select_match( $match );
+		$controller = new AccessEvents();
+		$request    = new \WP_REST_Request( 'POST', '/rondo/v1/access-events/' . $event['id'] . '/scan' );
+		$request->set_param( 'id', $event['id'] );
+		$request->set_param( 'token', ( new MembershipPassQr() )->issue_for_person( $person )['token'] );
+		$request->set_param( 'request', 'bad' );
+		$this->assertWPError( $controller->scan_event( $request ) );
+		$request->set_param( 'request', wp_generate_uuid4() );
+		$first = $controller->scan_event( $request );
+		$this->assertNotWPError( $first );
+		$this->assertArrayNotHasKey( 'stats', $first->get_data() );
+		$this->assertTrue( $first->get_data()['admission']['counted'] );
+		$retry = $controller->scan_event( $request )->get_data()['admission'];
+		$this->assertTrue( $retry['recovered'] );
+		$this->assertFalse( $retry['counted'] );
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'rondo_toegangscontrole' ] ) );
+		$this->assertArrayNotHasKey( 'recovered', $controller->scan_event( $request )->get_data()['admission'] );
+		wp_set_current_user( $user );
+		$request->set_param( 'request', wp_generate_uuid4() );
+		$second = $controller->scan_event( $request )->get_data()['admission'];
+		$this->assertArrayNotHasKey( 'recovered', $second );
+		$this->assertTrue( $second['duplicate'] );
+		$this->assertSame( 1, $service->get_stats( $event['id'] )['total'] );
+		$cache['feeds']['cancellations']['items'] = [ [ 'id' => $match['id'] ] ];
+		update_option( 'rondo_narrowcasting_matchday_cache', $cache );
+		$this->assertWPError( $controller->scan_event( $request ) );
+	}
+
 	public function test_access_event_routes_require_scanner_permission(): void {
 		$server  = $this->bootRestControllers( [ AccessEvents::class ] );
 		$request = new \WP_REST_Request( 'GET', '/rondo/v1/access-events/matches' );

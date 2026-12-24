@@ -542,14 +542,16 @@ class CommentTypes {
 		}
 
 		// Also fetch todos from the rondo_todo CPT
-		// Access control is automatic via RONDO_Access_Control hooks on WP_Query
+		// AccessControl limits these to tasks the user wrote or was assigned. It only
+		// sees the query when suppress_filters is off; get_posts() turns it on by default.
 		// @todo: LIKE query on serialized native field data is inefficient. Consider custom meta table or relationship taxonomy.
 		$todos = get_posts(
 			[
-				'post_type'      => 'rondo_todo',
-				'post_status'    => [ 'rondo_open', 'rondo_awaiting', 'rondo_completed' ],
-				'posts_per_page' => -1,
-				'meta_query'     => [
+				'post_type'        => 'rondo_todo',
+				'post_status'      => [ 'rondo_open', 'rondo_awaiting', 'rondo_completed' ],
+				'posts_per_page'   => -1,
+				'suppress_filters' => false,
+				'meta_query'       => [
 					'relation' => 'OR',
 					[
 						'key'     => 'related_persons',
@@ -567,7 +569,7 @@ class CommentTypes {
 
 		foreach ( $todos as $todo ) {
 			// Get all related persons for this todo (native field returns array or false)
-			$related_person_ids = \Rondo\Fields\Fields::get_for_post( $todo->ID, 'related_persons' ) ?: [];
+			$related_person_ids = \Rondo\Core\AccessControl::filter_viewable_people( \Rondo\Fields\Fields::get_for_post( $todo->ID, 'related_persons' ) ?: [] );
 			$todo_dates         = \Rondo\Fields\Formatter::for_wire(
 				'rondo_todo',
 				[

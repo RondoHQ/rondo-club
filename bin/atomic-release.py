@@ -19,6 +19,15 @@ import tarfile
 import time
 
 
+MU_PLUGINS = (
+    'rondo-00-release.php',
+    'rondo-error-monitoring.php',
+    'rondo-admin-two-factor.php',
+    'rondo-sync-origin.php',
+    'rondo-sync-service.php',
+)
+
+
 def atomic_json(path, value):
     temporary = path.with_suffix('.tmp')
     temporary.write_text(json.dumps(value))
@@ -164,10 +173,10 @@ def run(action, live, root, release_id, args):
         info = live.stat()
         if (info.st_dev, info.st_ino) != (state['device'], state['inode']):
             raise RuntimeError('Live directory changed since preparation')
-        # Install early request pinning and monitoring atomically, before switching.
+        # Install the managed must-use plugins atomically, before switching.
         mu = live.parent.parent / 'mu-plugins'
         mu.mkdir(exist_ok=True)
-        for name in ('rondo-00-release.php', 'rondo-error-monitoring.php'):
+        for name in MU_PLUGINS:
             temporary = mu / ('.' + release_id + '-' + name)
             shutil.copy2(root / (release_id + '-' + name), temporary)
             os.replace(temporary, mu / name)
@@ -223,6 +232,7 @@ def run(action, live, root, release_id, args):
             if created < time.time() - 3600 and directory != candidate.parent and directory != previous.parent:
                 if directory.is_dir() and not directory.is_symlink():
                     shutil.rmtree(directory)
+                    (root / (identifier + ".sig")).unlink(missing_ok=True)
         for suffix in ('.tar.gz',):
             (root / ('upload-' + release_id + suffix)).unlink(missing_ok=True)
     else:
@@ -230,6 +240,9 @@ def run(action, live, root, release_id, args):
 
 
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--list-mu-plugins']:
+        print(*MU_PLUGINS, sep='\n')
+        sys.exit(0)
     action, live_arg, root_arg, release_id, *args = sys.argv[1:]
     if not re.fullmatch(r'[A-Za-z0-9_-]+', release_id):
         raise ValueError('Invalid release ID')

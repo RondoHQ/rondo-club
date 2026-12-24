@@ -35,7 +35,7 @@ import {
   TaakuitlegList, TaakuitlegForm,
   Narrowcasting, NarrowcastingDisplay, PresentationSender,
   Rooms, Training, SportparkCalendar,
-  TournamentsList, TournamentDetail, MyTournaments, TournamentEntry, TournamentPayments,
+  TicketDesk, TicketEvents, MyTickets, TournamentsList, TournamentDetail, MyTournaments, TournamentEntry, TournamentPayments,
 } from './lazyPages';
 
 // Page loader for Suspense fallback
@@ -597,6 +597,7 @@ const router = wrapCreateBrowserRouter(createBrowserRouter)([
           { path: 'mijn-commissies', element: <CapabilityRoute checkAccess={(user) => user?.has_my_committees}><MyCommittees /></CapabilityRoute> },
           { path: 'mijn-team', element: <CapabilityRoute checkAccess={(user) => user?.has_my_teams}><MyTeamRoute /></CapabilityRoute> },
           { path: 'mijn-gegevens/pas/:personId', element: <MembershipPass /> },
+          { path: 'mijn-tickets', element: <MyTickets /> },
           { path: 'mijn-toernooien', element: <MyTournaments /> },
           { path: 'mijn-toernooien/:id', element: <TournamentAssignmentRoute><TournamentEntry /></TournamentAssignmentRoute> },
           // Legacy: /vrijwillig/profiel is verplaatst naar /profile/iva.
@@ -686,6 +687,8 @@ const router = wrapCreateBrowserRouter(createBrowserRouter)([
           { path: 'teams', element: <CapabilityRoute checkAccess={(user) => user?.can_access_teams}><TeamsList /></CapabilityRoute> },
           { path: 'teams/:id', element: <CapabilityRoute checkAccess={(user) => user?.can_access_teams || user?.has_my_teams}><TeamDetail /></CapabilityRoute> },
           { path: 'kaderlijst', element: <KaderlijstRoute><Kaderlijst /></KaderlijstRoute> },
+          { path: 'evenementen/kassa', element: <CapabilityRoute checkAccess={(user) => user?.can_sell_tickets}><TicketDesk /></CapabilityRoute> },
+          { path: 'evenementen/:id?', element: <CapabilityRoute checkAccess={(user) => user?.can_manage_ticket_events || user?.can_edit_financieel}><TicketEvents /></CapabilityRoute> },
           { path: 'toernooien/betalingen', element: <CapabilityRoute checkAccess={(user) => user?.can_manage_tournaments || user?.can_access_financieel}><TournamentPayments /></CapabilityRoute> },
           { path: 'toernooien', element: <TournamentManagerRoute><TournamentsList /></TournamentManagerRoute> },
           { path: 'toernooien/nieuw', element: <TournamentManagerRoute><TournamentDetail /></TournamentManagerRoute> },

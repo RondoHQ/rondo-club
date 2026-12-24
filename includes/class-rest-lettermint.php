@@ -549,6 +549,15 @@ class Lettermint extends Base {
 		);
 	}
 
+	/** Answer when mail would go to someone who has died. */
+	private function deceased_error(): \WP_Error {
+		return new \WP_Error(
+			'rondo_deceased_communication_blocked',
+			'Deze persoon is als overleden geregistreerd. Rondo verstuurt daarom geen e-mail.',
+			[ 'status' => 409 ]
+		);
+	}
+
 	/**
 	 * Send a verification email for a bounced-address todo.
 	 *
@@ -600,10 +609,22 @@ class Lettermint extends Base {
 			$recipient = sanitize_email( (string) get_post_meta( $todo_id, \Rondo\Notifications\LettermintWebhook::META_RECIPIENT, true ) );
 		}
 
-		$person_id       = 0;
-		$related_persons = \Rondo\Fields\Fields::get_for_post( $todo_id, 'related_persons' );
-		if ( is_array( $related_persons ) && ! empty( $related_persons ) ) {
-			$person_id = (int) $related_persons[0];
+		$linked_persons = array_map( 'intval', (array) ( \Rondo\Fields\Fields::get_for_post( $todo_id, 'related_persons' ) ?: [] ) );
+		foreach ( $linked_persons as $linked_person ) {
+			if ( ! \Rondo\People\CommunicationPolicy::may_contact( $linked_person ) ) {
+				return $this->deceased_error();
+			}
+		}
+		$related_persons = \Rondo\Core\AccessControl::filter_viewable_people( $linked_persons );
+		$person_id       = $related_persons[0] ?? 0;
+
+		// Only verify an address this task is about, never one chosen freely in the request.
+		$allowed = [ (string) get_post_meta( $todo_id, \Rondo\Notifications\LettermintWebhook::META_RECIPIENT, true ) ];
+		foreach ( $related_persons as $related_person ) {
+			array_push( $allowed, ...\Rondo\People\CommunicationPolicy::email_addresses( $related_person ) );
+		}
+		if ( $recipient !== '' && ! in_array( strtolower( $recipient ), array_map( 'strtolower', $allowed ), true ) ) {
+			return new \WP_Error( 'lettermint_recipient_forbidden', 'Dit e-mailadres hoort niet bij deze taak.', [ 'status' => 403 ] );
 		}
 
 		if ( $recipient === '' ) {
@@ -623,11 +644,7 @@ class Lettermint extends Base {
 		}
 
 		if ( $person_id > 0 && ! \Rondo\People\CommunicationPolicy::may_contact( $person_id ) ) {
-			return new \WP_Error(
-				'rondo_deceased_communication_blocked',
-				'Deze persoon is als overleden geregistreerd. Rondo verstuurt daarom geen e-mail.',
-				[ 'status' => 409 ]
-			);
+			return $this->deceased_error();
 		}
 
 		if ( ! is_email( $recipient ) ) {

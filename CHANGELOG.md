@@ -5,6 +5,190 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [35.194.0] - 2026-12-24
+
+### Added
+
+- Administrators can see unique accounts and successful logins per day for the last 30 days under Beheer → Gebruikers. Account switches are excluded.
+
+## [35.193.14] - 2026-12-24
+
+### Changed
+
+- Update Mollie, Lettermint, spreadsheet exports, VOG PDF support, Lucide icons, mobile React Query and lint-staged.
+
+## [35.193.13] - 2026-12-24
+
+### Security
+
+- Require two-factor login for demo administrators and isolate code delivery from showcase email.
+- Extend Dependabot coverage to mobile and the VOG reader.
+
+## [35.193.12] - 2026-12-24
+
+### Security
+
+- Update the isolated VOG document reader to pypdf 7.4.2.
+
+## [35.193.11] - 2026-12-24
+
+### Security
+
+- Update vulnerable dependencies in the Club build and mobile app, including Sharp, React Router and Capacitor.
+
+## [35.193.10] - 2026-12-24
+
+### Maintenance
+
+- Sign the production release inventory after deployment checks pass so the host can verify routine file changes.
+
+## [35.193.9] - 2026-12-24
+
+### Fixed
+
+- Correct the mobile lockfile's bplist-creator version to match the existing archive, integrity checksum and Capacitor dependency tree.
+
+## [35.193.8] - 2026-12-24
+
+### Maintenance
+
+- Remove unused clsx and rollup-plugin-visualizer dependencies from the Club build.
+
+## [35.193.7] - 2026-12-24
+
+### Fixed
+
+- Remove unshared private attachments and image sizes when Sportlink deletes a verified member photo. Retry incomplete file cleanup without removing a replacement photo.
+
+## [35.193.6] - 2026-12-24
+
+### Security
+
+- Check changes for credentials with Gitleaks before production deployment.
+
+## [35.193.5] - 2026-12-24
+
+### Fixed
+
+- Allow Sync to remove a verified Sportlink profile photo once, preserving manual photos, unknown imports and shared media.
+
+## [35.193.4] - 2026-12-24
+
+### Fixed
+
+- Use the season taxonomy's assignment capability when Sync creates a season for discipline cases.
+
+## [35.193.3] - 2026-12-24
+
+### Fixed
+
+- Allow the authenticated Sync service through the team and committee section checks before REST callbacks run.
+
+## [35.193.2] - 2026-12-24
+
+### Security
+
+- Limit the dedicated Sync account to its approved application password, REST routes and HTTP methods. Disable interactive login for that account.
+
+## [35.193.1] - 2026-12-24
+
+### Security
+
+- Deploy the administrator two-factor policy with the other must-use plugins. Demo logins remain unchanged.
+- Restrict the Rondo Sync application password to the configured sync server address.
+
+## [35.193.0] - 2026-12-22
+
+### Added
+
+- Let event managers edit the terms shown at ticket checkout per event. Events without their own text keep the standard text.
+
+## [35.192.0] - 2026-12-21
+
+### Added
+
+- Show received payments that do not match what was owed on the invoice, with a button to mark them as handled. Reminders and installment emails for that invoice pause until then.
+
+### Changed
+
+- Share calculated volunteer obligations, exemptions and statistics between requests until data changes. Volunteer pages, the fee list and the IVA list load faster and use much less memory.
+- Reuse an open payment link when the amount is unchanged, archive replaced links and keep recognising payments made through them.
+- Limit task lists, account search and message details to what each role needs. Staff see their own and assigned tasks on a person's timeline.
+- Update PHP and JavaScript dependencies, including the text editor.
+
+### Fixed
+
+- Settle an invoice or installment only when the received amount matches what is owed.
+- Ask Mollie to retry a notification when the payment could not be checked.
+- Prevent two simultaneous requests from creating the same invoice number or a second payment link.
+- Retry ticket emails that were interrupted while sending.
+- Close the other open links once an installment or invoice has been paid.
+- Create a new payment link before a reminder when the previous link was closed.
+
+## [35.191.1] - 2026-12-21
+
+### Changed
+
+- Load the text editor only when an editor is on screen. Tasks, invoices, newsletters, task instructions, settings and finance settings download about 120 kB less before they open.
+- Share ticket stock and scanner totals between shop views, tills and scanner polls until a sale, scan or refund changes them. Stock checks refresh these totals after waiting for the inventory lock.
+- Fetch related people, shifts, invoices, sponsors and tournament staff in batches instead of one query per record. This speeds up tournament staff selection, invoice lists and statistics, volunteer statistics, the shift calendar, sponsor lists and access event statistics, mostly just after data has changed.
+- Check for assigned tournament entries on page load without looking up the account and address of every assignee.
+
+## [35.191.0] - 2026-12-21
+
+### Added
+
+- Recover an interrupted entrance or locker scan at the same station after a reload without submitting the ticket again. Only the original operator can recover that decision.
+- Show a live admission count or separate sold, issued and outstanding locker totals without loading the financial report. Duplicate scans explicitly refuse a second admission or key.
+
+## [35.190.0] - 2026-12-21
+
+### Added
+
+- Scan membership and guest passes continuously by camera or keyboard scanner. Use a full-screen result with a photo, distinct sounds, optional vibration and a separate verification mode without admission.
+- Check keyboard input, sound and the server with a test QR. Pause on interruption, clear visitor details after five seconds and recheck access on resume.
+- Recover a match scan after a lost response using the original attempt. Continuous scanners refresh totals independently from admission decisions.
+
+## [35.189.0] - 2026-12-21
+
+### Added
+
+- Configure optional two-evening bundles, time-limited discount codes with usage limits, member rates and members-only online sales. Each evening retains its own admission, stock and refund amount.
+- Open paid online orders under Mijn tickets. Recipients can save individual tickets to Apple Wallet and Google Wallet with the club's existing wallet configuration.
+
+### Changed
+
+- Start every event with the same blank form. Removed the club-specific event shortcut and preset.
+
+## [35.188.0] - 2026-12-21
+
+### Added
+
+- Assign event entrance, locker and box-office shifts per evening. Rondo Scanner accepts a camera or a keyboard scanner, records one admission or key per ticket and can recover a lost response.
+- Sell at the door with separately enabled card terminal, cash and iDEAL QR payments. Share inventory with online sales, admit paid visitors directly and issue complimentary tickets from a separate guest reserve.
+- Review admissions, locker collections, emergency lists and closing totals per cashier and method. Remove individual scan records after 30 days while keeping aggregate counts.
+- Revoke unused tickets or cancel an evening. Track partial Mollie refunds and manual payouts separately from gross receipts, with financial write access required for refunds.
+
+## [35.187.2] - 2026-12-21
+
+### Fixed
+
+- Retain the payment link description when closing expired Mollie links so unpaid reservations can release their stock.
+
+## [35.187.1] - 2026-12-21
+
+### Fixed
+
+- Preserve the private, no-store cache policy on individual PDF ticket downloads.
+
+## [35.187.0] - 2026-12-21
+
+### Added
+
+- Manage event sales, preview a draft and plan Early Bird rates, entry capacity and lockers per evening. Includes an optional AWC lustrum template.
+- Let guests reserve and pay for multiple evenings in one Mollie checkout. Issue individual QR tickets and locker vouchers with share links and downloadable PDFs.
+- Track orders, delivery, stock and revenue by event, with a separate K invoice series, payment checks, email corrections and scheduled contact data cleanup.
+
 ## [35.186.14] - 2026-12-16
 
 ### Fixed

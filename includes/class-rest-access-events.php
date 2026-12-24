@@ -175,15 +175,33 @@ class AccessEvents extends Base {
 
 	/** Verify a pass and count an accepted attendee once for this event. */
 	public function scan_event( $request ) {
-		$event_id = (int) $request->get_param( 'id' );
-		if ( get_post_type( $event_id ) !== 'rondo_access_event' ) {
-			return new \WP_Error( 'rondo_access_event_not_found', __( 'Toegangsevenement niet gevonden.', 'rondo' ), [ 'status' => 404 ] );
+		$event_id = (int) ( $request->get_url_params()['id'] ?? $request->get_param( 'id' ) );
+		$attempt  = $request->get_param( 'request' ) ?? '';
+		if ( ! is_string( $attempt ) || ( $attempt !== '' && ! wp_is_uuid( $attempt, 4 ) ) ) {
+			return new \WP_Error( 'invalid_attempt', 'Ongeldig verzoeknummer.', [ 'status' => 400 ] );
 		}
+		$event = $this->admissions->format_event( $event_id );
+		if ( ! $event || get_post_status( $event_id ) !== 'publish' || $event['cancelled'] ) {
+			return new \WP_Error( 'rondo_access_event_not_found', 'Wedstrijd niet beschikbaar.', [ 'status' => 404 ] );
+		}
+		// Only read the cached Sportlink feed on the scan path, never wait on a remote refresh.
+		$matches = $this->matchday->get_access_candidates( false )['matches'] ?? [];
+		$current = array_column( $matches, null, 'id' )[ $event['source_id'] ] ?? null;
+		if ( ( $attempt || $matches ) && empty( $current['is_selectable'] ) ) {
+			return new \WP_Error( 'rondo_access_match_closed', 'Wedstrijd niet meer beschikbaar. Kies opnieuw.', [ 'status' => 409 ] );
+		}
+		$result = $this->check_pass( $event_id, (string) $request->get_param( 'token' ), $attempt );
+		// Older clients expect totals inline. Continuous scanners poll independently.
+		if ( ! $attempt && ! is_wp_error( $result ) ) {
+			$result->set_data( $result->get_data() + [ 'stats' => $this->admissions->get_stats( $event_id ) ] );
+		}
+		return $result;
+	}
 
-		$token        = (string) $request->get_param( 'token' );
+	private function check_pass( int $event_id, string $token, string $attempt ) {
 		$guest_result = ( new MembershipPassQr() )->verify_guest_token( $token );
 		if ( ! is_wp_error( $guest_result ) ) {
-			return $this->scan_guest_pass( $event_id, $guest_result['payload'] );
+			return $this->scan_guest_pass( $event_id, $guest_result['payload'], $attempt );
 		}
 		if ( $guest_result->get_error_code() !== 'membership_pass_invalid_audience' ) {
 			return $guest_result;
@@ -204,25 +222,23 @@ class AccessEvents extends Base {
 				'pass_type'  => $data['pass_type'] ?? '',
 				'scanned_at' => null,
 			];
-			$data['stats']     = $this->admissions->get_stats( $event_id );
 			return rest_ensure_response( $data );
 		}
 
 		$person_id = (int) ( $data['person']['id'] ?? 0 );
 		$pass_type = sanitize_key( (string) ( $data['pass_type'] ?? '' ) );
-		$admission = $this->admissions->record_admission( $event_id, $person_id, $pass_type );
+		$admission = $this->admissions->record_admission( $event_id, $person_id, $pass_type, $attempt );
 		if ( is_wp_error( $admission ) ) {
 			return $admission;
 		}
 
 		$data['admission'] = $admission;
-		$data['stats']     = $this->admissions->get_stats( $event_id );
 
 		return rest_ensure_response( $data );
 	}
 
 	/** Validate and count one guest slot for the configured team's selected match. */
-	private function scan_guest_pass( int $event_id, array $payload ) {
+	private function scan_guest_pass( int $event_id, array $payload, string $attempt ) {
 		$guest_pass_id = isset( $payload['gpid'] ) ? (int) $payload['gpid'] : 0;
 		$token_version = isset( $payload['pass_version'] ) ? max( 1, (int) $payload['pass_version'] ) : 1;
 		$guest         = $this->guest_passes->validate_for_event( $guest_pass_id, $token_version, $event_id );
@@ -240,7 +256,6 @@ class AccessEvents extends Base {
 						'pass_type'  => 'guest',
 						'scanned_at' => null,
 					],
-					'stats'     => $this->admissions->get_stats( $event_id ),
 				]
 			);
 		}
@@ -250,7 +265,8 @@ class AccessEvents extends Base {
 			$guest['id'],
 			$guest['host_person_id'],
 			$guest['slot'],
-			$guest['guest_name']
+			$guest['guest_name'],
+			$attempt
 		);
 		if ( is_wp_error( $admission ) ) {
 			return $admission;
@@ -263,7 +279,6 @@ class AccessEvents extends Base {
 				'pass_type' => 'guest',
 				'guest'     => $this->format_guest( $guest ),
 				'admission' => $admission,
-				'stats'     => $this->admissions->get_stats( $event_id ),
 			]
 		);
 	}
