@@ -71,7 +71,7 @@ class VolunteerShiftAttributionTest extends RondoTestCase {
 	}
 
 	/**
-	 * Progress is cached per unit for 5 minutes; a test that adds shifts between
+	 * Progress is cached per set of units for 5 minutes; a test that adds shifts between
 	 * two reads must clear it, exactly as flush_cache_for_person() does in prod.
 	 */
 	private function flush_obligation_cache(): void {
@@ -269,5 +269,31 @@ class VolunteerShiftAttributionTest extends RondoTestCase {
 
 		$this->assertSame( 1, $units['speler']['completed_count'] );
 		$this->assertSame( 0, $units['speler']['pending_count'] );
+	}
+
+	public function test_cached_progress_follows_the_units_and_the_cache_generation(): void {
+		$parent_id = $this->person( 'Senioren', 'Spelende ouder' );
+		$other_id  = $this->person( 'Senioren', 'Andere speler' );
+		$this->link_parent_child( $parent_id, $this->person( 'Onder 12', 'Kind' ) );
+		for ( $i = 0; $i < 3; $i++ ) {
+			$this->completed_shift( [ $parent_id ] );
+		}
+
+		$unit      = [
+			'unit_id'        => 'speler_' . $parent_id,
+			'kind'           => VolunteerEligibilityService::UNIT_KIND_SPELER,
+			'person_ids'     => [ $parent_id ],
+			'required_count' => 2,
+		];
+		$completed = fn( array $changes = [] ): int => $this->calculator->decorate_units( [ array_merge( $unit, $changes ) ], $this->season )[0]['completed_count'];
+
+		$this->assertSame( 2, $completed() );
+		$this->assertSame( 1, $completed( [ 'required_count' => 1 ] ), 'A changed duty must not reuse the old share' );
+		$this->assertSame( 0, $completed( [ 'person_ids' => [ $other_id ] ] ), 'Changed members must not reuse the old share' );
+
+		$this->completed_shift( [ $other_id ] );
+		$this->assertSame( 1, $completed( [ 'person_ids' => [ $other_id ] ] ), 'Saving a shift invalidates cached progress immediately' );
+		VolunteerObligationCalculator::invalidate_cache();
+		$this->assertSame( 1, $completed( [ 'person_ids' => [ $other_id ] ] ) );
 	}
 }

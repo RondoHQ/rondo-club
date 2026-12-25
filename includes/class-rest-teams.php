@@ -385,20 +385,35 @@ class Teams extends Base {
 	public static function get_all_member_counts( bool $refresh = false ) {
 		static $memo = null;
 		$today       = current_time( 'Ymd' );
-		$salt        = [ wp_cache_get_last_changed( 'posts' ), $today, get_current_user_id() ];
+		$salt        = [ wp_cache_get_last_changed( RosterIndex::COUNTS ), $today ];
 		$filtered    = has_filter( 'get_post_metadata' );
-		if ( ! $refresh && $memo !== null && $memo['salt'] === $salt && $memo['filtered'] === $filtered ) {
+		$key         = 'counts_' . get_current_user_id();
+		if ( ! $refresh && $memo !== null && $memo['salt'] === $salt && $memo['key'] === $key && $memo['filtered'] === $filtered ) {
 			return $memo['counts'];
 		}
 
-		$args       = [
+		$counts = $refresh || $filtered ? false : wp_cache_get_salted( $key, RosterIndex::COUNTS, $salt );
+		if ( ! is_array( $counts ) ) {
+			$ids    = self::counted_people();
+			$counts = self::count_positions( $ids, $today );
+			if ( ! $filtered && $ids ) {
+				wp_cache_set_salted( $key, $counts, RosterIndex::COUNTS, $salt, 5 * MINUTE_IN_SECONDS );
+			}
+		}
+		$memo = compact( 'salt', 'key', 'filtered', 'counts' );
+		return $counts;
+	}
+
+	/** Published people with work history, without former members. Not narrowed to what the user may see. */
+	private static function counted_people(): array {
+		$args   = [
 			'post_type'      => 'person',
 			'post_status'    => 'publish',
 			'posts_per_page' => -1,
 			'fields'         => 'ids',
 			'no_found_rows'  => true,
 		];
-		$people     = get_posts(
+		$people = get_posts(
 			$args + [
 				'meta_query' => [
 					[
@@ -410,24 +425,13 @@ class Teams extends Base {
 				],
 			]
 			);
-		$former     = get_posts(
+		$former = get_posts(
 			$args + [
 				'meta_key'   => 'former_member',
 				'meta_value' => '1',
 			]
 			);
-		$ids        = array_values( array_diff( $people, $former ) );
-		$key        = 'counts_' . get_current_user_id();
-		$cache_salt = array_merge( $salt, [ md5( implode( ',', $ids ) ) ] );
-		$counts     = $refresh || $filtered ? false : wp_cache_get_salted( $key, 'rondo_roster_counts', $cache_salt );
-		if ( ! is_array( $counts ) ) {
-			$counts = self::count_positions( $ids, $today );
-			if ( ! $filtered && $ids ) {
-				wp_cache_set_salted( $key, $counts, 'rondo_roster_counts', $cache_salt, 5 * MINUTE_IN_SECONDS );
-			}
-		}
-		$memo = compact( 'salt', 'filtered', 'counts' );
-		return $counts;
+		return array_values( array_diff( $people, $former ) );
 	}
 
 	private static function count_positions( array $ids, string $today ): array {

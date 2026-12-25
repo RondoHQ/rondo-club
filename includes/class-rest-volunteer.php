@@ -13,6 +13,7 @@ namespace Rondo\REST;
 
 use Rondo\Fees\SeasonKey;
 use Rondo\Fields\Fields;
+use Rondo\People\PersonColumns;
 use Rondo\Volunteer\IvaApprovalEmailSender;
 use Rondo\Volunteer\IvaCertificateParser;
 use Rondo\Volunteer\IvaReviewNotificationEmailSender;
@@ -655,7 +656,7 @@ class Volunteer extends Base {
 		$notification = null;
 		if ( ! $auto_approved ) {
 			try {
-				$notification = ( new IvaReviewNotificationEmailSender() )->send( $person_id );
+				$notification = ( new IvaReviewNotificationEmailSender() )->queue( $person_id );
 			} catch ( \Throwable $e ) {
 				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 				error_log( 'IVA upload: beoordelingsmail voor persoon ' . $person_id . ' mislukt: ' . $e->getMessage() );
@@ -904,6 +905,9 @@ class Volunteer extends Base {
 		update_post_meta( $person_id, 'iva-approved', $approve ? 1 : 0 );
 		\Rondo\Fields\Fields::update_for_post( $person_id, 'iva_approved', $approve ? 1 : 0 );
 
+		// An approver has just looked at it, so a waiting review request is moot.
+		wp_clear_scheduled_hook( IvaReviewNotificationEmailSender::HOOK, [ $person_id ] );
+
 		$notification = [ 'status' => 'not_applicable' ];
 		if ( $approve && ! $was_approved && IvaStatus::is_valid( $person_id ) ) {
 			$notification = ( new IvaApprovalEmailSender() )->send( $person_id );
@@ -934,9 +938,13 @@ class Volunteer extends Base {
 		$eligibility = new VolunteerEligibilityService();
 		$calculator  = new VolunteerObligationCalculator();
 
-		$units     = $eligibility->get_eligible_units( $season );
-		$decorated = $calculator->decorate_units( $units, $season );
-		foreach ( VolunteerExemptionResolver::resolve_units( $decorated, $season ) as $index => $exemption ) {
+		[ $decorated, $exemptions ] = PersonColumns::shared(
+			static function () use ( $eligibility, $calculator, $season ): array {
+				$units = $calculator->decorate_units( $eligibility->get_eligible_units( $season ), $season );
+				return [ $units, VolunteerExemptionResolver::resolve_units( $units, $season ) ];
+			}
+		);
+		foreach ( $exemptions as $index => $exemption ) {
 			$decorated[ $index ]['is_exempt'] = $exemption !== null;
 			$decorated[ $index ]['exemption'] = $exemption;
 		}
@@ -977,9 +985,11 @@ class Volunteer extends Base {
 	public function get_statistics( \WP_REST_Request $request ) {
 		$season = $request->get_param( 'season' ) ?: SeasonKey::current();
 
-		$data                     = ( new VolunteerStatistics() )->for_season( $season );
-		$data['role_engagements'] = \Rondo\People\RoleEngagements::statistics();
-		return rest_ensure_response( $data );
+		return rest_ensure_response(
+			PersonColumns::shared(
+				static fn(): array => ( new VolunteerStatistics() )->for_season( $season ) + [ 'role_engagements' => \Rondo\People\RoleEngagements::statistics() ]
+			)
+		);
 	}
 
 	public function get_iva_status( \WP_REST_Request $request ) {
@@ -1034,14 +1044,20 @@ class Volunteer extends Base {
 			);
 		}
 
-		$view                 = $service->get_eligibility_view( $season );
-		$units                = $view['units'];
-		$obligation_partition = VolunteerExemptionResolver::partition_units( $units, $season );
+		[ $view, $obligation_partition ] = PersonColumns::shared(
+			static function () use ( $service, $season ): array {
+				$view = $service->get_eligibility_view( $season );
+				return [ $view, VolunteerExemptionResolver::partition_units( $view['units'], $season ) ];
+			}
+		);
+		$units                           = $view['units'];
 
 		if ( $with_persons && ! $summary_only ) {
-			$units = array_map(
-				fn( $unit ) => $this->expand_unit( $unit, $season ),
-				$units
+			$expand = fn(): array => array_map( fn( $unit ) => $this->expand_unit( $unit, $season ), $units );
+			$units  = PersonColumns::with(
+				array_merge( [], ...array_column( $units, 'person_ids' ) ),
+				[ ...VolunteerExemptionResolver::PERSON_FIELDS, 'first_name', 'infix', 'last_name', '_thumbnail_id' ],
+				$expand
 			);
 		}
 
@@ -1534,13 +1550,14 @@ class Volunteer extends Base {
 				continue;
 			}
 			$reason    = VolunteerExemptionResolver::resolve( (int) $pid, $season );
+			$photo_id  = (int) PersonColumns::meta( (int) $pid, '_thumbnail_id' );
 			$persons[] = [
 				'id'           => (int) $pid,
 				'name'         => $this->sanitize_text( $post->post_title ),
-				'first_name'   => $this->sanitize_text( \Rondo\Fields\Fields::get_for_post( $pid, 'first_name' ) ),
-				'infix'        => $this->sanitize_text( \Rondo\Fields\Fields::get_for_post( $pid, 'infix' ) ),
-				'last_name'    => $this->sanitize_text( \Rondo\Fields\Fields::get_for_post( $pid, 'last_name' ) ),
-				'thumbnail'    => $this->sanitize_url( get_the_post_thumbnail_url( $pid, 'thumbnail' ) ),
+				'first_name'   => $this->sanitize_text( PersonColumns::field( (int) $pid, 'first_name' ) ),
+				'infix'        => $this->sanitize_text( PersonColumns::field( (int) $pid, 'infix' ) ),
+				'last_name'    => $this->sanitize_text( PersonColumns::field( (int) $pid, 'last_name' ) ),
+				'thumbnail'    => $this->sanitize_url( $photo_id ? wp_get_attachment_image_url( $photo_id, 'thumbnail' ) : '' ),
 				'is_trigger'   => in_array( (int) $pid, $unit['trigger_person_ids'], true ),
 				'is_exempt'    => $reason !== null,
 				'reason'       => $reason,

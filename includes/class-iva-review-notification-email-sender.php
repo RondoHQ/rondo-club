@@ -9,6 +9,7 @@ namespace Rondo\Volunteer;
 
 use Rondo\Collaboration\CommentTypes;
 use Rondo\Core\UserRoles;
+use Rondo\Fields\Fields;
 use Rondo\Notifications\EmailTemplate;
 use Rondo\Users\UserProvisioning;
 
@@ -17,6 +18,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 class IvaReviewNotificationEmailSender {
+
+	/** Single cron event that mails the approvers; its only argument is the person ID. */
+	public const HOOK = 'rondo_iva_review_notice';
 
 	/**
 	 * When the last review request for a person went out.
@@ -34,12 +38,61 @@ class IvaReviewNotificationEmailSender {
 	 */
 	public const THROTTLE_SECONDS = 600;
 
+	public static function register_hooks(): void {
+		add_action( self::HOOK, [ self::class, 'send_queued' ] );
+	}
+
 	/**
-	 * Send one review request per unique, deliverable approver address.
+	 * Let WP-Cron mail the approvers, so the member does not wait for every mail.
+	 *
+	 * Uploads share one waiting event. The throttle is checked here as well, so
+	 * that it keeps counting from the moment of the upload and not from the
+	 * later moment at which cron runs.
 	 *
 	 * @return array{status: string, sent: int, failed: int}
 	 */
-	public function send( int $person_id ): array {
+	public function queue( int $person_id ): array {
+		if ( $this->is_throttled( $person_id ) ) {
+			return [
+				'status' => 'throttled',
+				'sent'   => 0,
+				'failed' => 0,
+			];
+		}
+
+		if ( ! wp_next_scheduled( self::HOOK, [ $person_id ] ) && ! wp_schedule_single_event( time(), self::HOOK, [ $person_id ] ) ) {
+			return $this->send( $person_id );
+		}
+
+		return [
+			'status' => 'queued',
+			'sent'   => 0,
+			'failed' => 0,
+		];
+	}
+
+	/** Recheck the stored state before mailing: it can change between upload and cron. */
+	public static function send_queued( int $person_id ): void {
+		if ( get_post_type( $person_id ) !== 'person' || get_post_status( $person_id ) !== 'publish' ) {
+			return;
+		}
+
+		$certificate_id = (int) Fields::get_for_post( $person_id, 'iva_certificaat' );
+		if ( ! $certificate_id || get_post_type( $certificate_id ) !== 'attachment' || IvaStatus::status( $person_id ) !== IvaStatus::STATUS_PENDING ) {
+			return;
+		}
+
+		// Cron has no logged-in user; the uploader owns the certificate.
+		( new self() )->send( $person_id, (int) get_post_field( 'post_author', $certificate_id ) );
+	}
+
+	/**
+	 * Send one review request per unique, deliverable approver address.
+	 *
+	 * @param int|null $uploader_id Author of the mail log entries, or null for the current user.
+	 * @return array{status: string, sent: int, failed: int}
+	 */
+	public function send( int $person_id, ?int $uploader_id = null ): array {
 		if ( ! \Rondo\People\CommunicationPolicy::may_contact( $person_id ) ) {
 			return [
 				'status' => 'deceased',
@@ -97,7 +150,7 @@ class IvaReviewNotificationEmailSender {
 		foreach ( $recipients as $email ) {
 			if ( wp_mail( $email, $subject, $html, [ 'Content-Type: text/html; charset=UTF-8' ] ) ) {
 				++$sent;
-				$this->log_email( $person_id, $email, $subject, $html );
+				$this->log_email( $person_id, $email, $subject, $html, $uploader_id );
 			} else {
 				++$failed;
 			}
@@ -153,7 +206,7 @@ class IvaReviewNotificationEmailSender {
 		return array_values( array_unique( $emails ) );
 	}
 
-	private function log_email( int $person_id, string $email, string $subject, string $html ): void {
+	private function log_email( int $person_id, string $email, string $subject, string $html, ?int $uploader_id ): void {
 		if ( ! class_exists( CommentTypes::class ) ) {
 			return;
 		}
@@ -165,6 +218,7 @@ class IvaReviewNotificationEmailSender {
 				'recipient'     => $email,
 				'subject'       => $subject,
 				'content'       => $html,
+				'user_id'       => $uploader_id,
 			]
 		);
 	}

@@ -6,12 +6,14 @@ import re
 import subprocess
 from pathlib import Path
 
+from split_php_tests import GROUP_COUNT
+
 REQUIRED_JOBS = {
     "Plan checks",
     "JavaScript lint and build",
     "PHP coding standards",
     "PHP tests",
-    *(f"PHP tests (group {group}/3)" for group in range(1, 4)),
+    *(f"PHP tests (group {group}/{GROUP_COUNT})" for group in range(1, GROUP_COUNT + 1)),
 }
 
 

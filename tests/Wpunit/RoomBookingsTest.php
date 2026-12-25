@@ -555,6 +555,230 @@ class RoomBookingsTest extends RondoTestCase {
 		$this->assertSame( 'Alleen voor de organisatie', $own->get_data()['private_notes'] );
 	}
 
+	public function test_number_of_queries_does_not_grow_with_old_bookings(): void {
+		$display_id = self::factory()->post->create( [ 'post_type' => 'rondo_display' ] );
+		$room_id    = $this->create_room( $display_id );
+		$admin_id   = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		$start      = current_datetime()->modify( '+1 day' )->setTime( 10, 0 );
+		$block      = $this->block( $room_id, $start, $start->modify( '+1 hour' ) );
+		$this->assertIsArray( $this->service->create_booking( $block, $admin_id, true ) );
+
+		$reads  = [
+			'availability' => fn() => $this->assertCount( 1, $this->service->availability( $start->setTime( 0, 0 ), $start->modify( '+1 day' )->setTime( 0, 0 ) ) ),
+			'mine'         => fn() => $this->assertSame( [], $this->service->bookings_between( $start->modify( '-10 years' ), $start->modify( '+10 years' ), $admin_id ) ),
+			'display'      => fn() => $this->assertFalse( $this->service->presentation_entitlement_for_display( $display_id )['allowed'] ),
+			'conflict'     => fn() => $this->assertWPError( $this->service->create_booking( $block, $admin_id, true ) ),
+		];
+		$before = array_map( [ $this, 'count_queries' ], $reads );
+		for ( $days = 2; $days < 14; $days++ ) {
+			$this->store_booking( $room_id, $start->modify( "-$days days" ), $start->modify( "-$days days +1 hour" ) );
+		}
+		$this->assertSame( $before, array_map( [ $this, 'count_queries' ], $reads ) );
+	}
+
+	/** @dataProvider overlap_cases */
+	public function test_period_reads_keep_exact_boundaries( array $booking, array $period, bool $overlaps ): void {
+		$this->use_amsterdam_time();
+		$booking += [ 2 => '' ];
+		$id       = $this->store_booking(
+			$this->create_room(),
+			new \DateTimeImmutable( $booking[0], wp_timezone() ),
+			new \DateTimeImmutable( $booking[1], wp_timezone() ),
+			[ 'extended_until' => $booking[2] ]
+		);
+		$found    = $this->service->bookings_between( new \DateTimeImmutable( $period[0] ), new \DateTimeImmutable( $period[1] ) );
+		$this->assertSame( $overlaps ? [ $id ] : [], array_column( $found, 'id' ) );
+	}
+
+	/** Bookings are in club time; periods carry their own timezone. */
+	public static function overlap_cases(): array {
+		$day    = [ '2027-06-10T00:00:00+02:00', '2027-06-11T00:00:00+02:00' ];
+		$spring = [ '2027-03-28T00:00:00+01:00', '2027-03-29T00:00:00+02:00' ];
+		$autumn = [ '2027-10-31T00:00:00+02:00', '2027-11-01T00:00:00+01:00' ];
+		return [
+			'ends when the day starts'         => [ [ '2027-06-09 23:00:00', '2027-06-10 00:00:00' ], $day, false ],
+			'ends just after the day starts'   => [ [ '2027-06-09 23:00:00', '2027-06-10 00:05:00' ], $day, true ],
+			'starts just before the day ends'  => [ [ '2027-06-10 23:55:00', '2027-06-11 01:00:00' ], $day, true ],
+			'starts when the day ends'         => [ [ '2027-06-11 00:00:00', '2027-06-11 01:00:00' ], $day, false ],
+			'starts and ends at midnight'      => [ [ '2027-06-10 00:00:00', '2027-06-11 00:00:00' ], $day, true ],
+			'covers several days'              => [ [ '2027-06-07 10:00:00', '2027-06-14 10:00:00' ], $day, true ],
+			'extended into the day'            => [ [ '2027-06-09 21:00:00', '2027-06-09 23:00:00', '2027-06-10 01:00:00' ], $day, true ],
+			'extended until the day starts'    => [ [ '2027-06-09 21:00:00', '2027-06-09 23:00:00', '2027-06-10 00:00:00' ], $day, false ],
+			'period in another timezone'       => [ [ '2027-06-10 00:00:00', '2027-06-10 01:00:00' ], [ '2027-06-09T22:30:00Z', '2027-06-09T22:45:00Z' ], true ],
+			'after a period in another zone'   => [ [ '2027-06-10 01:00:00', '2027-06-10 02:00:00' ], [ '2027-06-09T22:30:00Z', '2027-06-09T23:00:00Z' ], false ],
+			'spring: ends when the day starts' => [ [ '2027-03-27 23:00:00', '2027-03-28 00:00:00' ], $spring, false ],
+			'spring: over the clock change'    => [ [ '2027-03-28 01:30:00', '2027-03-28 03:30:00' ], $spring, true ],
+			'spring: last hour'                => [ [ '2027-03-28 23:00:00', '2027-03-29 00:00:00' ], $spring, true ],
+			'spring: starts when the day ends' => [ [ '2027-03-29 00:00:00', '2027-03-29 01:00:00' ], $spring, false ],
+			'spring: before the change'        => [ [ '2027-03-28 03:00:00', '2027-03-28 04:00:00' ], [ '2027-03-28T00:00:00Z', '2027-03-28T01:00:00Z' ], false ],
+			'autumn: ends when the day starts' => [ [ '2027-10-30 23:00:00', '2027-10-31 00:00:00' ], $autumn, false ],
+			'autumn: over the clock change'    => [ [ '2027-10-31 01:30:00', '2027-10-31 03:30:00' ], $autumn, true ],
+			'autumn: last hour'                => [ [ '2027-10-31 23:00:00', '2027-11-01 00:00:00' ], $autumn, true ],
+			'autumn: starts when the day ends' => [ [ '2027-11-01 00:00:00', '2027-11-01 01:00:00' ], $autumn, false ],
+			'autumn: second 02:30'             => [ [ '2027-10-31 01:00:00', '2027-10-31 03:00:00' ], [ '2027-10-31T01:30:00Z', '2027-10-31T01:45:00Z' ], true ],
+		];
+	}
+
+	/** @dataProvider conflict_cases */
+	public function test_conflicts_cover_buffers_extensions_and_clock_changes( array $existing, array $wanted, int $buffer, bool $conflicts ): void {
+		$this->use_amsterdam_time();
+		$zone    = wp_timezone();
+		$room_id = $this->create_room();
+		Fields::update_for_post( $room_id, 'changeover_buffer_minutes', $buffer );
+		$this->store_booking(
+			$room_id,
+			new \DateTimeImmutable( $existing[0], $zone ),
+			new \DateTimeImmutable( $existing[1], $zone ),
+			[
+				'extended_until' => $existing[2] ?? '',
+				'status'         => $existing[3] ?? 'confirmed',
+			]
+		);
+		$block  = $this->block( $room_id, new \DateTimeImmutable( $wanted[0], $zone ), new \DateTimeImmutable( $wanted[1], $zone ) );
+		$admin  = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		$other  = $this->service->create_booking( [ 'room_id' => $this->create_room() ] + $block, $admin, true );
+		$result = $this->service->create_booking( $block, $admin, true );
+		$this->assertIsArray( $other, 'Another room is never in the way.' );
+		$this->assertSame( $conflicts ? 'rondo_room_conflict' : '', is_wp_error( $result ) ? $result->get_error_code() : '' );
+
+		// Moving a booking to this time gives the same answer.
+		if ( $conflicts ) {
+			$moved = $this->service->update_booking( $other['id'], [ 'room_id' => $room_id ], $admin, true );
+			$this->assertWPError( $moved );
+			$this->assertSame( 'rondo_room_conflict', $moved->get_error_code() );
+		}
+	}
+
+	public static function conflict_cases(): array {
+		return [
+			'back to back at midnight'          => [ [ '2027-06-09 22:00:00', '2027-06-10 00:00:00' ], [ '2027-06-10 00:00:00', '2027-06-10 01:00:00' ], 0, false ],
+			'buffer reaches the previous day'   => [ [ '2027-06-09 22:00:00', '2027-06-10 00:00:00' ], [ '2027-06-10 00:00:00', '2027-06-10 01:00:00' ], 15, true ],
+			'buffer ends the day before'        => [ [ '2027-06-09 22:00:00', '2027-06-09 23:45:00' ], [ '2027-06-10 00:00:00', '2027-06-10 01:00:00' ], 30, true ],
+			'buffer reaches the next day'       => [ [ '2027-06-11 00:00:00', '2027-06-11 01:00:00' ], [ '2027-06-10 22:00:00', '2027-06-10 23:45:00' ], 30, true ],
+			'buffer is exactly free'            => [ [ '2027-06-11 00:00:00', '2027-06-11 01:00:00' ], [ '2027-06-10 22:00:00', '2027-06-10 23:30:00' ], 30, false ],
+			'buffer of more than a day'         => [ [ '2027-06-08 10:00:00', '2027-06-08 11:00:00' ], [ '2027-06-10 08:00:00', '2027-06-10 09:00:00' ], 2880, true ],
+			'inside a booking of several days'  => [ [ '2027-06-07 10:00:00', '2027-06-14 10:00:00' ], [ '2027-06-10 10:00:00', '2027-06-10 11:00:00' ], 0, true ],
+			'extended past midnight'            => [ [ '2027-06-09 21:00:00', '2027-06-09 23:00:00', '2027-06-10 01:00:00' ], [ '2027-06-10 00:30:00', '2027-06-10 02:00:00' ], 0, true ],
+			'cancelled'                         => [ [ '2027-06-10 10:00:00', '2027-06-10 11:00:00', '', 'cancelled' ], [ '2027-06-10 10:00:00', '2027-06-10 11:00:00' ], 0, false ],
+			'over the spring clock change'      => [ [ '2027-03-28 01:30:00', '2027-03-28 03:30:00' ], [ '2027-03-28 03:15:00', '2027-03-28 04:00:00' ], 0, true ],
+			'after the spring clock change'     => [ [ '2027-03-28 01:00:00', '2027-03-28 03:00:00' ], [ '2027-03-28 03:00:00', '2027-03-28 04:00:00' ], 0, false ],
+			'buffer over the autumn change'     => [ [ '2027-10-30 22:00:00', '2027-10-31 00:00:00' ], [ '2027-10-31 03:00:00', '2027-10-31 04:00:00' ], 245, true ],
+			'buffer just free over that change' => [ [ '2027-10-30 22:00:00', '2027-10-31 00:00:00' ], [ '2027-10-31 03:00:00', '2027-10-31 04:00:00' ], 240, false ],
+		];
+	}
+
+	public function test_conflict_check_sees_a_booking_made_while_waiting_for_the_lock(): void {
+		global $wpdb;
+		$admin_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		$room_id  = $this->create_room();
+		$start    = current_datetime()->modify( '+1 day' )->setTime( 10, 0 );
+		$first    = $this->block( $room_id, $start, $start->modify( '+1 hour' ) );
+		$this->assertIsArray( $this->service->create_booking( $first, $admin_id, true ) );
+		// This refused request leaves a cached answer for the whole day behind.
+		$this->assertWPError( $this->service->create_booking( $first, $admin_id, true ) );
+
+		// Another process books the afternoon; the caches of this one do not notice.
+		$afternoon = $start->setTime( 15, 0 );
+		$wpdb->insert(
+			$wpdb->posts,
+			[
+				'post_type'   => BookingService::BOOKING_POST_TYPE,
+				'post_status' => 'publish',
+				'post_date'   => current_time( 'mysql' ),
+			]
+		);
+		$other_id = $wpdb->insert_id;
+		foreach (
+			[
+				'room_id'        => $room_id,
+				'status'         => 'confirmed',
+				'start_datetime' => $afternoon->format( 'Y-m-d H:i:s' ),
+				'end_datetime'   => $afternoon->modify( '+1 hour' )->format( 'Y-m-d H:i:s' ),
+			] as $key => $value
+		) {
+			$wpdb->insert(
+				$wpdb->postmeta,
+				[
+					'post_id'    => $other_id,
+					'meta_key'   => $key,
+					'meta_value' => $value,
+				]
+			);
+		}
+
+		$denied = $this->service->create_booking( $this->block( $room_id, $afternoon, $afternoon->modify( '+1 hour' ) ), $admin_id, true );
+		$this->assertWPError( $denied );
+		$this->assertSame( 'rondo_room_conflict', $denied->get_error_code() );
+	}
+
+	/** @dataProvider display_cases */
+	public function test_display_access_follows_the_current_booking( string $start, string $end, string $extended, array $fields, bool $allowed ): void {
+		$display_id = self::factory()->post->create( [ 'post_type' => 'rondo_display' ] );
+		$room_id    = $this->create_room( $display_id );
+		Fields::update_for_post( $room_id, 'access_before_minutes', 15 );
+		$now = current_datetime();
+		$this->store_booking(
+			$room_id,
+			$now->modify( $start ),
+			$now->modify( $end ),
+			$fields + [ 'extended_until' => $extended ? $now->modify( $extended )->format( 'Y-m-d H:i:s' ) : '' ]
+		);
+		$this->assertSame( $allowed, $this->service->presentation_entitlement_for_display( $display_id )['allowed'] );
+	}
+
+	public static function display_cases(): array {
+		return [
+			'running'                    => [ '-30 minutes', '+30 minutes', '', [], true ],
+			'running for days'           => [ '-3 days', '+3 days', '', [], true ],
+			'within the access window'   => [ '+10 minutes', '+1 hour', '', [], true ],
+			'starts later'               => [ '+3 hours', '+4 hours', '', [], false ],
+			'started early by a manager' => [ '+3 hours', '+4 hours', '', [ 'presentation_override' => 'force_on' ], true ],
+			'early start, days ahead'    => [ '+3 days', '+4 days', '', [ 'presentation_override' => 'force_on' ], true ],
+			'extended'                   => [ '-2 days', '-1 day', '+30 minutes', [], true ],
+			'just ended'                 => [ '-1 hour', '-1 minute', '', [], false ],
+			'cancelled'                  => [ '-30 minutes', '+30 minutes', '', [ 'status' => 'cancelled' ], false ],
+			'stopped by a manager'       => [ '-30 minutes', '+30 minutes', '', [ 'presentation_override' => 'force_off' ], false ],
+		];
+	}
+
+	private function use_amsterdam_time(): void {
+		update_option( 'timezone_string', 'Europe/Amsterdam' );
+	}
+
+	private function count_queries( callable $callback ): int {
+		global $wpdb;
+		wp_cache_flush();
+		$before = (int) $wpdb->num_queries;
+		$callback();
+		return (int) $wpdb->num_queries - $before;
+	}
+
+	private function block( int $room_id, \DateTimeImmutable $start, \DateTimeImmutable $end ): array {
+		return [
+			'room_id'        => $room_id,
+			'start_datetime' => $start->format( DATE_RFC3339 ),
+			'end_datetime'   => $end->format( DATE_RFC3339 ),
+			'purpose'        => 'Blokkade',
+			'booking_type'   => 'management_block',
+		];
+	}
+
+	/** Store a booking without the checks that a new booking has to pass. */
+	private function store_booking( int $room_id, \DateTimeImmutable $start, \DateTimeImmutable $end, array $fields = [] ): int {
+		$id = self::factory()->post->create( [ 'post_type' => BookingService::BOOKING_POST_TYPE ] );
+		Fields::update_many_for_post(
+			$id,
+			$fields + [
+				'room_id'        => $room_id,
+				'start_datetime' => $start->format( 'Y-m-d H:i:s' ),
+				'end_datetime'   => $end->format( 'Y-m-d H:i:s' ),
+				'booking_type'   => 'management_block',
+				'status'         => 'confirmed',
+			]
+		);
+		return $id;
+	}
+
 	private function create_room( int $display_id = 0 ): int {
 		$result = $this->service->save_room(
 			[

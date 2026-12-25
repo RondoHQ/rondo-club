@@ -785,7 +785,7 @@ class AccessControl {
 			return static fn( int $person_id ): bool => true;
 		}
 		if ( isset( $scope['age_groups'] ) ) {
-			return static fn( int $person_id ): bool => in_array( \Rondo\Fields\Fields::get_for_post( $person_id, 'leeftijdsgroep' ), $scope['age_groups'], true );
+			return static fn( int $person_id ): bool => in_array( \Rondo\People\PersonColumns::field( $person_id, 'leeftijdsgroep' ), $scope['age_groups'], true );
 		}
 		$visible = array_fill_keys( array_map( 'intval', $scope['post__in'] ), true );
 		return static fn( int $person_id ): bool => isset( $visible[ $person_id ] );

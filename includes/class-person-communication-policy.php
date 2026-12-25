@@ -7,8 +7,6 @@
 
 namespace Rondo\People;
 
-use Rondo\Fields\Fields;
-
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -24,7 +22,7 @@ final class CommunicationPolicy {
 			return false;
 		}
 
-		return trim( (string) Fields::get_for_post( $person_id, 'datum_overlijden' ) ) !== '';
+		return trim( (string) PersonColumns::field( $person_id, 'datum_overlijden' ) ) !== '';
 	}
 
 	/** Whether automated person-directed communication may be sent. */
@@ -44,7 +42,7 @@ final class CommunicationPolicy {
 
 		$emails = [];
 		foreach ( [ 'email_1', 'email_2' ] as $field_name ) {
-			$email = sanitize_email( trim( (string) Fields::get_for_post( $person_id, $field_name ) ) );
+			$email = sanitize_email( trim( (string) PersonColumns::field( $person_id, $field_name ) ) );
 			if ( is_email( $email ) ) {
 				$emails[] = strtolower( $email );
 			}

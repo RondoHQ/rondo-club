@@ -293,8 +293,10 @@ function rondo_init() {
 	new AbilityRegistrar();
 	new FormerMemberWorkHistory();
 	\Rondo\People\PersonAggregates::register_hooks();
+	new \Rondo\Volunteer\VolunteerCacheInvalidator();
 	\Rondo\Dashboard\BoardDashboard::register_hooks();
 	\Rondo\Teams\RosterIndex::register_hooks();
+	\Rondo\Teams\KaderlijstCache::register_hooks();
 	new AccessControl();
 	new \Rondo\Core\WordPressAccess();
 	new \Rondo\Media\MemberMedia();
@@ -322,6 +324,8 @@ function rondo_init() {
 	new \Rondo\Users\ProfileChangeLog();
 	new \Rondo\Users\ActivationLog();
 	new \Rondo\VOG\VogSubmissions();
+	// Must load on every request: WP-Cron mails the approvers after an IVA upload.
+	\Rondo\Volunteer\IvaReviewNotificationEmailSender::register_hooks();
 	new \Rondo\Feedback\FeedbackScreenshot();
 	new \Rondo\Sponsors\ActivityLog();
 	new \Rondo\Integrations\FreeScout\ProvisioningEvents();
@@ -370,9 +374,6 @@ function rondo_init() {
 
 		// Daily template-expander cron (rolling three-month window).
 		new \Rondo\Volunteer\ShiftTemplateExpander();
-
-		// Invalidate eligibility + relationship cache on person mutations.
-		new \Rondo\Volunteer\VolunteerCacheInvalidator();
 	}
 
 	// Direct profile visits dispatch these same permission-checked reads internally.
@@ -725,30 +726,48 @@ function rondo_initial_modules( array $manifest, bool $profile = false ): array 
 }
 
 /**
- * A stalled module import never reaches React's error boundary. Retry an
- * untouched direct profile visit once per history entry. Run before the
- * bundle itself, since it too may be the request that never responds.
+ * A stalled module import never reaches React's error boundary. Reload an
+ * untouched page once per history entry when no download has finished for a
+ * while. Run before the bundle itself, since it too may be the request that
+ * never responds. Lazy pages start the same watch for their own chunk.
  */
-function rondo_profile_startup_recovery(): void {
+function rondo_load_recovery(): void {
 	wp_print_inline_script_tag(
 		<<<'JS'
 (() => {
-  const initialUrl = location.href;
-  const listeners = new AbortController();
-  const cancel = () => {
-    clearTimeout(timer);
-    listeners.abort();
+  // A slow connection also needs long for this document, so wait longer there.
+  const patience = () => Math.min(30000, Math.max(6000,
+    20 * (performance.getEntriesByType('navigation')[0]?.responseEnd || 0)));
+  window.rondoWatchLoad = () => {
+    const initialUrl = location.href;
+    const listeners = new AbortController();
+    let lastArrival = performance.now();
+    const arrivals = new PerformanceObserver(() => { lastArrival = performance.now(); });
+    const cancel = () => {
+      clearTimeout(timer);
+      arrivals.disconnect();
+      listeners.abort();
+    };
+    const check = () => {
+      const wait = lastArrival + patience() - performance.now();
+      if (wait > 0) {
+        timer = setTimeout(check, wait);
+        return;
+      }
+      cancel();
+      if (history.state?.rondoLoadRetried || location.href !== initialUrl ||
+          document.hidden || !navigator.onLine) return;
+      history.replaceState({ ...history.state, rondoLoadRetried: true }, '');
+      location.reload();
+    };
+    let timer = setTimeout(check, patience());
+    arrivals.observe({ type: 'resource' });
+    for (const event of ['pointerdown', 'keydown', 'input', 'pagehide']) {
+      window.addEventListener(event, cancel, { capture: true, signal: listeners.signal });
+    }
+    return cancel;
   };
-  const timer = setTimeout(() => {
-    cancel();
-    if (history.state?.rondoProfileRetried || location.href !== initialUrl ||
-        document.hidden || !navigator.onLine) return;
-    history.replaceState({ ...history.state, rondoProfileRetried: true }, '');
-    location.reload();
-  }, 6000);
-  for (const event of ['rondo:profile-ready', 'pointerdown', 'keydown', 'input', 'pagehide']) {
-    window.addEventListener(event, cancel, { capture: true, signal: listeners.signal });
-  }
+  window.rondoEntryLoaded = window.rondoWatchLoad();
 })();
 JS
 	);
@@ -782,7 +801,7 @@ function rondo_theme_enqueue_assets() {
 						'prm-theme-style',
 						$dist_url . '/' . $css_file,
 						[],
-						RONDO_THEME_VERSION
+						null // The filename has a content hash. A version query makes browsers download the same file again.
 					);
 				}
 			}
@@ -801,8 +820,8 @@ function rondo_theme_enqueue_assets() {
 					3
 				);
 
-				if ( $profile ) {
-					add_action( 'wp_head', 'rondo_profile_startup_recovery', 3 );
+				if ( is_user_logged_in() ) {
+					add_action( 'wp_head', 'rondo_load_recovery', 3 );
 				}
 
 				wp_enqueue_script(
@@ -1555,6 +1574,21 @@ function rondo_theme_cleanup_head() {
 	remove_action( 'wp_head', 'wp_shortlink_wp_head' );
 }
 add_action( 'init', 'rondo_theme_cleanup_head' );
+
+/**
+ * Leave WordPress's block, classic-theme and global styles out of the app page.
+ *
+ * The React app renders no blocks and brings its own CSS. Only index.php calls
+ * this, so login, wp-admin and other PHP-rendered pages keep their styles. The
+ * two core rules that did affect the app now live in src/index.css.
+ */
+function rondo_shell_skip_block_styles(): void {
+	remove_action( 'wp_enqueue_scripts', 'wp_common_block_scripts_and_styles' );
+	remove_action( 'wp_enqueue_scripts', 'wp_enqueue_classic_theme_styles' );
+	remove_action( 'wp_enqueue_scripts', 'wp_enqueue_global_styles' );
+	remove_action( 'wp_footer', 'wp_enqueue_global_styles', 1 );
+	remove_action( 'wp_head', 'wp_print_font_faces', 50 );
+}
 
 /**
  * Reset VOG tracking fields when datum-vog is updated

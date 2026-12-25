@@ -299,10 +299,11 @@ abstract class Base {
 	}
 
 	/**
-	 * Sanitize URL for safe output
+	 * Sanitize URL for a JSON response
 	 *
-	 * Validates and escapes URL for safe output.
-	 * Use for URL fields like website links and thumbnail URLs.
+	 * Rejects unsafe protocols, but does not encode for HTML: esc_url() turns & into &#038;, and a
+	 * browser reads everything after that # as a fragment, dropping every parameter but the first.
+	 * Code that prints the value into HTML must still apply esc_url() there.
 	 *
 	 * @param string|null $url The URL to sanitize.
 	 * @return string Sanitized URL or empty string if invalid/empty.
@@ -311,7 +312,7 @@ abstract class Base {
 		if ( empty( $url ) ) {
 			return '';
 		}
-		return esc_url( $url );
+		return esc_url_raw( $url );
 	}
 
 	/**

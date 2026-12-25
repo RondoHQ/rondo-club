@@ -497,6 +497,75 @@ class ShiftAssignmentByCoordinatorTest extends RondoTestCase {
 		$this->assertNotEmpty( $match[0]['block_reason'] );
 	}
 
+	/** Every match is read in the loop, so the matches have to be fetched together. */
+	public function test_assignable_people_query_count_does_not_grow_with_matches(): void {
+		$this->as_coordinator();
+		$assigned = $this->create_matching_person( 'Anna' );
+		$deceased = $this->create_matching_person( 'Bert', [ 'datum_overlijden' => '20260101' ] );
+		update_post_meta( $this->shift_id, 'assigned_persons', [ $assigned ] );
+
+		[ $few_queries, $few ] = $this->search_assignable_with_cold_cache( 'Zoekmans' );
+		$this->assertSame(
+			[
+				$this->assignable_row( $assigned, 'Anna Zoekmans', true ),
+				$this->assignable_row( $deceased, 'Bert Zoekmans', false, 'geen actief lid' ),
+			],
+			$few
+		);
+
+		$expected = $few;
+		foreach ( [ 'Cor', 'Dirk', 'Emma', 'Fien', 'Gijs', 'Hans', 'Iris', 'Joop' ] as $first_name ) {
+			$expected[] = $this->assignable_row( $this->create_matching_person( $first_name ), $first_name . ' Zoekmans', false );
+		}
+
+		[ $many_queries, $many ] = $this->search_assignable_with_cold_cache( 'Zoekmans' );
+		$this->assertSame( $expected, $many );
+		$this->assertSame( $few_queries, $many_queries, 'Ten matches must not take more queries than two.' );
+	}
+
+	private function create_matching_person( string $first_name, array $meta = [] ): int {
+		return $this->createPerson(
+			[ 'post_title' => $first_name . ' Zoekmans' ],
+			array_merge(
+				[
+					'first_name'     => $first_name,
+					'last_name'      => 'Zoekmans',
+					'type-lid'       => 'Senior',
+					'leeftijdsgroep' => 'Senioren',
+				],
+				$meta
+			)
+		);
+	}
+
+	private function assignable_row( int $id, string $name, bool $already_assigned, ?string $block_reason = null ): array {
+		return [
+			'id'               => $id,
+			'name'             => $name,
+			'leeftijdsgroep'   => 'Senioren',
+			'already_assigned' => $already_assigned,
+			'blocked'          => $block_reason !== null,
+			'block_reason'     => $block_reason,
+		];
+	}
+
+	/** @return array{0:int,1:array} Number of queries and the people returned. */
+	private function search_assignable_with_cold_cache( string $search ): array {
+		global $wpdb;
+
+		$request = new WP_REST_Request( 'GET', '/rondo/v1/shifts/' . $this->shift_id . '/assignable-people' );
+		$request->set_param( 'search', $search );
+
+		wp_cache_flush();
+		$before   = (int) $wpdb->num_queries;
+		$response = rest_get_server()->dispatch( $request );
+		$queries  = (int) $wpdb->num_queries - $before;
+
+		$this->assertSame( 200, $response->get_status() );
+
+		return [ $queries, $response->get_data()['people'] ];
+	}
+
 	public function test_duty_assignment_can_cancel_early_but_has_no_last_minute_signup_grace(): void {
 		foreach ( [ 14, 35 ] as $days ) {
 			$this->as_coordinator();

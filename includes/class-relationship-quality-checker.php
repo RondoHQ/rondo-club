@@ -24,6 +24,7 @@
 
 namespace Rondo\Volunteer;
 
+use Rondo\Core\PersonDerivedCache;
 use Rondo\Data\InverseRelationships;
 use Rondo\Fields\NativeFieldStorage;
 use Rondo\Fields\Registry;
@@ -36,10 +37,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 class RelationshipQualityChecker {
 
 	/**
-	 * Transient key for the suspect-pairs result. Wiped via `invalidate_cache()`
-	 * whenever a person is saved (zelfde hook als de eligibility cache).
+	 * Transient key prefix for the suspect-pairs result, which is bypassed
+	 * together with the eligibility cache.
 	 */
-	const CACHE_KEY         = 'rondo_relationship_quality_v1';
+	const CACHE_PREFIX      = 'rondo_relationship_quality_';
 	const CACHE_TTL_SECONDS = 5 * MINUTE_IN_SECONDS;
 
 	/**
@@ -73,18 +74,19 @@ class RelationshipQualityChecker {
 	 * }>
 	 */
 	public function find_suspect_pairs(): array {
-		$cached = get_transient( self::CACHE_KEY );
+		$cache_key = self::CACHE_PREFIX . md5( PersonDerivedCache::version() );
+		$cached    = get_transient( $cache_key );
 		if ( is_array( $cached ) ) {
 			return $cached;
 		}
 
 		$result = $this->compute_suspect_pairs();
-		set_transient( self::CACHE_KEY, $result, self::CACHE_TTL_SECONDS );
+		set_transient( $cache_key, $result, self::CACHE_TTL_SECONDS );
 		return $result;
 	}
 
 	public static function invalidate_cache(): void {
-		delete_transient( self::CACHE_KEY );
+		PersonDerivedCache::invalidate();
 	}
 
 	/** Birthdate and age group of the people being checked, or null to read them one by one. */

@@ -22,6 +22,12 @@ class TeamMatches extends Base {
 				'methods'             => \WP_REST_Server::READABLE,
 				'callback'            => [ $this, 'get_matches' ],
 				'permission_callback' => [ $this, 'check_team_access' ],
+				'args'                => [
+					'stored' => [
+						'type'    => 'boolean',
+						'default' => false,
+					],
+				],
 			]
 			);
 		register_rest_route(
@@ -53,10 +59,18 @@ class TeamMatches extends Base {
 		return $post && $post->post_type === 'team' && $post->post_status === 'publish' && hash_equals( MatchService::token( $post->ID ), (string) $request['token'] );
 	}
 
-	/** Return the season overview with its stable calendar link. */
+	/** Return the season overview with its stable calendar link; ?stored=1 only reads what is stored. */
 	public function get_matches( \WP_REST_Request $request ) {
-		$id   = (int) $request['id'];
-		$feed = ( new MatchService() )->get_feed( $id );
+		$id = (int) $request['id'];
+		if ( $request['stored'] ) {
+			$feed = ( new MatchService() )->get_stored_feed( $id );
+			if ( ! $feed ) {
+				return rest_ensure_response( [ 'stored' => false ] );
+			}
+			$feed['stored'] = true;
+		} else {
+			$feed = ( new MatchService() )->get_feed( $id );
+		}
 		if ( is_wp_error( $feed ) ) {
 			return $feed;
 		}

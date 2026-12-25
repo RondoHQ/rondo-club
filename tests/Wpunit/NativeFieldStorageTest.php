@@ -6,6 +6,7 @@ use Rondo\Fields\Fields;
 use Rondo\Fields\Formatter;
 use Rondo\Fields\NativeFieldStorage;
 use Rondo\Fields\Registry;
+use Rondo\Teams\RosterIndex;
 use Tests\Support\RondoTestCase;
 
 class NativeFieldStorageTest extends RondoTestCase {
@@ -271,5 +272,120 @@ class NativeFieldStorageTest extends RondoTestCase {
 		$this->assertSame( 7, $fields['relationships'][0]['relationship_type_id'] );
 		$this->assertSame( 'Ouder', $fields['relationships'][0]['relationship_label'] );
 		$this->assertSame( 'relationships', Registry::resolve( 'person', 'relationships' )['storage_name'] );
+	}
+
+	public function test_repeater_save_does_not_query_for_every_unchanged_row(): void {
+		$queries = [];
+		foreach ( [ 2, 30 ] as $unchanged ) {
+			$id   = self::factory()->post->create( [ 'post_type' => 'rondo_training' ] );
+			$rows = [];
+			for ( $index = 0; $index <= $unchanged; $index++ ) {
+				$rows[] = [
+					'date'       => '20260901',
+					'block_id'   => 'block-' . $index,
+					'team_id'    => 100 + $index,
+					'cancelled'  => $index % 2 === 0,
+					'revision'   => 1,
+					'changed_by' => 1,
+					'changed_at' => '2026-08-01T10:00:00+02:00',
+				];
+			}
+			Fields::update_for_post( $id, 'cancellations', array_slice( $rows, 0, $unchanged ) );
+			Fields::get_for_post( $id, 'cancellations' );
+
+			$before = get_num_queries();
+			$this->assertTrue( Fields::update_for_post( $id, 'cancellations', $rows ) );
+			$queries[ $unchanged ] = get_num_queries() - $before;
+			$this->assertCount( $unchanged + 1, Fields::get_for_post( $id, 'cancellations' ) );
+		}
+		$this->assertSame( $queries[2], $queries[30] );
+	}
+
+	public function test_repeater_rows_are_stored_as_the_same_text_on_every_save(): void {
+		global $wpdb;
+		$id         = self::factory()->post->create( [ 'post_type' => 'rondo_invoice' ] );
+		$definition = Registry::resolve( 'rondo_invoice', 'line_items' );
+		$rows       = array_map( static fn( $amount ) => [ 'amount' => $amount ], [ 5, 0.5, true, false, null ] );
+		foreach ( [ 'first save', 'repeated save' ] as $save ) {
+			NativeFieldStorage::write_post( $id, $definition, $rows );
+			// Not get_col(): that turns an empty text into null.
+			$stored = $wpdb->get_results( $wpdb->prepare( "SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key LIKE %s ORDER BY meta_key", $id, 'line\_items\_%\_amount' ), ARRAY_N );
+			$this->assertSame( [ '5', '0.5', '1', '', null ], array_column( $stored, 0 ), $save );
+			$this->assertSame( '5', $wpdb->get_var( $wpdb->prepare( "SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = 'line_items'", $id ) ), $save );
+		}
+	}
+
+	/** @dataProvider overlapping_line_changes */
+	public function test_last_of_two_overlapping_invoice_saves_wins_completely( array $other_request ): void {
+		global $wpdb;
+		$id    = self::factory()->post->create( [ 'post_type' => 'rondo_invoice' ] );
+		$lines = [
+			[
+				'description' => 'Contributie',
+				'amount'      => 200,
+			],
+			[
+				'description' => 'Toeslag',
+				'amount'      => 10,
+			],
+		];
+		Fields::update_for_post( $id, 'line_items', $lines );
+		$mine = Fields::get_for_post( $id, 'line_items' );
+
+		// Another request saves line 1. It has its own memory, so this request keeps its old copy.
+		foreach ( $other_request as $name => $value ) {
+			$where = [
+				'post_id'  => $id,
+				'meta_key' => 'line_items_0_' . $name,
+			];
+			$this->assertSame( 1, $wpdb->update( $wpdb->postmeta, [ 'meta_value' => $value ], $where ) );
+		}
+
+		$mine[1]['amount'] = 12.5;
+		$this->assertTrue( Fields::update_for_post( $id, 'line_items', $mine ) );
+		wp_cache_delete( $id, 'post_meta' );
+		$saved = Fields::get_for_post( $id, 'line_items' );
+		$this->assertSame( [ 'Contributie', 'Toeslag' ], array_column( $saved, 'description' ) );
+		$this->assertSame( [ 200, 12.5 ], array_column( $saved, 'amount' ) );
+	}
+
+	public static function overlapping_line_changes(): array {
+		return [
+			'amount'          => [ [ 'amount' => '150' ] ],
+			'text'            => [ [ 'description' => 'Contributie jeugd' ] ],
+			'text and amount' => [
+				[
+					'description' => 'Contributie jeugd',
+					'amount'      => '150',
+				],
+			],
+		];
+	}
+
+	public function test_only_a_changed_job_clears_the_roster_index(): void {
+		$person_id = $this->createPerson();
+		$jobs      = [
+			[
+				'team'       => 41,
+				'job_title'  => 'Trainer',
+				'is_current' => true,
+			],
+			[
+				'team'       => 42,
+				'job_title'  => 'Leider',
+				'is_current' => true,
+			],
+		];
+		Fields::update_for_post( $person_id, 'work_history', $jobs );
+		RosterIndex::fill( [ $person_id ] );
+		$this->assertTrue( metadata_exists( 'post', $person_id, '_rondo_roster_v1' ) );
+
+		$jobs[0]['description'] = 'Dinsdag';
+		Fields::update_for_post( $person_id, 'work_history', $jobs );
+		$this->assertTrue( metadata_exists( 'post', $person_id, '_rondo_roster_v1' ) );
+
+		$jobs[1]['team'] = 43;
+		Fields::update_for_post( $person_id, 'work_history', $jobs );
+		$this->assertFalse( metadata_exists( 'post', $person_id, '_rondo_roster_v1' ) );
 	}
 }

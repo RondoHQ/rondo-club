@@ -480,10 +480,9 @@ class Reminders {
 	 * @return array Digest data with today, tomorrow, rest_of_week, and todos keys
 	 */
 	public function get_weekly_digest( $user_id ) {
-		$access_control = new \Rondo\Core\AccessControl();
-		$today          = new \DateTime( 'today', wp_timezone() );
-		$tomorrow       = ( clone $today )->modify( '+1 day' );
-		$end_of_week    = ( clone $today )->modify( '+7 days' );
+		$today       = new \DateTime( 'today', wp_timezone() );
+		$tomorrow    = ( clone $today )->modify( '+1 day' );
+		$end_of_week = ( clone $today )->modify( '+7 days' );
 
 		// Use direct database query to bypass access control filters
 		// This is needed for cron jobs that run without a logged-in user
@@ -512,27 +511,28 @@ class Reminders {
 			'todos'        => $todos,
 		];
 
-		// Process birthdays
+		// Select on date first. Only the few people with a birthday this week are worth loading
+		// and checking for access; doing that for the whole club costs a query per person.
+		$birthdays = [];
 		foreach ( $people_with_birthdays as $person ) {
-			// Check if user has access to this person
-			if ( ! $access_control->user_can_access_post( $person->ID, $user_id ) ) {
-				continue;
-			}
-
 			// Calculate next occurrence (always recurring for birthdays).
 			// This also validates the stored value: it accepts both the canonical compact 'Ymd'
 			// and legacy dashed 'Y-m-d' shapes, and returns null for anything unparseable.
 			$next_occurrence = $this->calculate_next_occurrence( $person->birthdate, true );
 
-			if ( ! $next_occurrence ) {
-				continue;
+			if ( $next_occurrence && $next_occurrence <= $end_of_week ) {
+				$birthdays[] = [ $person, $next_occurrence ];
 			}
+		}
 
-			// Check if date is within the week
-			if ( $next_occurrence > $end_of_week ) {
-				continue;
-			}
+		if ( $birthdays ) {
+			_prime_post_caches( array_column( array_column( $birthdays, 0 ), 'ID' ), false );
+			$can_view  = \Rondo\Core\AccessControl::person_viewer( $user_id );
+			$birthdays = array_filter( $birthdays, static fn( array $birthday ): bool => $can_view( (int) $birthday[0]->ID ) );
+			\Rondo\People\RosterPerson::prime_thumbnails( array_column( array_column( $birthdays, 0 ), 'ID' ) );
+		}
 
+		foreach ( $birthdays as [ $person, $next_occurrence ] ) {
 			$date_item = [
 				'id'              => $person->ID,
 				'title'           => html_entity_decode( $person->post_title, ENT_QUOTES, 'UTF-8' ) . ' - Verjaardag',
@@ -559,7 +559,7 @@ class Reminders {
 				$digest['today'][] = $date_item;
 			} elseif ( $occurrence_date === $tomorrow_date ) {
 				$digest['tomorrow'][] = $date_item;
-			} elseif ( $next_occurrence <= $end_of_week ) {
+			} else {
 				$digest['rest_of_week'][] = $date_item;
 			}
 		}
@@ -731,9 +731,30 @@ class Reminders {
 	 * Update work history entries where is_current is true but end_date has passed
 	 */
 	private function update_expired_work_history() {
+		global $wpdb;
+
+		// Load only people who can need an update: someone with a position that is flagged current
+		// and has an end date. Whether that date has passed is decided below. Rows stored whole
+		// instead of numbered (see NativeFieldStorage::read()) cannot be searched, so keep those.
+		$person_ids = $wpdb->get_col(
+			"SELECT ended.post_id
+			FROM {$wpdb->postmeta} ended
+			INNER JOIN {$wpdb->postmeta} flagged ON flagged.post_id = ended.post_id
+				AND flagged.meta_key = REPLACE( ended.meta_key, '_end_date', '_is_current' )
+			WHERE ended.meta_key LIKE 'work\\_history\\_%\\_end\\_date'
+			AND ended.meta_value NOT IN ( '', '0' )
+			AND flagged.meta_value NOT IN ( '', '0' )
+			UNION
+			SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = 'work_history' AND meta_value LIKE 'a:%'"
+		);
+		if ( ! $person_ids ) {
+			return;
+		}
+
 		$people = get_posts(
 			[
 				'post_type'      => 'person',
+				'post__in'       => $person_ids,
 				'posts_per_page' => -1,
 				'post_status'    => 'publish',
 			]

@@ -5,6 +5,8 @@ import { DataTableToolbar, createColumn, FILTER_TYPES } from '@/components/DataT
 import { useFilteredPeople, useFilterOptions, useBulkUpdatePeople, useCreatePerson, fetchAllFilteredPeople } from '@/hooks/usePeople';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { wpApi, prmApi } from '@/api/client';
+import { fetchReferences } from '@/api/fetchReferences';
+import { teamNamesQuery } from '@/api/pageQueries';
 import { buildCsv, downloadCsv } from '@/utils/csvExport';
 import PullToRefreshWrapper from '@/components/PullToRefreshWrapper';
 import PersonAvatar from '@/components/PersonAvatar';
@@ -18,7 +20,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import ColumnSettingsModal from './ColumnSettingsModal';
 import PersonEditModal from '@/components/PersonEditModal';
 import FloatingHorizontalScrollbar from '@/components/FloatingHorizontalScrollbar';
-import { getCurrentTeamId } from './peopleListUtils';
+import { getCurrentTeamId, missingTeamIds } from './peopleListUtils';
 import { SHIFT_COLUMNS, SHIFT_STATUS_LABELS, shiftColumnValue } from './shiftProgress';
 import { getFirstEmail, getFirstPhone, getPrimaryAddress, formatStreetLine, formatBirthdateDisplay, getMembershipTypeLabel, getCharacteristicBadges } from './peopleListValues';
 import { buildPeopleExportRows } from './peopleExport';
@@ -1275,32 +1277,31 @@ export default function PeopleList() {
     return [...new Set(ids)];
   }, [people, visibleColumns]);
 
-  // Batch fetch all teams at once instead of individual queries
-  const { data: teamsData } = useQuery({
-    queryKey: ['teams', 'batch', teamIds.sort().join(',')],
-    queryFn: async () => {
-      if (teamIds.length === 0) return [];
-      // Fetch all teams in one request
-      const response = await wpApi.getTeams({
-        per_page: 100,
-        _fields: 'id,title',
-        include: teamIds.join(','),
-      });
-      return response.data;
-    },
-    enabled: teamIds.length > 0,
+  // Fetch the team names alongside the list, but only once the columns are known
+  const { data: teamNames, isPending: teamNamesPending } = useQuery({
+    ...teamNamesQuery,
+    enabled: !prefsLoading && visibleColumns.includes('team') && Boolean(currentUser?.can_access_teams),
+  });
+
+  // Look up teams beyond the first 100
+  const otherTeamIds = useMemo(
+    () => (teamNamesPending ? [] : missingTeamIds(teamIds, teamNames)),
+    [teamIds, teamNames, teamNamesPending]
+  );
+  const { data: otherTeams } = useQuery({
+    queryKey: ['teams', 'batch', otherTeamIds.join(',')],
+    queryFn: () => fetchReferences(wpApi.getTeams, otherTeamIds),
+    enabled: otherTeamIds.length > 0,
   });
 
   // Create a map of team ID to team name
   const teamMap = useMemo(() => {
     const map = {};
-    if (teamsData) {
-      teamsData.forEach(team => {
-        map[team.id] = getTeamName(team);
-      });
-    }
+    [...(teamNames || []), ...(otherTeams || [])].forEach(team => {
+      map[team.id] = getTeamName(team);
+    });
     return map;
-  }, [teamsData]);
+  }, [teamNames, otherTeams]);
 
   // Create a map of person ID to team name
   const personTeamMap = useMemo(() => {

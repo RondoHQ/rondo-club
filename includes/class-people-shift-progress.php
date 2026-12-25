@@ -6,6 +6,7 @@
 namespace Rondo\Volunteer;
 
 use Rondo\Fees\SeasonKey;
+use Rondo\People\PersonColumns;
 
 class PeopleShiftProgress {
 
@@ -20,11 +21,15 @@ class PeopleShiftProgress {
 	/** Build all summaries in one batch, reusing the existing attribution rules. */
 	public function for_season( ?string $season = null ): array {
 		$season = $season ?: SeasonKey::current();
-		$units  = ( new VolunteerEligibilityService() )->get_eligible_units( $season );
-		$units  = ( new VolunteerObligationCalculator() )->decorate_units( $units, $season );
 		$people = [];
 
-		$exemptions = VolunteerExemptionResolver::resolve_units( $units, $season );
+		[ $units, $exemptions ] = PersonColumns::shared(
+			static function () use ( $season ): array {
+				$units = ( new VolunteerEligibilityService() )->get_eligible_units( $season );
+				$units = ( new VolunteerObligationCalculator() )->decorate_units( $units, $season );
+				return [ $units, VolunteerExemptionResolver::resolve_units( $units, $season ) ];
+			}
+		);
 		foreach ( $units as $index => $unit ) {
 			$exempt = $exemptions[ $index ] !== null;
 			$ids    = array_map( 'intval', $unit['person_ids'] );

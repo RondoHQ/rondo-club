@@ -8,6 +8,7 @@ use Rondo\Core\PostTitle;
 use Rondo\Fees\SeasonKey;
 use Rondo\Fields\Fields;
 use Rondo\People\CommunicationPolicy;
+use Rondo\People\PersonColumns;
 use Rondo\Volunteer\PeopleShiftProgress;
 use Rondo\Volunteer\ShiftAssignments;
 use Rondo\Volunteer\ShiftSignupEligibility;
@@ -114,10 +115,13 @@ class VolunteerAssignments extends Base {
 
 	/** Only return the minimum fields needed for this private worklist. */
 	private function rows( string $search = '' ): array {
+		return PersonColumns::shared( fn(): array => $this->find_rows( $search ) );
+	}
+
+	private function find_rows( string $search ): array {
 		$season      = SeasonKey::current();
 		$eligibility = new VolunteerEligibilityService();
 		$units       = ( new VolunteerObligationCalculator() )->decorate_units( $eligibility->get_eligible_units( $season ), $season );
-		$rows        = [];
 		$exemptions  = VolunteerExemptionResolver::resolve_units( $units, $season );
 		$open        = [];
 		foreach ( $units as $index => $unit ) {
@@ -126,8 +130,17 @@ class VolunteerAssignments extends Base {
 				$open[] = $unit;
 			}
 		}
-		// Every person below is read several times; fetch them in one batch.
-		_prime_post_caches( array_unique( array_map( 'intval', array_merge( [], ...array_column( $open, 'person_ids' ) ) ) ), false );
+		// Every person below is read several times; fetch what is needed in one batch.
+		return PersonColumns::with(
+			array_merge( [], ...array_column( $open, 'person_ids' ) ),
+			[ 'leeftijdsgroep', 'datum_overlijden', 'email_1', 'email_2' ],
+			fn(): array => $this->open_rows( $open, $search, $eligibility )
+		);
+	}
+
+	/** Describe the open duties whose whole household the user may see. */
+	private function open_rows( array $open, string $search, VolunteerEligibilityService $eligibility ): array {
+		$rows     = [];
 		$can_view = AccessControl::person_viewer();
 		foreach ( $open as $unit ) {
 			// Do not reveal names, household membership or counts for hidden records.
