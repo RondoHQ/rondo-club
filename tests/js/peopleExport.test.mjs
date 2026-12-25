@@ -1,5 +1,8 @@
-import test from 'node:test';
+import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { QueryClient } from '@tanstack/react-query';
+import { createServer } from 'vite';
 import { buildPeopleExportRows } from '../../src/pages/People/peopleExport.js';
 import { fetchAllPeoplePages } from '../../src/api/fetchAllPeoplePages.js';
 import { buildCsv } from '../../src/utils/csvExport.js';
@@ -69,4 +72,56 @@ test('a failed subsequent page rejects the complete export', async () => {
     if (page === 2) throw new Error('Unavailable');
     return { data: { total_pages: 2, people: [person] } };
   }), /Unavailable/);
+});
+
+let server;
+let api;
+let requests;
+
+// Load the real modules, including their "@/" imports, and answer in place of the network.
+before(async () => {
+  globalThis.window = { location: { pathname: '/people', search: '' }, rondoConfig: {} };
+  server = await createServer({
+    root: fileURLToPath(new URL('../..', import.meta.url)),
+    configFile: false,
+    appType: 'custom',
+    logLevel: 'error',
+    optimizeDeps: { noDiscovery: true },
+    resolve: { alias: { '@': fileURLToPath(new URL('../../src', import.meta.url)) } },
+    server: { middlewareMode: true, hmr: false, watch: null, ws: false },
+  });
+  api = (await server.ssrLoadModule('/src/api/client.js')).default;
+});
+after(() => server?.close());
+beforeEach(() => {
+  requests = [];
+  api.defaults.adapter = async config => {
+    requests.push(config);
+    return { data: {}, status: 200, statusText: 'OK', headers: {}, config };
+  };
+});
+
+const kader = { id: 1, is_kader: true };
+
+test('list preferences are requested once, however many callers ask for them', async () => {
+  const { preferencesQuery, preloadPageData, preloadPeopleList } = await server.ssrLoadModule('/src/api/pageQueries.js');
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 5 * 60 * 1000 } } });
+  preloadPeopleList(client, '/people', kader);
+  preloadPageData(client, '/people', kader);
+  await client.fetchQuery(preferencesQuery);
+  preloadPageData(client, '/people', kader);
+  assert.deepEqual(requests.map(request => request.url), ['/rondo/v1/user/list-preferences']);
+  client.clear();
+});
+
+test('no other first page and no account without staff access requests list preferences', async () => {
+  const { preloadPeopleList } = await server.ssrLoadModule('/src/api/pageQueries.js');
+  const client = new QueryClient();
+  for (const path of ['/', '/people/12', '/people/jubilarissen', '/people/onboarding', '/teams', '/profile']) {
+    preloadPeopleList(client, path, kader);
+  }
+  preloadPeopleList(client, '/people', { id: 2, is_kader: false });
+  preloadPeopleList(client, '/people', undefined);
+  assert.equal(client.getQueryCache().getAll().length, 0);
+  assert.deepEqual(requests, []);
 });
