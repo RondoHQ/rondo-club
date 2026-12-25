@@ -1826,8 +1826,9 @@ class MemberShifts extends Base {
 			return new \WP_Error( 'invalid_shift', 'Inschrijftaak bestaat niet.', [ 'status' => 404 ] );
 		}
 
-		$assigned    = ShiftAssignments::person_ids( $shift_id );
-		$candidates  = $this->search_person_ids( $search );
+		$assigned   = ShiftAssignments::person_ids( $shift_id );
+		$candidates = $this->search_person_ids( $search );
+		_prime_post_caches( $candidates, false );
 		$retroactive = $this->can_record_attendance( $shift_id );
 
 		$people = [];
