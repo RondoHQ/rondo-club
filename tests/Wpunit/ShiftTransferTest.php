@@ -1,6 +1,7 @@
 <?php
 namespace Tests\Wpunit;
 
+use Rondo\Core\DatabaseLock;
 use Rondo\REST\MemberShifts;
 use Rondo\Fields\Fields;
 use Rondo\Data\InverseRelationships;
@@ -199,18 +200,11 @@ class ShiftTransferTest extends RondoTestCase {
 		$second  = $this->shift( 'voltooid' );
 		$ids     = [ $this->shift, $second ];
 		$preview = $this->preview( $ids )->get_data();
-		add_option(
-			'rondo_shift_write_lock_' . $second,
-			[
-				'token'      => 'other',
-				'created_at' => microtime( true ),
-			],
-			'',
-			false
-			);
+		$other   = $this->holdLockElsewhere( 'shift-' . $second );
 		$this->assertSame( 503, $this->request( 'POST', '', $this->payload( $ids ) + [ 'token' => $preview['token'] ] )->get_status() );
 		$this->assertSame( [ $this->source, $this->other ], get_post_meta( $this->shift, 'assigned_persons', true ) );
-		$this->assertFalse( get_option( 'rondo_shift_write_lock_' . $this->shift ) );
+		$this->assertSame( '1', $other->get_var( $other->prepare( 'SELECT IS_FREE_LOCK(%s)', DatabaseLock::key( 'shift-' . $this->shift ) ) ), 'The locks that were taken are released.' );
+		$other->close();
 	}
 
 	public function test_family_includes_siblings_and_coparents_without_transitive_cousins(): void {

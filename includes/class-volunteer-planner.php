@@ -3,6 +3,7 @@
 namespace Rondo\Volunteer;
 
 use Rondo\Core\AccessControl;
+use Rondo\Core\DatabaseLock;
 use Rondo\Core\PostTitle;
 use Rondo\Fields\Fields;
 use Rondo\Notifications\EmailTemplate;
@@ -13,7 +14,6 @@ final class VolunteerPlanner {
 	public const REPAIR   = 'rondo_volunteer_planner_repair';
 	public const REMINDER = 'rondo_volunteer_planner_reminders';
 	public const EMAIL    = 'rondo_volunteer_planner_email';
-	private const LOCK    = 'rondo_volunteer_planner_lock';
 	public function __construct() {
 		add_action( 'init', [ $this, 'schedule' ] );
 		add_action( self::HOOK, [ $this, 'run' ] );
@@ -134,33 +134,12 @@ final class VolunteerPlanner {
 		return hash( 'sha256', wp_json_encode( array_map( static fn( $key ) => get_post_meta( $shift, $key, true ), [ 'start_datetime', 'end_datetime', 'dienst_type_id', 'capacity', 'iva_waived' ] ) ) );
 	}
 	private function locked( callable $callback ) {
-		wp_cache_delete( self::LOCK, 'options' );
-		$lock = get_option( self::LOCK, [] );
-		if ( ! empty( $lock['expires'] ) && $lock['expires'] < time() ) {
-			delete_option( self::LOCK );
-		}
-		$token = wp_generate_uuid4();
-		if ( ! add_option(
-		self::LOCK,
-		[
-			'token'   => $token,
-			'expires' => time() + 15 * MINUTE_IN_SECONDS,
-		],
-		'',
-		false
-		) ) {
-			return self::error( 'Er wordt al een voorstel verwerkt. Probeer het zo opnieuw.' );
-		}
-		try {
-			return $callback();
-		}
-		finally {
-			wp_cache_delete( self::LOCK, 'options' );
-			$current = get_option( self::LOCK, [] );
-			if ( ( $current['token'] ?? '' ) === $token ) {
-				delete_option( self::LOCK );
-			}
-		}
+		return DatabaseLock::run(
+			'volunteer-planner',
+			0,
+			$callback,
+			static fn() => self::error( 'Er wordt al een voorstel verwerkt. Probeer het zo opnieuw.' )
+		);
 	}
 	private static function refresh(): void {
 		VolunteerEligibilityService::invalidate_cache();
