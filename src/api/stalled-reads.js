@@ -1,6 +1,6 @@
 // A mobile connection can die without closing: the request stays pending for
 // minutes and its page keeps loading. When nothing arrives for a while, send
-// the same read once more and use whichever answers first. The first request is
+// the same read once more and use the first successful answer. The first request is
 // not aborted, so a server that is only slow still answers it on time.
 const stalledAfter = 10000;
 
@@ -18,15 +18,32 @@ export function recoverStalledReads(send) {
     return new Promise((resolve, reject) => {
       const attempts = [];
       let timer;
+      let done = false;
+      let failures = 0;
       const attempt = (url, onDownloadProgress) => {
         const controller = new AbortController();
         attempts.push(controller);
         const settle = finish => result => {
+          if (done) return;
+          done = true;
           clearTimeout(timer);
           finish(result);
           for (const other of attempts) if (other !== controller) other.abort();
         };
-        send({ ...config, url, onDownloadProgress, signal: controller.signal }).then(settle(resolve), settle(reject));
+        const fail = settle(reject);
+        send({ ...config, url, onDownloadProgress, signal: controller.signal }).then(settle(resolve), error => {
+          if (done) return;
+          // Never mask a denial. Otherwise give the other read time to succeed,
+          // even if the retry failed first and the original connection is slow.
+          const status = error.response?.status;
+          if (attempts.length === 1 || [401, 403, 404].includes(status)) {
+            fail(error);
+            return;
+          }
+          failures++;
+          if (failures === 2) fail(error);
+          else timer = setTimeout(() => fail(error), limit);
+        });
       };
       const watch = () => {
         clearTimeout(timer);
@@ -36,7 +53,7 @@ export function recoverStalledReads(send) {
           attempt(`${config.url}${config.url.includes('?') ? '&' : '?'}_retry=1`);
         }, limit);
       };
-      attempt(config.url, () => { if (attempts.length === 1) watch(); });
+      attempt(config.url, () => { if (!done && attempts.length === 1) watch(); });
       watch();
     });
   };
