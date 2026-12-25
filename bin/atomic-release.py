@@ -83,6 +83,25 @@ def carry_assets(source, target):
                 shutil.copy2(path, dest)
 
 
+def check_import_map(dist, files):
+    """Every file a script imports must be in this build, directly or through the import map.
+
+    The previous release's files are still in the candidate, so a map left out of
+    the archive can be an old one: its targets must belong to this build too.
+    """
+    path = dist / 'importmap.json'
+    imports = json.loads(path.read_text(encoding='utf-8'))['imports'] if path.is_file() else {}
+    targets = {key.split('/dist/')[-1]: value.split('/dist/')[-1] for key, value in imports.items()}
+    for file in sorted(files):
+        if file.endswith('.js'):
+            script = (dist / file).read_text(encoding='utf-8')
+            # Vite's own references: a relative or assets/ path with an eight-character hash.
+            for name in re.findall(r'''["'`](?:\./|assets/)([\w.-]+-[\w-]{8}\.js)["'`]''', script):
+                name = 'assets/' + name
+                if name not in files and targets.get(name) not in files:
+                    raise ValueError(f'Missing or outdated import map: {file} imports {name}')
+
+
 def check_release(candidate):
     for name in ('functions.php', 'index.php', 'style.css', 'vendor/autoload.php'):
         if not (candidate / name).is_file():
@@ -99,6 +118,7 @@ def check_release(candidate):
             path = candidate / 'dist' / name
             if not path.resolve().is_relative_to(candidate / 'dist') or not path.is_file():
                 raise ValueError('Missing or unsafe Vite asset')
+    check_import_map(candidate / 'dist', {entry['file'] for entry in entries.values()})
     # Check all Composer class paths before serving the release, without loading WP.
     subprocess.run(['php', '-r', 'foreach (require $argv[1] as $file) { if (!is_file($file)) { fwrite(STDERR, "Missing Composer class file\n"); exit(1); } }', str(candidate / 'vendor/composer/autoload_classmap.php')], check=True)
 
