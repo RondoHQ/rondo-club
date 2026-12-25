@@ -363,17 +363,23 @@ class UserRoles {
 		// New roles start at the least-privilege member baseline.
 		$capabilities = self::base_capabilities();
 
-		$result = add_role( $slug, $label, $capabilities );
+		$created = false;
+		$stored  = self::change_roles(
+			static function () use ( $slug, $label, $capabilities, &$created ) {
+				$created = (bool) add_role( $slug, $label, $capabilities );
+				if ( $created ) {
+					self::sync_role_capabilities( $slug );
+				}
+			}
+		);
 
-		if ( ! $result ) {
+		if ( ! $created || ! $stored ) {
 			return new \WP_Error(
 				'role_creation_failed',
 				'WordPress add_role() failed.',
 				[ 'status' => 500 ]
 			);
 		}
-
-		self::sync_role_capabilities( $slug );
 
 		// Persist in custom roles option.
 		$custom          = self::get_custom_roles();
@@ -483,6 +489,14 @@ class UserRoles {
 			return;
 		}
 
+		// Without the stored roles the version stays put, so the next request tries again.
+		if ( self::change_roles( static fn() => self::upgrade_roles( $installed_version ) ) ) {
+			update_option( self::ROLES_VERSION_OPTION, self::ROLES_VERSION );
+		}
+	}
+
+	/** Role changes since the given version; see maybe_upgrade_roles(). */
+	private static function upgrade_roles( int $installed_version ): void {
 		$slugs = array_merge( self::get_role_slugs(), [ 'administrator' ] );
 
 		foreach ( $slugs as $slug ) {
@@ -551,14 +565,17 @@ class UserRoles {
 
 			self::sync_role_capabilities( $slug );
 		}
-
-		update_option( self::ROLES_VERSION_OPTION, self::ROLES_VERSION );
 	}
 
 	/**
 	 * Register all Rondo roles (base + custom)
 	 */
 	public function register_role() {
+		self::change_roles( fn() => $this->add_roles() );
+	}
+
+	/** Add the missing roles and give administrators every app capability. */
+	private function add_roles(): void {
 		$base_capabilities = $this->get_role_capabilities();
 
 		foreach ( self::get_all_roles() as $slug => [ $display_name, $extra_caps ] ) {
@@ -595,11 +612,84 @@ class UserRoles {
 	}
 
 	/**
+	 * Change roles in memory and store the outcome with at most one write.
+	 *
+	 * WordPress rewrites the option with all roles on every add_cap() and
+	 * remove_cap(). That is slow, and other requests see every half-finished
+	 * state. Starts from the roles in the database, not from those loaded when
+	 * the request began. May be nested; the outermost call stores.
+	 *
+	 * @param callable $changes Changes roles through the WordPress role API. Must
+	 *                          fetch its role objects itself, not receive them.
+	 * @return bool False when the outcome could not be stored. As after an
+	 *              exception, the roles in memory are then back to what they were.
+	 */
+	public static function change_roles( callable $changes ): bool {
+		$wp_roles = wp_roles();
+
+		// Inside another call, or the roles are defined in code and never stored.
+		if ( ! $wp_roles->use_db ) {
+			$changes();
+			return true;
+		}
+
+		$current = self::read_stored_roles( $wp_roles );
+		if ( $current && is_array( $current ) && $current !== $wp_roles->roles ) {
+			$wp_roles->for_site( $wp_roles->get_site_id() );
+		}
+
+		$roles   = $wp_roles->roles;
+		$names   = $wp_roles->role_names;
+		$objects = $wp_roles->role_objects;
+		$stored  = false;
+
+		$wp_roles->use_db = false;
+		try {
+			$changes();
+			$wp_roles->use_db = true;
+
+			// update_option() also answers false when another request just stored the same roles.
+			$stored = $wp_roles->roles === $roles
+				|| update_option( $wp_roles->role_key, $wp_roles->roles )
+				|| self::read_stored_roles( $wp_roles ) === $wp_roles->roles;
+		} finally {
+			$wp_roles->use_db = true;
+			if ( ! $stored ) {
+				$wp_roles->roles        = $roles;
+				$wp_roles->role_names   = $names;
+				$wp_roles->role_objects = $objects;
+				foreach ( $objects as $slug => $role ) {
+					$role->capabilities = $roles[ $slug ]['capabilities'];
+				}
+			}
+		}
+
+		return $stored;
+	}
+
+	/**
+	 * The roles as they are in the database, past a possibly stale object cache.
+	 *
+	 * @return mixed
+	 */
+	private static function read_stored_roles( \WP_Roles $wp_roles ) {
+		wp_cache_delete( 'alloptions', 'options' );
+		wp_cache_delete( $wp_roles->role_key, 'options' );
+
+		return get_option( $wp_roles->role_key );
+	}
+
+	/**
 	 * Synchronize the dedicated CPT capabilities derived from business caps.
 	 *
 	 * @param string $slug WordPress role slug.
 	 */
 	public static function sync_role_capabilities( string $slug ): void {
+		self::change_roles( static fn() => self::derive_role_capabilities( $slug ) );
+	}
+
+	/** Rebuild one role's derived capabilities; see sync_role_capabilities(). */
+	private static function derive_role_capabilities( string $slug ): void {
 		$role = get_role( $slug );
 		if ( ! $role ) {
 			return;

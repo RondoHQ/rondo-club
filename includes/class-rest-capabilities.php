@@ -571,6 +571,39 @@ class Capabilities extends Base {
 			);
 		}
 
+		// One write for the whole matrix, so no request sees half-changed roles.
+		$freescout_roles = [];
+		$stored          = \Rondo\Core\UserRoles::change_roles(
+			function () use ( $submitted_roles, &$freescout_roles ) {
+				$freescout_roles = $this->apply_capability_matrix( $submitted_roles );
+			}
+		);
+
+		if ( ! $stored ) {
+			return new \WP_Error(
+				'roles_not_stored',
+				'De rechten konden niet worden opgeslagen. Probeer het opnieuw.',
+				[ 'status' => 500 ]
+			);
+		}
+
+		foreach ( $freescout_roles as $slug ) {
+			do_action( 'rondo_freescout_role_access_changed', $slug );
+		}
+
+		// Return fresh matrix state.
+		return $this->get_capability_matrix();
+	}
+
+	/**
+	 * Apply the submitted capabilities to the roles.
+	 *
+	 * @param array $submitted_roles Role slug => { capabilities: { cap: bool } }.
+	 * @return string[] Roles whose FreeScout access changed.
+	 */
+	private function apply_capability_matrix( array $submitted_roles ): array {
+		$freescout_roles = [];
+
 		$allowed_caps   = [ 'fairplay', 'vog', 'financieel', 'financieel_read', 'toegangscontrole', 'manage_clothing', 'ledenadministratie', 'sponsorbeheer', 'narrowcasting', 'accommodatiebeheer', 'vrijwilligers', 'rondo_iva_approve' ];
 		$allowed_caps[] = \Rondo\Core\UserRoles::KADERLIJST_CAPABILITY;
 		$allowed_caps[] = \Rondo\Core\UserRoles::TRAINING_CAPABILITY;
@@ -617,12 +650,11 @@ class Capabilities extends Base {
 
 			\Rondo\Core\UserRoles::sync_role_capabilities( $slug );
 			if ( $freescout_access_changed ) {
-				do_action( 'rondo_freescout_role_access_changed', $slug );
+				$freescout_roles[] = $slug;
 			}
 		}
 
-		// Return fresh matrix state.
-		return $this->get_capability_matrix();
+		return $freescout_roles;
 	}
 
 	/**

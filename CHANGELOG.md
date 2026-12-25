@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Save the capability matrix, a new custom role and role upgrades in one write instead of thousands. A save takes well under a second, and other users no longer briefly lose or gain rights while it runs. A save that fails now says so and leaves every role unchanged.
+
 ## [35.194.4] - 2026-12-24
 
 ### Changed
