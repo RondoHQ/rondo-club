@@ -451,31 +451,12 @@ class FeeCacheInvalidator {
 		);
 
 		// Now recalculate individual fees (which read stored meta instead of rebuilding groups)
-		$query = new \WP_Query(
-			[
-				'post_type'      => 'person',
-				'posts_per_page' => -1,
-				'fields'         => 'ids',
-				'no_found_rows'  => true,
-			]
-		);
+		$person_ids = $this->family_grouping->all_person_ids();
 
-		$calculated = 0;
-		$skipped    = 0;
-
-		foreach ( $query->posts as $person_id ) {
-			// Clear existing cache first to force fresh calculation
-			$this->fee_cache->clear_fee_cache( (int) $person_id, $season );
-
-			// Now get_fee_for_person_cached will calculate fresh and save
-			$result = $this->fee_cache->get_fee_for_person_cached( (int) $person_id, $season );
-
-			if ( $result !== null ) {
-				++$calculated;
-			} else {
-				++$skipped;
-			}
-		}
+		// Clear existing caches first to force fresh calculations
+		$this->fee_cache->clear_all_fee_caches( $season );
+		$calculated = count( $this->fee_cache->get_fees_for_people( $person_ids, $season ) );
+		$skipped    = count( $person_ids ) - $calculated;
 
 		error_log(
 			sprintf(
