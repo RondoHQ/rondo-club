@@ -3,14 +3,14 @@
 namespace Rondo\Volunteer;
 
 use Rondo\Fees\SeasonKey;
-use Rondo\Fields\Fields;
 use Rondo\Fields\Formatter;
+use Rondo\People\PersonColumns;
 
 final class VolunteerDutyCredits {
 
 	/** Each distinct reference represents one credited duty, never a worked shift. */
 	public static function for_season( int $person_id, string $season ): array {
-		$rows    = Fields::get_for_post( $person_id, 'volunteer_duty_credits' ) ?: [];
+		$rows    = PersonColumns::field( $person_id, 'volunteer_duty_credits' ) ?: [];
 		$rows    = Formatter::for_wire( 'person', [ 'volunteer_duty_credits' => $rows ] )['volunteer_duty_credits'];
 		$credits = [];
 		foreach ( $rows as $row ) {

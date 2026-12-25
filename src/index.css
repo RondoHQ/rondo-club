@@ -44,6 +44,17 @@
   }
 }
 
+/* WordPress's global and block styles used to set these on every app page. They
+   are deliberately outside a layer, so they keep winning over the safe-area
+   padding on body below and over the typography margins on figures. */
+body {
+  padding: 0;
+}
+
+:where(figure) {
+  margin: 0 0 1em;
+}
+
 /* Keep newsletter headings equally readable in the editor and email HTML. */
 .newsletter-editor .ProseMirror :is(h2, h3) {
   margin: 24px 0 8px;

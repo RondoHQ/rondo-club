@@ -143,7 +143,7 @@ class PerformanceMonitoring {
 	}
 
 	/**
-	 * Send the completed transaction, preserving the REST response.
+	 * Close the transaction, preserving the REST response. MonitoringTransport sends it later.
 	 *
 	 * @param mixed $response Response.
 	 * @return mixed

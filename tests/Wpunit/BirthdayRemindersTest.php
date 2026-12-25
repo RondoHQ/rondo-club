@@ -313,4 +313,122 @@ class BirthdayRemindersTest extends RondoTestCase {
 		$this->assertContains( $tomorrow_id, $this->idsIn( $digest['tomorrow'] ) );
 		$this->assertNotContains( $tomorrow_id, $this->idsIn( $digest['today'] ) );
 	}
+
+	/**
+	 * People without a birthday this week must not cost the digest a query each.
+	 */
+	public function test_weekly_digest_queries_do_not_grow_with_the_club(): void {
+		global $wpdb;
+		$count = function () use ( $wpdb ): int {
+			wp_cache_flush();
+			$before = (int) $wpdb->num_queries;
+			$this->assertCount( 1, $this->reminders->get_weekly_digest( $this->user_id )['today'] );
+			return (int) $wpdb->num_queries - $before;
+		};
+
+		$this->createPersonWithRawBirthdate( 'Today', $this->birthdateFor( 0, 'Ymd' ) );
+		$small = $count();
+		for ( $i = 0; $i < 25; $i++ ) {
+			$this->createPersonWithRawBirthdate( "Later {$i}", $this->birthdateFor( 60 + $i, 'Ymd' ) );
+		}
+
+		$this->assertSame( $small, $count(), 'Birthdays outside the week must be dropped before any person is loaded' );
+	}
+
+	/**
+	 * The digest is mailed to its user, so it only names people that user may see.
+	 */
+	public function test_weekly_digest_is_scoped_to_what_the_user_may_see(): void {
+		$own_id    = $this->createPersonWithRawBirthdate( 'Own Record', $this->birthdateFor( 0, 'Ymd' ) );
+		$other_id  = $this->createPersonWithRawBirthdate( 'Someone Else', $this->birthdateFor( 0, 'Ymd' ) );
+		$group_id  = $this->createPersonWithRawBirthdate( 'Coached Child', $this->birthdateFor( 2, 'Ymd' ) );
+		$former_id = $this->createPersonWithRawBirthdate( 'Former Member', $this->birthdateFor( 0, 'Ymd' ) );
+		update_post_meta( $group_id, 'leeftijdsgroep', 'Onder 11' );
+		update_post_meta( $former_id, 'former_member', '1' );
+
+		$member = $this->createRondoUser();
+		update_user_meta( $member, 'rondo_linked_person_id', $own_id );
+		$role        = \Rondo\Core\UserRoles::add_custom_role( 'Digest test coordinator' );
+		$coordinator = $this->createRondoUser( [ 'role' => $role ] );
+		update_option( 'rondo_age_group_access', [ $role => [ 'Onder 11' ] ] );
+
+		// Cron runs without a logged-in user; the digest must follow its argument instead.
+		wp_set_current_user( 0 );
+		$ids  = function ( int $user_id ): array {
+			$digest = $this->reminders->get_weekly_digest( $user_id );
+			return $this->idsIn( array_merge( $digest['today'], $digest['tomorrow'], $digest['rest_of_week'] ) );
+		};
+		$seen = [
+			'admin'       => $ids( $this->user_id ),
+			'member'      => $ids( $member ),
+			'coordinator' => $ids( $coordinator ),
+		];
+		\Rondo\Core\UserRoles::remove_custom_role( $role );
+		delete_option( 'rondo_age_group_access' );
+
+		$this->assertEqualsCanonicalizing( [ $own_id, $other_id, $group_id ], $seen['admin'] );
+		$this->assertSame( [ $own_id ], $seen['member'] );
+		$this->assertSame( [ $group_id ], $seen['coordinator'] );
+	}
+
+	/**
+	 * Values that are not a date never become a birthday in the digest.
+	 */
+	public function test_weekly_digest_ignores_unparseable_birthdates(): void {
+		foreach ( [ 'not-a-date', '0', '28-12-1980', $this->birthdateFor( 0, 'Y-m-d' ) . ' 00:00:00' ] as $value ) {
+			$this->createPersonWithRawBirthdate( $value, $value );
+		}
+
+		$digest = $this->reminders->get_weekly_digest( $this->user_id );
+
+		$this->assertSame( [], array_merge( $digest['today'], $digest['tomorrow'], $digest['rest_of_week'] ) );
+	}
+
+	/**
+	 * Store one position with its raw end date, as legacy rows have it.
+	 */
+	private function createPersonWithPosition( string $title, string $end_date, string $is_current ): int {
+		$person_id = $this->createPerson( [ 'post_title' => $title ] );
+		update_post_meta( $person_id, 'work_history', '1' );
+		update_post_meta( $person_id, 'work_history_0_job_title', 'Trainer' );
+		update_post_meta( $person_id, 'work_history_0_end_date', $end_date );
+		update_post_meta( $person_id, 'work_history_0_is_current', $is_current );
+		return $person_id;
+	}
+
+	/**
+	 * The daily clean-up closes ended positions without loading the rest of the club.
+	 */
+	public function test_expired_positions_are_closed_without_loading_everyone(): void {
+		$expired = $this->createPersonWithPosition( 'Expired', '2020-06-30', '1' );
+		$running = $this->createPersonWithPosition( 'Running', '2099-06-30', '1' );
+		$open    = $this->createPersonWithPosition( 'Open', '', '1' );
+		$closed  = $this->createPersonWithPosition( 'Closed', '2020-06-30', '0' );
+		$nothing = $this->createPerson( [ 'post_title' => 'No Positions' ] );
+		$whole   = $this->createPerson( [ 'post_title' => 'Stored Whole' ] );
+		update_post_meta(
+			$whole,
+			'work_history',
+			[
+				[
+					'job_title'  => 'Trainer',
+					'end_date'   => '2020-06-30',
+					'is_current' => true,
+				],
+			]
+		);
+		wp_cache_flush();
+
+		$this->reminders->process_daily_reminders();
+
+		foreach ( [ $open, $closed, $nothing ] as $person_id ) {
+			$this->assertFalse( wp_cache_get( $person_id, 'posts' ), 'Nobody without a current position that has an end date should be loaded' );
+		}
+		$is_current = static fn( int $person_id ): bool => \Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' )[0]['is_current'];
+		$this->assertFalse( $is_current( $expired ) );
+		$this->assertFalse( $is_current( $whole ) );
+		$this->assertTrue( $is_current( $running ) );
+		$this->assertTrue( $is_current( $open ) );
+		$this->assertFalse( $is_current( $closed ) );
+	}
 }

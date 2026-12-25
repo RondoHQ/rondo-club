@@ -2,6 +2,7 @@ import { matchesAccount } from './accountSnapshot';
 import axios from 'axios';
 import { reportError } from '../utils/error-monitoring';
 import { installNonceRecovery } from './nonce-recovery';
+import { recoverStalledReads } from './stalled-reads';
 
 // Get config from WordPress
 const config = window.rondoConfig || {};
@@ -14,6 +15,8 @@ const api = axios.create({
     'X-WP-Nonce': config.nonce || '',
   },
 });
+
+api.defaults.adapter = recoverStalledReads(axios.getAdapter(api.defaults.adapter));
 
 // Request interceptor to ensure nonce is current
 api.interceptors.request.use((config) => {
@@ -372,6 +375,7 @@ export const prmApi = {
   
   // Team-specific
   getTeamMatches: (teamId) => api.get(`/rondo/v1/teams/${teamId}/matches`),
+  getStoredTeamMatches: (teamId) => api.get(`/rondo/v1/teams/${teamId}/matches`, { params: { stored: 1 } }),
   getTeamPeople: (teamId) => api.get(`/rondo/v1/teams/${teamId}/people`),
   setTeamLogo: (teamId, mediaId) => api.post(`/rondo/v1/teams/${teamId}/logo`, { media_id: mediaId }),
 

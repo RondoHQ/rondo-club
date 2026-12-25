@@ -24,12 +24,16 @@ namespace Rondo\Volunteer;
 
 use Rondo\Core\PersonDerivedCache;
 use Rondo\Core\VolunteerStatus;
+use Rondo\People\PersonColumns;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
 class VolunteerExemptionResolver {
+
+	/** Everything the rules read from a person. */
+	public const PERSON_FIELDS = [ 'work_history', 'betaalde_vrijwilliger', 'vergoeding_tot', 'vrijgesteld_handmatig', 'vrijstelling_seizoen' ];
 
 	const REASON_COMMISSIE = 'commissie';
 	const REASON_STAFF     = 'staff';
@@ -51,7 +55,7 @@ class VolunteerExemptionResolver {
 	 * }
 	 */
 	public static function partition_units( array $units, string $season ): array {
-		return PersonDerivedCache::remember( 'partition', [ $season, $units ], static fn() => self::compute_partition( $units, $season ) );
+		return PersonDerivedCache::remember( 'partition', [ $season, $units ], static fn() => self::with_people( $units, static fn() => self::compute_partition( $units, $season ) ) );
 	}
 
 	/**
@@ -77,24 +81,21 @@ class VolunteerExemptionResolver {
 			'exemptions',
 			[ $season, $people ],
 			static function () use ( $people, $season ): array {
-				self::prime_people( $people );
-				return array_map( static fn( array $unit ): ?array => self::resolve_unit( $unit, $season ), $people );
+				return self::with_people( $people, static fn(): array => array_map( static fn( array $unit ): ?array => self::resolve_unit( $unit, $season ), $people ) );
 			}
 		);
 	}
 
-	/** Every person is read several times while resolving; fetch them in one batch. */
-	private static function prime_people( array $units ): void {
+	/** Every person is read several times while resolving; fetch what the rules need beforehand. */
+	private static function with_people( array $units, callable $work ): array {
 		$person_ids = array_merge( [], ...array_values( array_map( static fn( array $unit ): array => (array) ( $unit['person_ids'] ?? [] ), $units ) ) );
-		_prime_post_caches( array_unique( array_filter( array_map( 'intval', $person_ids ) ) ), false );
+		return PersonColumns::with( $person_ids, self::PERSON_FIELDS, $work );
 	}
 
 	private static function compute_partition( array $units, string $season ): array {
 		$active         = [];
 		$exempt         = [];
 		$required_count = 0;
-
-		self::prime_people( $units );
 
 		foreach ( $units as $unit ) {
 			$unit = self::sanitize_unit_person_ids( $unit );
@@ -175,7 +176,7 @@ class VolunteerExemptionResolver {
 			return null;
 		}
 
-		$work_history = \Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' );
+		$work_history = PersonColumns::field( $person_id, 'work_history' );
 		$work_history = is_array( $work_history ) ? $work_history : [];
 
 		if ( self::has_active_commissie_in_history( $work_history ) ) {
@@ -261,7 +262,7 @@ class VolunteerExemptionResolver {
 			return null;
 		}
 
-		$work_history = \Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' );
+		$work_history = PersonColumns::field( $person_id, 'work_history' );
 		$work_history = is_array( $work_history ) ? $work_history : [];
 		if ( self::has_active_commissie_in_history( $work_history ) ) {
 			return self::REASON_COMMISSIE;
@@ -308,7 +309,7 @@ class VolunteerExemptionResolver {
 	 * actual commissie participation, not VOG scope.
 	 */
 	public static function has_active_commissie( int $person_id ): bool {
-		$work_history = \Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' );
+		$work_history = PersonColumns::field( $person_id, 'work_history' );
 		if ( empty( $work_history ) || ! is_array( $work_history ) ) {
 			return false;
 		}
@@ -351,7 +352,7 @@ class VolunteerExemptionResolver {
 	 * board can refine it without code changes.
 	 */
 	public static function has_active_staff_role( int $person_id ): bool {
-		$work_history = \Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' );
+		$work_history = PersonColumns::field( $person_id, 'work_history' );
 		if ( empty( $work_history ) || ! is_array( $work_history ) ) {
 			return false;
 		}
@@ -395,12 +396,12 @@ class VolunteerExemptionResolver {
 	 * Route 3: is the person flagged as a paid volunteer (and still within the optional end-date)?
 	 */
 	public static function is_paid_volunteer( int $person_id ): bool {
-		$paid = get_post_meta( $person_id, 'betaalde_vrijwilliger', true );
+		$paid = PersonColumns::meta( $person_id, 'betaalde_vrijwilliger' );
 		if ( ! self::truthy( $paid ) ) {
 			return false;
 		}
 
-		$tot = trim( (string) get_post_meta( $person_id, 'vergoeding_tot', true ) );
+		$tot = trim( (string) PersonColumns::meta( $person_id, 'vergoeding_tot' ) );
 		if ( $tot === '' ) {
 			return true; // doorlopend
 		}
@@ -413,12 +414,12 @@ class VolunteerExemptionResolver {
 	 * Route 4: is the person manually exempt for this season (or doorlopend)?
 	 */
 	public static function has_manual_exemption( int $person_id, string $season ): bool {
-		$manual = get_post_meta( $person_id, 'vrijgesteld_handmatig', true );
+		$manual = PersonColumns::meta( $person_id, 'vrijgesteld_handmatig' );
 		if ( ! self::truthy( $manual ) ) {
 			return false;
 		}
 
-		$stored = trim( (string) get_post_meta( $person_id, 'vrijstelling_seizoen', true ) );
+		$stored = trim( (string) PersonColumns::meta( $person_id, 'vrijstelling_seizoen' ) );
 
 		// Empty seizoen = doorlopend.
 		if ( $stored === '' ) {

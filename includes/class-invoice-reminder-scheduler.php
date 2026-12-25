@@ -102,72 +102,83 @@ class InvoiceReminderScheduler {
 	}
 
 	/**
-	 * Query all eligible invoices and process each one
-	 *
-	 * Queries rondo_invoice posts with rondo_sent status where either:
+	 * Process every eligible invoice.
+	 */
+	private function process_invoices(): void {
+		foreach ( self::eligible_invoice_ids() as $invoice_id ) {
+			$this->process_invoice( (int) $invoice_id );
+		}
+	}
+
+	/**
+	 * Find sent and overdue invoices, newest first, where either:
 	 * 1. Membership invoice without installment plan selected
 	 * 2. Discipline or manual invoice (including legacy invoices with missing/empty type)
 	 *    identified via Mollie payment link meta
+	 *
+	 * Each case is its own query. In one OR query, WordPress joins three copies of the meta table on
+	 * the invoice alone, so MySQL reads every combination of an invoice's meta rows (n x n x n).
+	 *
+	 * @return int[] Invoice post IDs.
 	 */
-	private function process_invoices(): void {
-		$invoice_ids = get_posts(
+	private static function eligible_invoice_ids(): array {
+		$find = static fn( array $meta_query = [] ): array => get_posts(
 			[
 				'post_type'        => 'rondo_invoice',
 				'post_status'      => [ 'rondo_sent', 'rondo_overdue' ],
 				'posts_per_page'   => -1,
+				'orderby'          => [
+					'date' => 'DESC',
+					'ID'   => 'ASC',
+				],
 				'fields'           => 'ids',
 				'no_found_rows'    => true,
 				'suppress_filters' => true,
-				'meta_query'       => [
-					'relation' => 'OR',
-					[
-						'relation' => 'AND',
-						[
-							'key'     => '_installment_plan',
-							'compare' => 'NOT EXISTS',
-						],
-						[
-							'key'   => 'invoice_type',
-							'value' => 'membership',
-						],
-					],
-					[
-						'relation' => 'AND',
-						[
-							'key'     => '_mollie_payment_link_id',
-							'compare' => 'EXISTS',
-						],
-						[
-							'relation' => 'OR',
-							[
-								'key'   => 'invoice_type',
-								'value' => 'discipline',
-							],
-							[
-								'key'   => 'invoice_type',
-								'value' => 'manual',
-							],
-							[
-								'key'     => 'invoice_type',
-								'compare' => 'NOT EXISTS',
-							],
-							[
-								'key'   => 'invoice_type',
-								'value' => '',
-							],
-						],
-					],
-				],
+				'meta_query'       => $meta_query,
 			]
 		);
 
-		if ( empty( $invoice_ids ) ) {
-			return;
-		}
+		$has_payment_link = [
+			'key'     => '_mollie_payment_link_id',
+			'compare' => 'EXISTS',
+		];
 
-		foreach ( $invoice_ids as $invoice_id ) {
-			$this->process_invoice( (int) $invoice_id );
-		}
+		$eligible = array_merge(
+			$find(
+				[
+					[
+						'key'   => 'invoice_type',
+						'value' => 'membership',
+					],
+					[
+						'key'     => '_installment_plan',
+						'compare' => 'NOT EXISTS',
+					],
+				]
+			),
+			$find(
+				[
+					$has_payment_link,
+					[
+						'key'     => 'invoice_type',
+						'value'   => [ 'discipline', 'manual', '' ],
+						'compare' => 'IN',
+					],
+				]
+			),
+			$find(
+				[
+					$has_payment_link,
+					[
+						'key'     => 'invoice_type',
+						'compare' => 'NOT EXISTS',
+					],
+				]
+			)
+		);
+
+		// The full list puts the matches back in one newest-first order, each invoice once.
+		return $eligible ? array_values( array_intersect( $find(), $eligible ) ) : [];
 	}
 
 	/**

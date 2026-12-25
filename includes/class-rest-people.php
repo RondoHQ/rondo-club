@@ -3214,13 +3214,26 @@ class People extends Base {
 	/**
 	 * Find people with a playing activity but no current player role in a team.
 	 *
-	 * Loading the candidate metadata once is substantially faster than the former
-	 * correlated postmeta subquery, which repeated a REGEXP scan for every person
-	 * in both the result and count queries.
+	 * Only the three position columns this rule needs are read, because loading all
+	 * metadata of every playing member exhausts memory in a large club. The IDs are
+	 * kept until any person, team or metadata changes; they are the same for every
+	 * user, and the caller still applies the user's own access rules.
 	 *
 	 * @return int[] Person post IDs.
 	 */
 	private function get_spelactiviteit_without_team_person_ids(): array {
+		global $wpdb;
+
+		$player_roles = array_map( 'strval', \Rondo\Core\VolunteerStatus::get_player_roles() );
+		$cache_key    = 'without_team_' . md5( wp_json_encode( $player_roles ) );
+		$use_cache    = ! has_filter( 'get_post_metadata' );
+		// Taken before reading, so a change made meanwhile invalidates this result.
+		$salt   = wp_cache_get_last_changed( 'posts' );
+		$cached = $use_cache ? wp_cache_get_salted( $cache_key, 'rondo_directory_v1', $salt ) : false;
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
+
 		$candidate_ids = get_posts(
 			[
 				'post_type'      => 'person',
@@ -3253,13 +3266,11 @@ class People extends Base {
 		);
 
 		$team_lookup        = array_fill_keys( array_map( 'intval', $team_ids ), true );
-		$player_role_lookup = array_fill_keys( array_map( 'strval', \Rondo\Core\VolunteerStatus::get_player_roles() ), true );
+		$player_role_lookup = array_fill_keys( $player_roles, true );
 		$person_ids         = [];
 
-		_prime_post_caches( $candidate_ids, false );
-
-		foreach ( $candidate_ids as $candidate_id ) {
-			$work_history            = \Rondo\Fields\Fields::get_for_post( (int) $candidate_id, 'work_history' );
+		$positions = \Rondo\Core\WorkHistory::positions_by_person( $candidate_ids, [ 'team', 'job_title', 'is_current' ] );
+		foreach ( $positions as $candidate_id => $work_history ) {
 			$has_current_player_team = false;
 
 			if ( is_array( $work_history ) ) {
@@ -3283,6 +3294,9 @@ class People extends Base {
 			}
 		}
 
+		if ( $use_cache && ! $wpdb->last_error ) {
+			wp_cache_set_salted( $cache_key, $person_ids, 'rondo_directory_v1', $salt, HOUR_IN_SECONDS );
+		}
 		return $person_ids;
 	}
 

@@ -249,7 +249,7 @@ final class VolunteerPlanner {
 						}
 						$context = $contexts[ $info['season'] ];
 						// Changed duties and no-longer-eligible candidates must be planned afresh.
-						if ( $row['snapshot'] !== self::snapshot( $id ) || ! array_filter( $context->candidates( $id, (int) $row['target_type'] ), static fn( $option ) => $option['person_id'] === $row['person_id'] && $option['unit'] === $row['unit'] ) ) {
+						if ( $row['snapshot'] !== self::snapshot( $id ) || ! $context->accepts( $id, (int) $row['target_type'], (int) $row['person_id'], $row['unit'] ) ) {
 							continue;
 						}
 						foreach ( $contexts as $ledger ) {
@@ -430,6 +430,8 @@ final class VolunteerPlanner {
 			sort( $data['publish_shift_ids'], SORT_NUMERIC );
 			$data['phase'] = 'partial';
 			self::save( $id, $data );
+			// The families are only grouped again when a person changes; each row rechecks its own person and shift.
+			self::refresh();
 			$controller  = new MemberShifts();
 			$processed   = 0;
 			$cursor      = (int) ( $data['publish_cursor'] ?? 0 );
@@ -469,6 +471,9 @@ final class VolunteerPlanner {
 				(int) $row['target_type'],
 				$row['snapshot'],
 				function () use ( $id, $row, $shift, $person, $index, $accepted_iva_rows ) {
+					// Members may sign up, cancel or lose a certificate between two rows of this request.
+					( new VolunteerEligibilityService() )->release_runtime_object_cache();
+					VolunteerObligationCalculator::invalidate_cache();
 					if ( ! in_array( $index, $accepted_iva_rows, true ) && self::missing_iva( $row ) ) {
 						return self::error( 'Bevestig de toewijzing zonder goedgekeurd IVA-bewijs.' );
 					}
@@ -479,14 +484,8 @@ final class VolunteerPlanner {
 					if ( ! $span || $span[0] <= self::now() ) {
 						return self::error( 'De dienst is al begonnen.' );
 					}
-					self::refresh();
-					$context = new PlannerContext( self::now(), $id, null, \Rondo\Fees\SeasonKey::current( $span[0]->format( 'Y-m-d' ) ) );
-					foreach ( $context->candidates( $shift, (int) $row['target_type'] ) as $option ) {
-						if ( $option['person_id'] === $person && $option['unit'] === $row['unit'] ) {
-							return true;
-						}
-					}
-					return self::error( 'Verplichting, certificaten of beschikbaarheid zijn gewijzigd. Kies opnieuw een kandidaat.' );
+					$context = new PlannerContext( self::now(), $id, null, \Rondo\Fees\SeasonKey::current( $span[0]->format( 'Y-m-d' ) ), $person );
+					return $context->accepts( $shift, (int) $row['target_type'], $person, $row['unit'] ) ? true : self::error( 'Verplichting, certificaten of beschikbaarheid zijn gewijzigd. Kies opnieuw een kandidaat.' );
 				},
 				$id
 					);

@@ -1187,6 +1187,90 @@ class TournamentWorkflowTest extends RondoTestCase {
 		$this->assertSame( 401, $server->dispatch( $request )->get_status() );
 	}
 
+	/** Two joins on postmeta multiply every metadata row of an entry with every other. */
+	public function test_my_entries_query_joins_metadata_once_in_a_fixed_order(): void {
+		$user       = $this->createRondoUser();
+		$person     = $this->link_user( $user, [] );
+		$assignment = [ [ 'person_id' => $person ] ];
+		$keys       = [ '_tournament_assigned_person_' . $person ];
+		$first      = $this->assigned_entry( $assignment, $keys, [ 'post_date' => '2026-05-01 10:00:00' ] );
+		$second     = $this->assigned_entry( $assignment, $keys, [ 'post_date' => '2026-05-01 10:00:00' ] );
+		$newest     = $this->assigned_entry( $assignment, $keys, [ 'post_date' => '2026-05-02 10:00:00' ] );
+
+		$queries = [];
+		$capture = static function ( string $sql ) use ( &$queries ): string {
+			if ( str_contains( $sql, '_tournament_assigned_' ) ) {
+				$queries[] = $sql;
+			}
+			return $sql;
+		};
+		add_filter( 'query', $capture );
+		$entries  = $this->service->entries_for_user( $user );
+		$assigned = TournamentAccess::has_assignments( $user );
+		remove_filter( 'query', $capture );
+
+		$this->assertSame( [ $newest, $first, $second ], array_column( $entries, 'id' ) );
+		$this->assertTrue( $assigned );
+		$this->assertCount( 2, $queries, 'One query for the list and one for the menu flag.' );
+		foreach ( $queries as $sql ) {
+			$this->assertSame( 1, preg_match_all( '/\bJOIN\s+\S*postmeta\b/', $sql ), $sql );
+		}
+		// MySQL often returns ties by ID anyway, so check that the order is also asked for.
+		$this->assertMatchesRegularExpression( '/ORDER BY \S+\.post_date DESC, \S+\.ID ASC/', $queries[0] );
+	}
+
+	/** The query only proposes entries; the stored assignment decides. */
+	public function test_my_entries_are_the_same_for_every_kind_of_assignment_key(): void {
+		$user       = $this->createRondoUser();
+		$person     = $this->link_user( $user, [] );
+		$user_key   = '_tournament_assigned_user_' . $user;
+		$person_key = '_tournament_assigned_person_' . $person;
+		$by_person  = [ [ 'person_id' => $person ] ];
+		$by_user    = [ [ 'user_id' => $user ] ];
+		$other      = [ [ 'person_id' => $this->createPerson() ] ];
+
+		// Refused or never proposed: stale keys, a missing key, and entries outside the list.
+		$this->assigned_entry( $other, [ $user_key, $person_key ] );
+		$this->assigned_entry( $by_person, [] );
+		$this->assigned_entry( $by_person, [ $person_key ], [ 'post_status' => 'trash' ] );
+		$this->assigned_entry( $by_person, [ $person_key ], [ 'post_status' => 'draft' ] );
+		$this->assertSame( [], $this->service->entries_for_user( $user ) );
+		$this->assertFalse( TournamentAccess::has_assignments( $user ) );
+
+		$legacy = $this->assigned_entry( $by_user, [ $user_key ] );
+		$linked = $this->assigned_entry( $by_person, [ $person_key ] );
+		$both   = $this->assigned_entry( $by_person, [ $user_key, $person_key ] );
+		$twice  = $this->assigned_entry( $by_person, [ $person_key, $person_key ] );
+		$this->assigned_entry( $by_person, [ $person_key ], [ 'post_parent' => $linked ] );
+		$this->assertEqualsCanonicalizing( [ $legacy, $linked, $both, $twice ], array_column( $this->service->entries_for_user( $user ), 'id' ) );
+		$this->assertTrue( TournamentAccess::has_assignments( $user ) );
+
+		// A former member and an account without a person keep only their account assignments.
+		Fields::update_for_post( $person, 'former_member', true );
+		$this->assertSame( [ $legacy ], array_column( $this->service->entries_for_user( $user ), 'id' ) );
+		delete_user_meta( $user, 'rondo_linked_person_id' );
+		$this->assertSame( [ $legacy ], array_column( $this->service->entries_for_user( $user ), 'id' ) );
+		$this->assertFalse( TournamentAccess::has_assignments( $this->createRondoUser() ) );
+	}
+
+	/** Store an entry with exactly these assignment rows and lookup keys. */
+	private function assigned_entry( array $assignments, array $keys, array $post = [] ): int {
+		$entry_id = self::factory()->post->create(
+			array_merge(
+				[
+					'post_type'   => TournamentService::ENTRY_POST_TYPE,
+					'post_status' => 'publish',
+				],
+				$post
+			)
+		);
+		Fields::update_for_post( $entry_id, 'assignment_snapshot', $assignments );
+		foreach ( $keys as $key ) {
+			add_post_meta( $entry_id, $key, 1 );
+		}
+		return $entry_id;
+	}
+
 	private function addition_fixture(): array {
 		$admin  = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		$team   = $this->createOrganization( [ 'post_title' => 'AWC O17-2' ] );

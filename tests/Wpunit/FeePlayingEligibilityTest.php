@@ -112,6 +112,27 @@ class FeePlayingEligibilityTest extends RondoTestCase {
 		}
 	}
 
+	public function test_only_a_set_exclusion_flag_blocks_the_fee(): void {
+		$person_id  = $this->createPerson(
+			[],
+			[
+				'spelactiviteit' => 'Voetbal',
+				'leeftijdsgroep' => 'Onder 19',
+			]
+		);
+		$calculator = $this->calculator();
+
+		$unset = $calculator->calculate_fee( $person_id );
+		$this->assertSame( 'junior', $unset['category'] );
+		$this->assertSame( 237, $unset['base_fee'] );
+
+		update_post_meta( $person_id, '_exclude_from_contributie', false );
+		$this->assertSame( $unset, $calculator->calculate_fee( $person_id ) );
+
+		update_post_meta( $person_id, '_exclude_from_contributie', true );
+		$this->assertNull( $calculator->calculate_fee( $person_id ) );
+	}
+
 	public function test_non_playing_youth_with_only_a_staff_role_is_excluded(): void {
 		$team      = $this->createOrganization( [ 'post_title' => 'Onder 19' ] );
 		$person_id = $this->createPerson(
