@@ -1,0 +1,29 @@
+name: Resolve the ESLint upgrade
+on:
+  push:
+    branches: ['codex/perf-followup-4-20261225']
+    paths: ['.github/workflows/resolve-eslint.yml']
+permissions:
+  contents: write
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+      - run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Save just the resolved lockfile to this branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- package-lock.json
+          git commit -m 'chore: Resolve ESLint 10 dependencies with npm'
+          gh auth setup-git
+          git push origin HEAD:refs/heads/codex/perf-followup-4-20261225
