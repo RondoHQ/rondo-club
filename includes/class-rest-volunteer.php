@@ -655,7 +655,7 @@ class Volunteer extends Base {
 		$notification = null;
 		if ( ! $auto_approved ) {
 			try {
-				$notification = ( new IvaReviewNotificationEmailSender() )->send( $person_id );
+				$notification = ( new IvaReviewNotificationEmailSender() )->queue( $person_id );
 			} catch ( \Throwable $e ) {
 				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 				error_log( 'IVA upload: beoordelingsmail voor persoon ' . $person_id . ' mislukt: ' . $e->getMessage() );
@@ -903,6 +903,9 @@ class Volunteer extends Base {
 		$was_approved = IvaStatus::is_approved( $person_id );
 		update_post_meta( $person_id, 'iva-approved', $approve ? 1 : 0 );
 		\Rondo\Fields\Fields::update_for_post( $person_id, 'iva_approved', $approve ? 1 : 0 );
+
+		// An approver has just looked at it, so a waiting review request is moot.
+		wp_clear_scheduled_hook( IvaReviewNotificationEmailSender::HOOK, [ $person_id ] );
 
 		$notification = [ 'status' => 'not_applicable' ];
 		if ( $approve && ! $was_approved && IvaStatus::is_valid( $person_id ) ) {

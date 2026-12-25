@@ -819,11 +819,11 @@ class CommentTypes {
 	 * Create an email log comment
 	 *
 	 * @param int   $person_id Person post ID.
-	 * @param array $data      Email data (template_type, recipient, subject, content).
+	 * @param array $data      Email data (template_type, recipient, subject, content, optional user_id).
 	 * @return int|WP_Error Comment ID on success, WP_Error on failure.
 	 */
 	public function create_email_log( $person_id, $data ) {
-		$comment_id = $this->insert_comment( $person_id, $data['subject'], self::TYPE_EMAIL );
+		$comment_id = $this->insert_comment( $person_id, $data['subject'], self::TYPE_EMAIL, $data['user_id'] ?? null );
 
 		if ( is_wp_error( $comment_id ) ) {
 			return $comment_id;
@@ -848,15 +848,16 @@ class CommentTypes {
 	 * @param int    $person_id Person post ID.
 	 * @param string $content   Comment content.
 	 * @param string $type      Comment type constant.
+	 * @param int|null $user_id Author, or null for the current user.
 	 * @return int|WP_Error Comment ID on success, WP_Error on failure.
 	 */
-	private function insert_comment( $person_id, $content, $type ) {
+	private function insert_comment( $person_id, $content, $type, $user_id = null ) {
 		$comment_id = wp_insert_comment(
 			[
 				'comment_post_ID'  => $person_id,
 				'comment_content'  => $content,
 				'comment_type'     => $type,
-				'user_id'          => get_current_user_id(),
+				'user_id'          => $user_id ?? get_current_user_id(),
 				'comment_approved' => 1,
 			]
 		);
