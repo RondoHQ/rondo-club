@@ -322,6 +322,8 @@ function rondo_init() {
 	new \Rondo\Users\ProfileChangeLog();
 	new \Rondo\Users\ActivationLog();
 	new \Rondo\VOG\VogSubmissions();
+	// Must load on every request: WP-Cron mails the approvers after an IVA upload.
+	\Rondo\Volunteer\IvaReviewNotificationEmailSender::register_hooks();
 	new \Rondo\Feedback\FeedbackScreenshot();
 	new \Rondo\Sponsors\ActivityLog();
 	new \Rondo\Integrations\FreeScout\ProvisioningEvents();
