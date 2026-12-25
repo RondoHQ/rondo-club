@@ -255,6 +255,9 @@ final class NativeFieldStorage {
 			return true;
 		}
 
+		// Compare with what is stored now, not with what this request read earlier. Otherwise a row
+		// that another request changed in the meantime looks unchanged and keeps the other value.
+		wp_cache_delete( $object_id, $kind . '_meta' );
 		$rows      = is_array( $value ) ? array_values( $value ) : [];
 		$old_count = max( 0, (int) self::get( $kind, $object_id, $name ) );
 		foreach ( $rows as $index => $row ) {
@@ -269,7 +272,8 @@ final class NativeFieldStorage {
 				$child_value = array_key_exists( $child['storage_name'], $row )
 					? $row[ $child['storage_name'] ]
 					: self::default_value( $child );
-				self::set( $kind, $object_id, $child_name, $child_value );
+				// WordPress only skips an unchanged value of the same type, and the database returns text.
+				self::set( $kind, $object_id, $child_name, is_scalar( $child_value ) ? (string) $child_value : $child_value );
 				self::write_reference( $kind, $object_id, $child_name, $child );
 			}
 		}
@@ -290,7 +294,7 @@ final class NativeFieldStorage {
 			self::remove( $kind, $object_id, $name );
 			self::remove( $kind, $object_id, '_' . $name );
 		} else {
-			self::set( $kind, $object_id, $name, count( $rows ) );
+			self::set( $kind, $object_id, $name, (string) count( $rows ) );
 			self::write_reference( $kind, $object_id, $name, $definition );
 		}
 		return true;
