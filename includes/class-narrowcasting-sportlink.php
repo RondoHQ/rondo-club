@@ -26,6 +26,7 @@ class SportlinkMatchday {
 	private const OPTION_CACHE          = 'rondo_narrowcasting_matchday_cache';
 	private const CRON_HOOK             = 'rondo_narrowcasting_refresh_matchday';
 	private const CRON_SCHEDULE         = 'rondo_every_five_minutes';
+	private const BACKOFF               = 'rondo_narrowcasting_sportlink_backoff';
 	private const REFRESH_LOCK          = 'rondo_narrowcasting_matchday_refresh_lock';
 	private const MANUAL_REFRESH_LOCK   = 'rondo_narrowcasting_manual_refresh_lock';
 	private const PROGRAM_TTL           = 5 * MINUTE_IN_SECONDS;
@@ -66,8 +67,10 @@ class SportlinkMatchday {
 	}
 
 	/** Refresh expired feeds from cron. */
-	public function run_scheduled_refresh(): void {
-		$this->refresh( false );
+	public function run_scheduled_refresh( ?DateTimeImmutable $now = null ): void {
+		// Avoid additional prefetches overnight. Expired feeds still refresh normally.
+		$hour = (int) wp_date( 'G', $now ? $now->getTimestamp() : time() );
+		$this->refresh( false, $hour >= 7 && $hour < 23 ? self::PROGRAM_TTL : 0 );
 	}
 
 	/** Return administrator-safe settings and cache health. */
@@ -226,12 +229,12 @@ class SportlinkMatchday {
 	 *
 	 * @return array|\WP_Error
 	 */
-	public function refresh( bool $force = false ) {
+	public function refresh( bool $force = false, int $lookahead = 0 ) {
 		if ( $this->client_id() === '' ) {
 			return new \WP_Error( 'rondo_sportlink_not_configured', __( 'Configureer eerst de Sportlink client-ID.', 'rondo' ), [ 'status' => 409 ] );
 		}
 
-		if ( get_transient( self::REFRESH_LOCK ) !== false ) {
+		if ( get_transient( self::BACKOFF ) !== false || get_transient( self::REFRESH_LOCK ) !== false ) {
 			return $this->get_feed( false );
 		}
 		set_transient( self::REFRESH_LOCK, 1, self::HTTP_TIMEOUT_SECONDS + 5 );
@@ -245,7 +248,7 @@ class SportlinkMatchday {
 		$specifications = $this->feed_specifications();
 		foreach ( $specifications as $name => $specification ) {
 			$existing = $cache['feeds'][ $name ] ?? [];
-			if ( ! $force && ! $this->feed_is_expired( $existing ) && ( $name !== 'results' || ! empty( $existing['complete'] ) ) ) {
+			if ( ! $force && ! $this->feed_is_expired( $existing, $lookahead ) && ( $name !== 'results' || ! empty( $existing['complete'] ) ) ) {
 				continue;
 			}
 
@@ -256,6 +259,9 @@ class SportlinkMatchday {
 			}
 			if ( is_wp_error( $response ) ) {
 				$errors[] = sprintf( '%s: %s', $specification['label'], $response->get_error_message() );
+				if ( $response->get_error_code() === 'rondo_sportlink_throttled' ) {
+					break;
+				}
 				continue;
 			}
 
@@ -359,6 +365,12 @@ class SportlinkMatchday {
 		}
 
 		$status = wp_remote_retrieve_response_code( $response );
+		if ( (int) $status === 429 ) {
+			$header = trim( (string) wp_remote_retrieve_header( $response, 'retry-after' ) );
+			$delay  = ctype_digit( $header ) ? (int) $header : (int) strtotime( $header ) - time();
+			set_transient( self::BACKOFF, 1, min( DAY_IN_SECONDS, max( self::PROGRAM_TTL, $delay ) ) );
+			return new \WP_Error( 'rondo_sportlink_throttled', __( 'Sportlink heeft de aanvragen tijdelijk beperkt.', 'rondo' ) );
+		}
 		if ( $status !== 200 ) {
 			return new \WP_Error(
 				'rondo_sportlink_http_error',
@@ -629,8 +641,8 @@ class SportlinkMatchday {
 	}
 
 	/** Whether one cached feed is absent or expired. */
-	private function feed_is_expired( array $feed ): bool {
-		return empty( $feed['fresh_until'] ) || strtotime( (string) $feed['fresh_until'] ) <= time();
+	private function feed_is_expired( array $feed, int $lookahead = 0 ): bool {
+		return empty( $feed['fresh_until'] ) || strtotime( (string) $feed['fresh_until'] ) <= time() + $lookahead;
 	}
 
 	/** Whether a cache contains at least one last-known-good response. */
