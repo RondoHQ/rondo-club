@@ -1039,6 +1039,8 @@ class Volunteer extends Base {
 		$obligation_partition = VolunteerExemptionResolver::partition_units( $units, $season );
 
 		if ( $with_persons && ! $summary_only ) {
+			// Every person below is read several times; fetch them in one batch.
+			_prime_post_caches( array_unique( array_map( 'intval', array_merge( [], ...array_column( $units, 'person_ids' ) ) ) ), false );
 			$units = array_map(
 				fn( $unit ) => $this->expand_unit( $unit, $season ),
 				$units
