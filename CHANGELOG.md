@@ -5,12 +5,6 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Changed
-
-- Send performance measurements and error reports after the member has received the response, so a slow or unreachable monitoring service no longer delays the app. Performance measurements pause for a minute when the service is slow; error reports are always attempted.
-
 ## [35.194.4] - 2026-12-24
 
 ### Changed
