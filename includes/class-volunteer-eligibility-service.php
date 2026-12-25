@@ -312,7 +312,10 @@ class VolunteerEligibilityService {
 	}
 
 	/** Release request-local object-cache memory while preserving persistent values and groups. */
-	private function release_runtime_object_cache(): void {
+	public function release_runtime_object_cache(): void {
+		if ( ! $this->can_release_runtime_object_cache() ) {
+			return;
+		}
 		if ( wp_cache_supports( 'flush_runtime' ) ) {
 			wp_cache_flush_runtime();
 			return;
@@ -511,6 +514,39 @@ class VolunteerEligibilityService {
 			$units[] = $gezin;
 		}
 
+		return $units;
+	}
+
+	/**
+	 * The units that contain this person, with the same content as get_eligible_units().
+	 *
+	 * The club-wide view only tells which families to look at. Every listed child and the
+	 * person's own duty are derived again, so a record that changed after the view was built
+	 * never counts with its old value.
+	 */
+	public function get_units_containing( int $person_id, string $season ): array {
+		$owes  = static fn( int $id ): bool => get_post_type( $id ) === 'person' && get_post_status( $id ) === 'publish' && self::is_active_member( $id );
+		$units = [];
+		foreach ( $this->get_eligible_units( $season ) as $unit ) {
+			if ( $unit['kind'] !== self::UNIT_KIND_GEZIN || ! in_array( $person_id, $unit['person_ids'], true ) ) {
+				continue;
+			}
+			$children = array_filter(
+				$unit['trigger_person_ids'],
+				function ( int $child ) use ( $owes, $unit ): bool {
+					$age = $this->age_group_number( $child );
+					return $age !== null && $age <= self::YOUTH_MAX_AGE && $owes( $child ) && $this->build_gezin_unit( $child )['unit_id'] === $unit['unit_id'];
+				}
+			);
+			$current  = $this->merge_youth_units( $children );
+			if ( $current && in_array( $person_id, $current['person_ids'], true ) ) {
+				$units[] = $current;
+			}
+		}
+		$age = $this->age_group_number( $person_id );
+		if ( $age !== null && $age >= self::ADULT_MIN_AGE && $owes( $person_id ) ) {
+			$units[] = $this->build_speler_unit( $person_id );
+		}
 		return $units;
 	}
 
