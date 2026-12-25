@@ -11,10 +11,41 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-/** Any change to a post, post meta or role classification makes a stored result unusable. */
+/**
+ * A stored result is used until a person changes in a way that matters, see VolunteerCacheInvalidator,
+ * a new day starts or the classification of roles changes.
+ */
 final class PersonDerivedCache {
 
-	private const GROUP = 'rondo_person_derived';
+	private const GROUP      = 'rondo_person_derived';
+	private const GENERATION = 'rondo_eligibility_cache_generation';
+
+	/** Identifies the state of everything these results depend on. Read it before computing. */
+	public static function version(): string {
+		return implode(
+			'|',
+			[
+				CacheGeneration::current( self::GENERATION ),
+				current_time( 'Ymd' ),
+				gmdate( 'Ymd' ),
+				md5(
+					wp_json_encode(
+						[
+							VolunteerStatus::get_staff_roles(),
+							VolunteerStatus::get_player_roles(),
+							VolunteerStatus::get_excluded_roles(),
+							get_option( 'rondo_vog_exempt_commissies', [] ),
+						]
+					)
+				),
+			]
+		);
+	}
+
+	/** Make every stored result unusable. */
+	public static function invalidate(): void {
+		CacheGeneration::advance( self::GENERATION );
+	}
 
 	/**
 	 * Return the stored result, or compute and store it.
@@ -24,21 +55,7 @@ final class PersonDerivedCache {
 	 * @param callable $compute Must not depend on the current user, unless that is part of the context.
 	 */
 	public static function remember( string $name, $context, callable $compute ) {
-		$salt   = [
-			wp_cache_get_last_changed( 'posts' ),
-			current_time( 'Ymd' ),
-			gmdate( 'Ymd' ),
-			md5(
-				wp_json_encode(
-					[
-						VolunteerStatus::get_staff_roles(),
-						VolunteerStatus::get_player_roles(),
-						VolunteerStatus::get_excluded_roles(),
-						get_option( 'rondo_vog_exempt_commissies', [] ),
-					]
-				)
-			),
-		];
+		$salt   = self::version();
 		$key    = $name . ':' . md5( serialize( $context ) );
 		$cached = wp_cache_get_salted( $key, self::GROUP, $salt );
 		if ( is_array( $cached ) ) {

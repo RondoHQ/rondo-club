@@ -293,6 +293,7 @@ function rondo_init() {
 	new AbilityRegistrar();
 	new FormerMemberWorkHistory();
 	\Rondo\People\PersonAggregates::register_hooks();
+	new \Rondo\Volunteer\VolunteerCacheInvalidator();
 	\Rondo\Dashboard\BoardDashboard::register_hooks();
 	\Rondo\Teams\RosterIndex::register_hooks();
 	new AccessControl();
@@ -370,9 +371,6 @@ function rondo_init() {
 
 		// Daily template-expander cron (rolling three-month window).
 		new \Rondo\Volunteer\ShiftTemplateExpander();
-
-		// Invalidate eligibility + relationship cache on person mutations.
-		new \Rondo\Volunteer\VolunteerCacheInvalidator();
 	}
 
 	// Direct profile visits dispatch these same permission-checked reads internally.

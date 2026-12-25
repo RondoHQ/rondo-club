@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Keep volunteer eligibility, exemptions, duty progress and relationship checks after changes that cannot affect them, such as a nickname, photo, task or invoice. Every other change to a person, also through synchronisation or import, still refreshes them, and duty progress now follows such a change immediately.
+- Calculate volunteer overviews from only the fields they need, so large clubs no longer run out of memory.
+
 ## [35.194.4] - 2026-12-24
 
 ### Changed
