@@ -295,6 +295,7 @@ function rondo_init() {
 	\Rondo\People\PersonAggregates::register_hooks();
 	\Rondo\Dashboard\BoardDashboard::register_hooks();
 	\Rondo\Teams\RosterIndex::register_hooks();
+	\Rondo\Teams\KaderlijstCache::register_hooks();
 	new AccessControl();
 	new \Rondo\Core\WordPressAccess();
 	new \Rondo\Media\MemberMedia();
