@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Linking parents and children, adding a parent and activating a guardian account no longer read every person in the club. The database first narrows the search to people who may match, after which the same exact checks apply.
+- Siblings and people sharing an e-mail address are now always processed in the same order when their records were created at the same moment.
+
 ## [35.194.4] - 2026-12-24
 
 ### Changed
