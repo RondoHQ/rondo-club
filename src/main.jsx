@@ -4,7 +4,7 @@ import ReactDOM from 'react-dom/client';
 import { RouterProvider } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import router from './router';
-import { preloadPeopleList, preloadPerson } from './api/pageQueries';
+import { preloadPageData } from './api/pageQueries';
 import { preloadPage } from './lazyPages';
 import '@fontsource/montserrat/600.css';  // Semi-bold for headings
 import '@fontsource/montserrat/700.css';  // Bold for headings
@@ -42,8 +42,8 @@ if (rootElement) {
   if (window.rondoConfig?.isLoggedIn) {
     preloadPage(window.location.pathname);
     if (matchesAccount(window.__rondoAccount, window.rondoConfig.userId)) {
-      preloadPerson(queryClient, window.location.pathname, window.__rondoAccount, window.__rondoProfile);
-      preloadPeopleList(queryClient, window.location.pathname, window.__rondoAccount);
+      const { pathname, search } = window.location;
+      preloadPageData(queryClient, pathname, window.__rondoAccount, new URLSearchParams(search).get('status'), window.__rondoProfile);
     }
   }
   delete window.__rondoProfile;
