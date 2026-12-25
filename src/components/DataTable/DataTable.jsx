@@ -183,7 +183,7 @@ export default function DataTable({
 
   const rows = table.getRowModel().rows;
   const visibleColumns = table.getVisibleLeafColumns();
-  const { visibleRows, spacer } = useProgressiveRows(rows, JSON.stringify([columnFilters, sorting]));
+  const { visibleRows, spacer, searchCaption } = useProgressiveRows(rows, JSON.stringify([columnFilters, sorting]));
   const resolvedToolbarEnd = typeof toolbarEnd === 'function'
     ? toolbarEnd({ table, filteredRows: rows.map((row) => row.original) })
     : toolbarEnd;
@@ -232,6 +232,7 @@ export default function DataTable({
             className="min-w-full divide-y divide-gray-200 dark:divide-gray-700"
             aria-rowcount={spacer ? rows.length + 1 + (footer ? 1 : 0) : undefined}
           >
+            {searchCaption}
             <thead className="bg-gray-50 dark:bg-gray-800">
               {table.getHeaderGroups().map((headerGroup) => (
                 <tr key={headerGroup.id} className="shadow-sm dark:shadow-gray-900/50">
