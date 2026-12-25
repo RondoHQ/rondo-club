@@ -12,6 +12,7 @@ class TeamMatchesTest extends RondoTestCase {
 	private array $programme = [];
 	private array $results   = [];
 	private bool $fail       = false;
+	private int $calls       = 0;
 	private int $team_id;
 
 	protected function set_up(): void {
@@ -29,6 +30,7 @@ class TeamMatchesTest extends RondoTestCase {
 			if ( ! str_starts_with( $url, 'https://data.sportlink.com/' ) ) {
 				return $pre;
 			}
+			++$this->calls;
 			if ( $this->fail ) {
 				return new \WP_Error( 'timeout', 'Sensitive URL must not escape' );
 			}
@@ -318,6 +320,158 @@ class TeamMatchesTest extends RondoTestCase {
 			]
 			);
 		$this->assertSame( 401, $server->dispatch( $calendar )->get_status() );
+	}
+
+	/** Read the overview through REST, optionally only what is stored. */
+	private function overview( \WP_REST_Server $server, bool $stored ): \WP_REST_Response {
+		$request = new \WP_REST_Request( 'GET', '/rondo/v1/teams/' . $this->team_id . '/matches' );
+		if ( $stored ) {
+			$request->set_query_params( [ 'stored' => '1' ] );
+		}
+		return $server->dispatch( $request );
+	}
+
+	private function age_cache( int $seconds, array $changes = [] ): void {
+		$cache = get_post_meta( $this->team_id, '_rondo_team_matches_cache', true );
+		update_post_meta(
+			$this->team_id,
+			'_rondo_team_matches_cache',
+			array_merge(
+				$cache,
+				[
+					'updated_at'  => gmdate( DATE_RFC3339, time() - $seconds ),
+					'retry_after' => 0,
+				],
+				$changes
+			)
+		);
+	}
+
+	public function test_stored_overview_shows_expired_schedule_without_sportlink_or_writes(): void {
+		$server          = $this->bootRestControllers( [ \Rondo\REST\TeamMatches::class ] );
+		$this->programme = [ $this->fixture( '100' ) ];
+		$first           = $this->overview( $server, false )->get_data();
+		$this->assertArrayNotHasKey( 'stored', $first );
+		$this->age_cache( DAY_IN_SECONDS - 60 );
+		delete_transient( 'rondo_team_match_directory' );
+		$this->calls = 0;
+		$writes      = [];
+		$log         = function ( $query ) use ( &$writes ) {
+			if ( ! preg_match( '/^\s*(SELECT|SHOW)\b/i', $query ) ) {
+				$writes[] = $query;
+			}
+			return $query;
+		};
+		$before      = get_post_meta( $this->team_id );
+		add_filter( 'query', $log );
+		$stored = $this->overview( $server, true );
+		remove_filter( 'query', $log );
+		$this->assertSame( 200, $stored->get_status() );
+		$this->assertTrue( $stored->get_data()['stored'] );
+		$this->assertSame( $first['matches'], $stored->get_data()['matches'] );
+		$this->assertSame( $first['calendar_url'], $stored->get_data()['calendar_url'] );
+		$this->assertArrayNotHasKey( 'identity', $stored->get_data() );
+		$this->assertSame( 0, $this->calls );
+		$this->assertSame( [], $writes );
+		$this->assertSame( $before, get_post_meta( $this->team_id ) );
+
+		// The normal request still fetches the expired schedule, with the same two calls as before.
+		set_transient( 'rondo_team_match_directory', $this->directory(), HOUR_IN_SECONDS );
+		$this->programme[0]['status'] = 'Afgelast';
+		$this->assertTrue( $this->overview( $server, false )->get_data()['matches'][0]['cancelled'] );
+		$this->assertSame( 2, $this->calls );
+	}
+
+	public function test_stored_overview_answers_nothing_stored_when_missing_old_or_for_another_team(): void {
+		$server = $this->bootRestControllers( [ \Rondo\REST\TeamMatches::class ] );
+		$empty  = function ( string $case ) use ( $server ): void {
+			$this->calls = 0;
+			$response    = $this->overview( $server, true );
+			$this->assertSame( 200, $response->get_status(), $case );
+			$this->assertSame( [ 'stored' => false ], $response->get_data(), $case );
+			$this->assertSame( 0, $this->calls, $case );
+		};
+		$empty( 'missing' );
+		$this->programme = [ $this->fixture( '100' ) ];
+		$this->overview( $server, false );
+		$this->age_cache( DAY_IN_SECONDS );
+		$empty( 'a day old' );
+		// A failed refresh extends retry_after, but does not make the data newer.
+		$this->age_cache(
+			DAY_IN_SECONDS + 60,
+			[
+				'stale'       => true,
+				'retry_after' => time() + 60,
+			]
+			);
+		$empty( 'old and stale' );
+		$this->age_cache( 60, [ 'season' => '2000-2001' ] );
+		$empty( 'another season' );
+		$this->age_cache( 60, [ 'season' => TeamMatches::season()['key'] ] );
+		$this->assertTrue( $this->overview( $server, true )->get_data()['stored'] );
+		Fields::update_for_post( $this->team_id, 'publicteamid', 'T999' );
+		$empty( 'another Sportlink team' );
+	}
+
+	public function test_stored_overview_has_the_same_access_check_as_the_normal_one(): void {
+		$server          = $this->bootRestControllers( [ \Rondo\REST\TeamMatches::class ] );
+		$this->programme = [ $this->fixture( '100' ) ];
+		$this->assertSame( 200, $this->overview( $server, false )->get_status() );
+		$admin = get_current_user_id();
+		$check = function ( int $user, int $status ) use ( $server ): void {
+			wp_set_current_user( $user );
+			foreach ( [ false, true ] as $stored ) {
+				$response = $this->overview( $server, $stored );
+				$this->assertSame( $status, $response->get_status() );
+				if ( $status !== 200 ) {
+					$this->assertArrayNotHasKey( 'matches', $response->get_data() );
+				}
+			}
+		};
+		$check( $admin, 200 );
+		$check( 0, 401 );
+		$check( self::factory()->user->create( [ 'role' => 'subscriber' ] ), 403 );
+		wp_update_post(
+			[
+				'ID'          => $this->team_id,
+				'post_status' => 'trash',
+			]
+			);
+		$check( $admin, 403 );
+	}
+
+	public function test_previous_schedule_is_marked_while_another_request_fetches(): void {
+		$server          = $this->bootRestControllers( [ \Rondo\REST\TeamMatches::class ] );
+		$this->programme = [ $this->fixture( '100' ) ];
+		$first           = ( new TeamMatches() )->get_feed( $this->team_id );
+		$this->assertArrayNotHasKey( 'refreshing', $first );
+		$this->age_cache( HOUR_IN_SECONDS );
+		$this->calls = 0;
+		set_transient( 'rondo_team_matches_lock_' . $this->team_id, 1, MINUTE_IN_SECONDS );
+		$during = $this->overview( $server, false )->get_data();
+		$this->assertTrue( $during['refreshing'] );
+		$this->assertSame( $first['matches'], $during['matches'] );
+		$this->assertSame( TeamMatches::calendar( $this->team_id, $first ), TeamMatches::calendar( $this->team_id, $during ) );
+		$this->assertSame( 0, $this->calls );
+		delete_transient( 'rondo_team_matches_lock_' . $this->team_id );
+		$this->assertArrayNotHasKey( 'refreshing', $this->overview( $server, false )->get_data() );
+	}
+
+	public function test_calendar_ignores_the_stored_option(): void {
+		$server          = $this->bootRestControllers( [ \Rondo\REST\TeamMatches::class ] );
+		$this->programme = [ $this->fixture( '100' ) ];
+		$this->overview( $server, false );
+		$this->age_cache( HOUR_IN_SECONDS );
+		$this->calls = 0;
+		$calendar    = new \WP_REST_Request( 'GET', '/rondo/v1/teams/' . $this->team_id . '/matches.ics' );
+		$calendar->set_query_params(
+			[
+				'token'  => TeamMatches::token( $this->team_id ),
+				'stored' => '1',
+			]
+			);
+		$this->assertStringContainsString( 'BEGIN:VCALENDAR', $server->dispatch( $calendar )->get_data() );
+		$this->assertSame( 2, $this->calls );
 	}
 
 	public function test_initial_source_failure_returns_503_instead_of_empty_calendar(): void {

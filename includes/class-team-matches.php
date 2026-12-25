@@ -15,6 +15,9 @@ class TeamMatches {
 	private const TTL              = 15 * MINUTE_IN_SECONDS;
 	private const DURATION_VERSION = 1;
 
+	/** Longest a stored schedule may be shown while the newest one is being fetched. */
+	private const STORED_MAX_AGE = DAY_IN_SECONDS;
+
 	/** Planned elapsed minutes, including maximum KNVB breaks (2026/27 rules). */
 	public static function duration_minutes( array $team, array $directory ): ?int {
 		$durations = [];
@@ -154,20 +157,36 @@ class TeamMatches {
 		return $match;
 	}
 
+	/** The Sportlink identity a stored schedule belongs to. */
+	private static function identity( int $team_id ): string {
+		return (string) Fields::get_for_post( $team_id, 'publicteamid' ) . '|' . (string) Fields::get_for_post( $team_id, 'activiteit' );
+	}
+
+	/** Read the stored schedule, unless it belongs to another season or Sportlink team. */
+	private static function stored( int $team_id ): array {
+		$cache = get_post_meta( $team_id, self::CACHE_KEY, true );
+		return is_array( $cache ) && ( $cache['season'] ?? '' ) === self::season()['key'] && ( $cache['identity'] ?? '' ) === self::identity( $team_id ) ? $cache : [];
+	}
+
+	/** The last fetched schedule, or null when it is missing or too old. Never calls Sportlink and never writes. */
+	public function get_stored_feed( int $team_id ): ?array {
+		$cache   = self::stored( $team_id );
+		$updated = strtotime( (string) ( $cache['updated_at'] ?? '' ) );
+		return $updated && time() - $updated < self::STORED_MAX_AGE ? $this->response( $cache ) : null;
+	}
+
 	/** Fetch a whole season, retaining history and last-known-good data on outages. */
 	public function get_feed( int $team_id ) {
 		$season   = self::season();
-		$identity = (string) Fields::get_for_post( $team_id, 'publicteamid' ) . '|' . (string) Fields::get_for_post( $team_id, 'activiteit' );
-		$cache    = get_post_meta( $team_id, self::CACHE_KEY, true );
-		if ( ! is_array( $cache ) || ( $cache['season'] ?? '' ) !== $season['key'] || ( $cache['identity'] ?? '' ) !== $identity ) {
-			$cache = [];
-		}
+		$identity = self::identity( $team_id );
+		$cache    = self::stored( $team_id );
 		if ( ( $cache['retry_after'] ?? 0 ) > time() && ( ( ( $cache['duration_version'] ?? 0 ) === self::DURATION_VERSION && isset( $cache['matchdays'] ) ) || ! empty( $cache['stale'] ) ) ) {
 			return $this->response( $cache );
 		}
 		$lock = 'rondo_team_matches_lock_' . $team_id;
 		if ( get_transient( $lock ) ) {
-			return $cache ? $this->response( $cache ) : new \WP_Error( 'rondo_matches_loading', 'Het wedstrijdprogramma wordt opgehaald. Probeer het zo opnieuw.', [ 'status' => 503 ] );
+			// Another request is fetching: tell the page that this is still the previous schedule.
+			return $cache ? $this->response( $cache ) + [ 'refreshing' => true ] : new \WP_Error( 'rondo_matches_loading', 'Het wedstrijdprogramma wordt opgehaald. Probeer het zo opnieuw.', [ 'status' => 503 ] );
 		}
 		set_transient( $lock, 1, MINUTE_IN_SECONDS );
 		try {
