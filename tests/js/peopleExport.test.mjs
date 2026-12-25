@@ -60,16 +60,20 @@ beforeEach(() => {
   requests = [];
   api.defaults.adapter = async config => {
     requests.push(config);
-    return { data: {}, status: 200, statusText: 'OK', headers: {}, config };
+    return { data: { case_ids: [], count: 0 }, status: 200, statusText: 'OK', headers: {}, config };
   };
 });
 
 const kader = { id: 1, is_kader: true };
 
+async function settled(client) {
+  while (client.isFetching()) await new Promise(resolve => { setTimeout(resolve, 1); });
+}
+
 test('list preferences are requested once, however many callers ask for them', async () => {
-  const { preferencesQuery, preloadPageData, preloadPeopleList } = await server.ssrLoadModule('/src/api/pageQueries.js');
+  const { preferencesQuery, preloadPageData } = await server.ssrLoadModule('/src/api/pageQueries.js');
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: 5 * 60 * 1000 } } });
-  preloadPeopleList(client, '/people', kader);
+  preloadPageData(client, '/people', kader);
   preloadPageData(client, '/people', kader);
   await client.fetchQuery(preferencesQuery);
   preloadPageData(client, '/people', kader);
@@ -78,15 +82,104 @@ test('list preferences are requested once, however many callers ask for them', a
 });
 
 test('no other first page and no account without staff access requests list preferences', async () => {
-  const { preloadPeopleList } = await server.ssrLoadModule('/src/api/pageQueries.js');
+  const { preloadPageData, preferencesQuery } = await server.ssrLoadModule('/src/api/pageQueries.js');
   const client = new QueryClient();
   for (const path of ['/', '/people/12', '/people/jubilarissen', '/people/onboarding', '/teams', '/profile']) {
-    preloadPeopleList(client, path, kader);
+    preloadPageData(client, path, kader);
   }
-  preloadPeopleList(client, '/people', { id: 2, is_kader: false });
-  preloadPeopleList(client, '/people', undefined);
-  assert.equal(client.getQueryCache().getAll().length, 0);
-  assert.deepEqual(requests, []);
+  preloadPageData(client, '/people', { id: 2, is_kader: false });
+  preloadPageData(client, '/people', undefined);
+  await settled(client);
+  assert.equal(client.getQueryState(preferencesQuery.queryKey), undefined);
+  assert.ok(!requests.some(request => request.url.includes('list-preferences')));
+  client.clear();
+});
+
+// Every first page with its own data: who may see it, and exactly what it asks for.
+const caseTeams = '/wp/v2/teams?per_page=100&_fields=id,fields.activiteit';
+const firstPages = [
+  ['/teams', null, { can_access_teams: true }, ['/wp/v2/teams?per_page=100&_fields=id,title,fields,player_count,staff_count']],
+  ['/tuchtzaken', null, { can_access_fairplay: true, current_discipline_season_id: 7 }, ['/rondo/v1/discipline-cases?seizoen=7', caseTeams]],
+  ['/tuchtzaken', null, { can_access_fairplay: true, can_edit_financieel: true, current_discipline_season_id: null },
+    ['/rondo/v1/invoices/all-invoiced-cases', '/rondo/v1/discipline-cases', caseTeams]],
+  ['/financien', null, { can_access_financieel: true },
+    ['/rondo/v1/discipline-cases/uninvoiced-count', '/rondo/v1/invoices?view=dashboard', '/rondo/v1/fees?view=dashboard']],
+  ['/financien/facturen', null, { can_access_financieel: true }, ['/rondo/v1/invoices?view=table&table_status=unpaid']],
+  ['/financien/facturen', 'all', { can_access_financieel: true }, ['/rondo/v1/invoices?view=table&table_status=']],
+  ['/financien/facturen', 'overdue', { can_access_financieel: true }, ['/rondo/v1/invoices?view=table&table_status=overdue']],
+  ['/financien/contributie', null, { can_access_financieel: true }, ['/rondo/v1/fees?view=contribution', '/rondo/v1/invoices?view=contribution']],
+];
+const allFlags = { can_access_teams: true, can_access_fairplay: true, can_edit_financieel: true, can_access_financieel: true };
+
+function requestedUrls() {
+  return requests.map(({ url, params = {} }) => {
+    const query = Object.entries(params).map(([key, value]) => `${key}=${value}`).join('&');
+    return query ? `${url}?${query}` : url;
+  }).sort();
+}
+
+test('each first page requests exactly its own data, once, and nothing without permission', async () => {
+  const { preloadPageData } = await server.ssrLoadModule('/src/api/pageQueries.js');
+  for (const [path, status, flags, urls] of firstPages) {
+    const label = `${path} ${status} ${Object.keys(flags)}`;
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: 5 * 60 * 1000 } } });
+    requests = [];
+    preloadPageData(client, path, { ...kader, ...flags }, status, null);
+    // The layout asks again when it renders: once while loading, once with the answers in.
+    preloadPageData(client, path, { ...kader, ...flags }, status);
+    await settled(client);
+    preloadPageData(client, path, { ...kader, ...flags }, status);
+    await settled(client);
+    assert.deepEqual(requestedUrls(), [...urls].sort(), label);
+    client.clear();
+
+    requests = [];
+    const others = Object.fromEntries(Object.entries(allFlags).filter(([flag]) => !(flag in flags)));
+    preloadPageData(client, path, { ...kader, ...others, current_discipline_season_id: 7 }, status, null);
+    preloadPageData(client, path, undefined, status, null);
+    await settled(client);
+    assert.deepEqual(requestedUrls(), [], `${label}, without permission`);
+    client.clear();
+  }
+});
+
+test('the embedded profile replaces the profile requests only for its own user and person', async () => {
+  const { personShiftsQuery, preloadPageData } = await server.ssrLoadModule('/src/api/pageQueries.js');
+  const { personDetailQuery } = await server.ssrLoadModule('/src/hooks/usePeople.js');
+  const snapshot = {
+    userId: 1,
+    person: { id: 12, fields: { first_name: 'Zoë' } },
+    shifts: { person_id: 12, shifts: ['embedded'] },
+    finance: { fee: { amount: 5 }, history: { invoices: [] } },
+  };
+  const load = async (user, path = '/people/12') => {
+    requests = [];
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: 5 * 60 * 1000 } } });
+    preloadPageData(client, path, user, null, snapshot);
+    preloadPageData(client, path, user);
+    await settled(client);
+    const id = path.split('/').pop();
+    const result = {
+      person: client.getQueryData(personDetailQuery(id).queryKey),
+      shifts: client.getQueryData(personShiftsQuery(id).queryKey),
+      urls: requestedUrls(),
+    };
+    client.clear();
+    return result;
+  };
+
+  const own = await load({ ...kader, can_access_financieel: true });
+  assert.equal(own.person.first_name, 'Zoë');
+  assert.deepEqual(own.shifts, snapshot.shifts);
+  assert.deepEqual(own.urls, []);
+
+  for (const [user, id] of [[{ ...kader, id: 2 }, 12], [kader, 13]]) {
+    const other = await load(user, `/people/${id}`);
+    assert.equal(other.person.first_name, '');
+    assert.notDeepEqual(other.shifts, snapshot.shifts);
+    assert.deepEqual(other.urls, [`/rondo/v1/people/${id}/shifts`, `/wp/v2/people/${id}?_embed=true&profile_references=1`]);
+  }
+  assert.deepEqual((await load({ id: 1, is_kader: false })).urls, []);
 });
 
 test('only teams beyond the first 100 names are looked up', async () => {

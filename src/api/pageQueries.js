@@ -37,7 +37,7 @@ export function personShiftsQuery(id) {
   };
 }
 
-export function preloadPerson(client, path, user, snapshot) {
+function preloadPerson(client, path, user, snapshot) {
   const match = /^\/people\/([1-9]\d*)\/?$/.exec(path);
   if (!match || !user?.is_kader) return;
   const id = match[1];
@@ -59,12 +59,13 @@ export function preloadPerson(client, path, user, snapshot) {
 }
 
 // The people list waits for these, so that saved columns reach its request.
-export function preloadPeopleList(client, path, user) {
+function preloadPeopleList(client, path, user) {
   if (/^\/people\/?$/.test(path) && user?.is_kader) void client.prefetchQuery(preferencesQuery);
 }
 
-export function preloadPageData(client, path, user, rawStatus = null) {
-  preloadPerson(client, path, user);
+// main.jsx calls this before the app renders, with the profile embedded in the page as snapshot.
+export function preloadPageData(client, path, user, rawStatus = null, snapshot) {
+  preloadPerson(client, path, user, snapshot);
   const finance = path === '/financien' && user?.can_access_financieel;
   const fairplay = path === '/tuchtzaken' && user?.can_access_fairplay;
   if (fairplay && user.can_edit_financieel) {
