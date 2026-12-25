@@ -165,7 +165,7 @@ export default defineConfig({
     // Files import each other by a fixed name; dist/importmap.json maps those
     // names to the hashed files, so editing one file does not rename the files
     // that import it. functions.php must print this map, or the app cannot start.
-    chunkImportMap: true,
+    chunkImportMap: process.env.RONDO_CHUNK_IMPORT_MAP === '1',
 
     // Entry point
     rollupOptions: {
