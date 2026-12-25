@@ -725,30 +725,48 @@ function rondo_initial_modules( array $manifest, bool $profile = false ): array 
 }
 
 /**
- * A stalled module import never reaches React's error boundary. Retry an
- * untouched direct profile visit once per history entry. Run before the
- * bundle itself, since it too may be the request that never responds.
+ * A stalled module import never reaches React's error boundary. Reload an
+ * untouched page once per history entry when no download has finished for a
+ * while. Run before the bundle itself, since it too may be the request that
+ * never responds. Lazy pages start the same watch for their own chunk.
  */
-function rondo_profile_startup_recovery(): void {
+function rondo_load_recovery(): void {
 	wp_print_inline_script_tag(
 		<<<'JS'
 (() => {
-  const initialUrl = location.href;
-  const listeners = new AbortController();
-  const cancel = () => {
-    clearTimeout(timer);
-    listeners.abort();
+  // A slow connection also needs long for this document, so wait longer there.
+  const patience = () => Math.min(30000, Math.max(6000,
+    20 * (performance.getEntriesByType('navigation')[0]?.responseEnd || 0)));
+  window.rondoWatchLoad = () => {
+    const initialUrl = location.href;
+    const listeners = new AbortController();
+    let lastArrival = performance.now();
+    const arrivals = new PerformanceObserver(() => { lastArrival = performance.now(); });
+    const cancel = () => {
+      clearTimeout(timer);
+      arrivals.disconnect();
+      listeners.abort();
+    };
+    const check = () => {
+      const wait = lastArrival + patience() - performance.now();
+      if (wait > 0) {
+        timer = setTimeout(check, wait);
+        return;
+      }
+      cancel();
+      if (history.state?.rondoLoadRetried || location.href !== initialUrl ||
+          document.hidden || !navigator.onLine) return;
+      history.replaceState({ ...history.state, rondoLoadRetried: true }, '');
+      location.reload();
+    };
+    let timer = setTimeout(check, patience());
+    arrivals.observe({ type: 'resource' });
+    for (const event of ['pointerdown', 'keydown', 'input', 'pagehide']) {
+      window.addEventListener(event, cancel, { capture: true, signal: listeners.signal });
+    }
+    return cancel;
   };
-  const timer = setTimeout(() => {
-    cancel();
-    if (history.state?.rondoProfileRetried || location.href !== initialUrl ||
-        document.hidden || !navigator.onLine) return;
-    history.replaceState({ ...history.state, rondoProfileRetried: true }, '');
-    location.reload();
-  }, 6000);
-  for (const event of ['rondo:profile-ready', 'pointerdown', 'keydown', 'input', 'pagehide']) {
-    window.addEventListener(event, cancel, { capture: true, signal: listeners.signal });
-  }
+  window.rondoEntryLoaded = window.rondoWatchLoad();
 })();
 JS
 	);
@@ -801,8 +819,8 @@ function rondo_theme_enqueue_assets() {
 					3
 				);
 
-				if ( $profile ) {
-					add_action( 'wp_head', 'rondo_profile_startup_recovery', 3 );
+				if ( is_user_logged_in() ) {
+					add_action( 'wp_head', 'rondo_load_recovery', 3 );
 				}
 
 				wp_enqueue_script(
