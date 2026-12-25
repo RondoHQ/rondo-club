@@ -352,7 +352,7 @@ class TeamMatchesTest extends RondoTestCase {
 		$this->programme = [ $this->fixture( '100' ) ];
 		$first           = $this->overview( $server, false )->get_data();
 		$this->assertArrayNotHasKey( 'stored', $first );
-		$this->age_cache( DAY_IN_SECONDS - 60 );
+		$this->age_cache( 6 * HOUR_IN_SECONDS - 60 );
 		delete_transient( 'rondo_team_match_directory' );
 		$this->calls = 0;
 		$writes      = [];
@@ -394,11 +394,11 @@ class TeamMatchesTest extends RondoTestCase {
 		$empty( 'missing' );
 		$this->programme = [ $this->fixture( '100' ) ];
 		$this->overview( $server, false );
-		$this->age_cache( DAY_IN_SECONDS );
-		$empty( 'a day old' );
+		$this->age_cache( 6 * HOUR_IN_SECONDS );
+		$empty( 'six hours old' );
 		// A failed refresh extends retry_after, but does not make the data newer.
 		$this->age_cache(
-			DAY_IN_SECONDS + 60,
+			6 * HOUR_IN_SECONDS + 60,
 			[
 				'stale'       => true,
 				'retry_after' => time() + 60,
