@@ -1,10 +1,5 @@
-import test, { after, before, beforeEach } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
-import { createElement } from 'react';
-import { renderToString } from 'react-dom/server';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createServer } from 'vite';
 import { buildPeopleExportRows } from '../../src/pages/People/peopleExport.js';
 import { fetchAllPeoplePages } from '../../src/api/fetchAllPeoplePages.js';
 import { buildCsv } from '../../src/utils/csvExport.js';
@@ -32,49 +27,13 @@ test('exports canonical custom fields, dates, false and zero without dropping va
   assert.equal(buildPeopleExportRows([person], [column('alias')], { alias: { canonical_name: 'knvb_id', type: 'text' } })[1][0], 'ABCD123');
 });
 
-test('formats team names, characteristics, membership labels and selected shift columns only', () => {
-  const row = { ...person, characteristics: { playing_member: true, knvb_known: true, parent: true, volunteer: true },
-    shift_progress: { status: 'planned', planned: 2, required: 3, family: true } };
-  const columns = [column('team'), column('characteristics'), column('type_lid'), column('shift_status'), column('shift_planned')];
-  assert.deepEqual(buildPeopleExportRows([row], columns, {}, { 12: 'JO19-1' })[1], [
-    'JO19-1', 'Spelend lid, KNVB bekend, Ouder/verzorger, Vrijwilliger', 'Bondslid', 'Voldoende ingepland (Inclusief gezin)', 2,
-  ]);
-  assert.equal(buildPeopleExportRows([row], [column('first_name')])[0].length, 1);
-});
-
-test('serializes multi-values and structured custom fields without leaking object internals', () => {
-  const row = { fields: { choices: ['A', 'B'], relation: [{ ID: 5, post_title: 'Club', secret: 'private' }, 9], image: { url: 'https://example.test/image.png' }, link: { title: 'Example', url: 'https://example.test/' } } };
-  const columns = [column('choices', 'Keuzes', 'checkbox'), column('relation', 'Relatie', 'relationship'), column('image', 'Foto', 'image'), column('link', 'Link', 'link')];
-  assert.deepEqual(buildPeopleExportRows([row], columns)[1], ['A, B', 'Club, #9', 'https://example.test/image.png', 'https://example.test/']);
-});
-
-test('keeps CSV quoting and blocks spreadsheet formulas in newly selectable text fields', () => {
-  const row = { ...person, first_name: '=1+1', fields: { note: 'Hallo; "Zoë"\nTweede regel', unsafe: '\t@SUM(1)', count: -2 } };
-  const columns = [column('first_name'), column('note'), column('unsafe'), column('count', 'Aantal', 'number')];
-  const rows = buildPeopleExportRows([row], columns);
-  assert.equal(rows[1][0], "'=1+1"); assert.equal(rows[1][2], "'\t@SUM(1)"); assert.equal(rows[1][3], -2);
-  assert.match(buildCsv(rows), /"Hallo; ""Zoë""\nTweede regel"/);
-});
-
-test('export includes every filtered page beyond 100 in order and forwards filters', async () => {
-  const calls = [];
-  const people = await fetchAllPeoplePages(async params => {
-    calls.push(params);
-    return { data: { total_pages: 3, people: Array.from({ length: params.page === 3 ? 5 : 100 }, (_, i) => ({ ...person, first_name: `Lid ${(params.page - 1) * 100 + i + 1}` })) } };
-  }, { page: 9, per_page: 20, type_lid: 'Bondslid', order: 'asc' });
-  assert.equal(people.length, 205);
-  assert.deepEqual(calls.map(call => call.page), [1, 2, 3]);
-  assert.ok(calls.every(call => call.per_page === 100 && call.type_lid === 'Bondslid' && call.order === 'asc'));
-  const rows = buildPeopleExportRows(people, [column('first_name', 'Voornaam')]);
-  assert.equal(rows.length, 206); assert.equal(rows[205][0], 'Lid 205');
-});
-
-test('a failed subsequent page rejects the complete export', async () => {
-  await assert.rejects(fetchAllPeoplePages(async ({ page }) => {
-    if (page === 2) throw new Error('Unavailable');
-    return { data: { total_pages: 2, people: [person] } };
-  }), /Unavailable/);
-});
+// Startup of the people list. Kept together with its imports.
+import { after, before, beforeEach } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createServer } from 'vite';
 
 let server;
 let api;
@@ -168,4 +127,48 @@ test('column widths saved in this browser do not count as loaded preferences', a
     { isLoading: true, widths: { first_name: 222 } },
     { isLoading: false, widths: { first_name: 180 } },
   ]);
+});
+
+test('formats team names, characteristics, membership labels and selected shift columns only', () => {
+  const row = { ...person, characteristics: { playing_member: true, knvb_known: true, parent: true, volunteer: true },
+    shift_progress: { status: 'planned', planned: 2, required: 3, family: true } };
+  const columns = [column('team'), column('characteristics'), column('type_lid'), column('shift_status'), column('shift_planned')];
+  assert.deepEqual(buildPeopleExportRows([row], columns, {}, { 12: 'JO19-1' })[1], [
+    'JO19-1', 'Spelend lid, KNVB bekend, Ouder/verzorger, Vrijwilliger', 'Bondslid', 'Voldoende ingepland (Inclusief gezin)', 2,
+  ]);
+  assert.equal(buildPeopleExportRows([row], [column('first_name')])[0].length, 1);
+});
+
+test('serializes multi-values and structured custom fields without leaking object internals', () => {
+  const row = { fields: { choices: ['A', 'B'], relation: [{ ID: 5, post_title: 'Club', secret: 'private' }, 9], image: { url: 'https://example.test/image.png' }, link: { title: 'Example', url: 'https://example.test/' } } };
+  const columns = [column('choices', 'Keuzes', 'checkbox'), column('relation', 'Relatie', 'relationship'), column('image', 'Foto', 'image'), column('link', 'Link', 'link')];
+  assert.deepEqual(buildPeopleExportRows([row], columns)[1], ['A, B', 'Club, #9', 'https://example.test/image.png', 'https://example.test/']);
+});
+
+test('keeps CSV quoting and blocks spreadsheet formulas in newly selectable text fields', () => {
+  const row = { ...person, first_name: '=1+1', fields: { note: 'Hallo; "Zoë"\nTweede regel', unsafe: '\t@SUM(1)', count: -2 } };
+  const columns = [column('first_name'), column('note'), column('unsafe'), column('count', 'Aantal', 'number')];
+  const rows = buildPeopleExportRows([row], columns);
+  assert.equal(rows[1][0], "'=1+1"); assert.equal(rows[1][2], "'\t@SUM(1)"); assert.equal(rows[1][3], -2);
+  assert.match(buildCsv(rows), /"Hallo; ""Zoë""\nTweede regel"/);
+});
+
+test('export includes every filtered page beyond 100 in order and forwards filters', async () => {
+  const calls = [];
+  const people = await fetchAllPeoplePages(async params => {
+    calls.push(params);
+    return { data: { total_pages: 3, people: Array.from({ length: params.page === 3 ? 5 : 100 }, (_, i) => ({ ...person, first_name: `Lid ${(params.page - 1) * 100 + i + 1}` })) } };
+  }, { page: 9, per_page: 20, type_lid: 'Bondslid', order: 'asc' });
+  assert.equal(people.length, 205);
+  assert.deepEqual(calls.map(call => call.page), [1, 2, 3]);
+  assert.ok(calls.every(call => call.per_page === 100 && call.type_lid === 'Bondslid' && call.order === 'asc'));
+  const rows = buildPeopleExportRows(people, [column('first_name', 'Voornaam')]);
+  assert.equal(rows.length, 206); assert.equal(rows[205][0], 'Lid 205');
+});
+
+test('a failed subsequent page rejects the complete export', async () => {
+  await assert.rejects(fetchAllPeoplePages(async ({ page }) => {
+    if (page === 2) throw new Error('Unavailable');
+    return { data: { total_pages: 2, people: [person] } };
+  }), /Unavailable/);
 });
