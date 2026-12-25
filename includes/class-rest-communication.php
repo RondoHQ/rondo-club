@@ -862,8 +862,13 @@ class Communication extends Base {
 			$horizon = $end;
 		}
 		$dates = $this->recurrence_dates( $start, $frequency, $horizon );
+		$known = $this->series_occurrence_keys( $series_id );
 		foreach ( $dates as $date ) {
-			$key      = $series_id . ':' . $date;
+			$key = $series_id . ':' . $date;
+			if ( isset( $known[ $key ] ) ) {
+				continue;
+			}
+			// Always look again right before creating: the preloaded keys may be outdated by now.
 			$existing = get_posts(
 				[
 					'post_type'      => self::ITEM_TYPE,
@@ -906,6 +911,26 @@ class Communication extends Base {
 			update_option( $lock_key, $item_id, false );
 			$this->audit( $item_id, 'occurrence_created', [ 'series_id' => $series_id ] );
 		}
+	}
+
+	/** Occurrence keys of the published items of a series, as array keys, read in one go. */
+	private function series_occurrence_keys( int $series_id ): array {
+		$ids = get_posts(
+			[
+				'post_type'      => self::ITEM_TYPE,
+				'post_status'    => 'publish',
+				'posts_per_page' => -1,
+				'meta_key'       => 'series_id',
+				'meta_value'     => $series_id,
+				'fields'         => 'ids',
+			]
+			);
+		update_meta_cache( 'post', $ids );
+		$known = [];
+		foreach ( $ids as $id ) {
+			$known[ (string) get_post_meta( $id, 'occurrence_key', true ) ] = true;
+		}
+		return $known;
 	}
 
 	private function recurrence_dates( string $start, string $frequency, string $horizon ): array {
