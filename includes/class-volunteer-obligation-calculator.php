@@ -37,10 +37,7 @@
 
 namespace Rondo\Volunteer;
 
-use Rondo\Core\CacheGeneration;
-use Rondo\Core\PersonDerivedCache;
 use Rondo\Fees\SeasonKey;
-use Rondo\People\PersonColumns;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -48,11 +45,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class VolunteerObligationCalculator {
 
-	const NO_SHOW_META_PREFIX  = '_no_show_';
-	const NO_SHOW_WINDOW_HOURS = 72;
-	const CACHE_TTL_SECONDS    = 5 * MINUTE_IN_SECONDS;
-
-	private const CACHE_GENERATION = 'rondo_vobligation_cache_generation';
+	const NO_SHOW_META_PREFIX     = '_no_show_';
+	const NO_SHOW_WINDOW_HOURS    = 72;
+	const CACHE_TTL_SECONDS       = 5 * MINUTE_IN_SECONDS;
+	const CACHE_GENERATION_OPTION = 'rondo_vobligation_cache_generation';
 
 	/**
 	 * Shared eligibility service, used to resolve each person's own speler duty
@@ -146,62 +142,47 @@ class VolunteerObligationCalculator {
 	}
 
 	/**
-	 * Resolve progress for multiple units while scanning season shifts only once.
+	 * Resolve progress for a set of units while scanning season shifts only once.
 	 *
-	 * Cached units retain their own transient. Every cache miss is calculated from
-	 * one shared per-person tally, instead of walking every shift once per unit.
+	 * The whole set shares one transient, so a club-wide view costs one cache read
+	 * instead of one per household. The full units are part of the key because the
+	 * result depends on their members and required count.
 	 *
 	 * @param array  $units  Eligible volunteer units.
 	 * @param string $season KNVB season key.
 	 * @return array<int|string, array{completed_count: int, pending_count: int, no_show_count: int}>
 	 */
 	private function progress_for_units( array $units, string $season ): array {
-		$generation = self::generation() . '|' . PersonDerivedCache::version();
-		$progress   = [];
-		$uncached   = [];
-		$cache_keys = [];
-
-		foreach ( $units as $index => $unit ) {
-			$cache_key = 'rondo_vobligation_' . md5( $unit['unit_id'] . '|' . $season . '|' . $generation );
-			$cached    = get_transient( $cache_key );
-			if ( is_array( $cached ) ) {
-				$progress[ $index ] = $cached;
-				continue;
-			}
-
-			$uncached[ $index ]   = $unit;
-			$cache_keys[ $index ] = $cache_key;
+		if ( empty( $units ) ) {
+			return [];
 		}
 
-		if ( empty( $uncached ) ) {
-			return $progress;
+		$generation = (string) get_option( self::CACHE_GENERATION_OPTION, '1' );
+		$cache_key  = 'rondo_vobligation_set_' . md5( wp_json_encode( [ $units, $season, $generation ] ) );
+		$cached     = get_transient( $cache_key );
+		if ( is_array( $cached ) ) {
+			return $cached;
 		}
 
 		$person_ids = [];
-		foreach ( $uncached as $unit ) {
+		foreach ( $units as $unit ) {
 			$person_ids = array_merge( $person_ids, array_map( 'intval', $unit['person_ids'] ?? [] ) );
 		}
 		$person_ids = array_values( array_unique( array_filter( $person_ids ) ) );
 
-		$results = PersonColumns::with(
-			$person_ids,
-			[ 'volunteer_duty_credits', 'relationships', 'leeftijdsgroep' ],
-			function () use ( $uncached, $person_ids, $season ): array {
-				$tallies = $person_ids ? $this->tally_per_person( $person_ids, $season ) : [];
-				// Attribution looks at the age groups of these people and of their children.
-				$children = array_merge( [], ...array_map( [ $this->eligibility(), 'child_ids' ], $person_ids ) );
-				return PersonColumns::with(
-					$children,
-					[ 'leeftijdsgroep' ],
-					fn(): array => array_map( fn( array $unit ): array => $this->progress_from_tallies( $unit, $tallies ), $uncached )
-				);
-			}
-		);
-
-		foreach ( $results as $index => $result ) {
-			$progress[ $index ] = $result;
-			set_transient( $cache_keys[ $index ], $result, self::CACHE_TTL_SECONDS );
+		if ( ! empty( $person_ids ) ) {
+			// Share person objects and metadata across gezin/speler attribution too.
+			_prime_post_caches( $person_ids, false, true );
+			$tallies = $this->tally_per_person( $person_ids, $season );
+		} else {
+			$tallies = [];
 		}
+
+		$progress = [];
+		foreach ( $units as $index => $unit ) {
+			$progress[ $index ] = $this->progress_from_tallies( $unit, $tallies );
+		}
+		set_transient( $cache_key, $progress, self::CACHE_TTL_SECONDS );
 
 		return $progress;
 	}
@@ -322,16 +303,14 @@ class VolunteerObligationCalculator {
 	}
 
 	/**
-	 * Bypass all cached progress after a change to shifts. Changes to people do so
-	 * by themselves. Old progress expires through its normal five-minute TTL.
+	 * Invalidate every obligation-cache transient by advancing the generation.
+	 *
+	 * Old generations expire through their normal five-minute TTL. A generation
+	 * option works with both database transients and persistent object caches,
+	 * whereas deleting transient rows directly leaves Memcached values alive.
 	 */
 	public static function invalidate_cache(): void {
-		CacheGeneration::advance( self::CACHE_GENERATION );
-	}
-
-	/** Changes with every change to shifts. */
-	public static function generation(): string {
-		return CacheGeneration::current( self::CACHE_GENERATION );
+		update_option( self::CACHE_GENERATION_OPTION, wp_generate_uuid4(), false );
 	}
 
 	/**
@@ -367,21 +346,14 @@ class VolunteerObligationCalculator {
 	 * @return array<int, array{completed: int, pending: int, no_show: int}> Keyed by person ID.
 	 */
 	private function tally_per_person( array $person_ids, string $season ): array {
-		$tallies = PersonColumns::with(
-			$person_ids,
-			[ 'volunteer_duty_credits' ],
-			static function () use ( $person_ids, $season ): array {
-				$tallies = [];
-				foreach ( $person_ids as $pid ) {
-					$tallies[ $pid ] = [
-						'completed' => count( VolunteerDutyCredits::for_season( $pid, $season ) ),
-						'pending'   => 0,
-						'no_show'   => 0,
-					];
-				}
-				return $tallies;
-			}
-		);
+		$tallies = [];
+		foreach ( $person_ids as $pid ) {
+			$tallies[ $pid ] = [
+				'completed' => count( VolunteerDutyCredits::for_season( $pid, $season ) ),
+				'pending'   => 0,
+				'no_show'   => 0,
+			];
+		}
 
 		[ $season_start, $season_end ] = self::season_range( $season );
 
