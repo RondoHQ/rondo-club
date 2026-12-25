@@ -12,3 +12,15 @@ export function getCurrentTeamId(person) {
 
   return currentJob?.team_id || null;
 }
+
+/**
+ * Team IDs that still need a lookup after requesting the first 100 team names.
+ *
+ * Fewer than 100 names is everything this user may see, so asking again would
+ * not help. The order is stable for use as a query key.
+ */
+export function missingTeamIds(teamIds, teams) {
+  if (teams && teams.length < 100) return [];
+  const known = new Set(teams?.map(team => team.id));
+  return teamIds.filter(id => !known.has(id)).sort((a, b) => a - b);
+}

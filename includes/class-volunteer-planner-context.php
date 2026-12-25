@@ -6,6 +6,7 @@ use Rondo\Core\AccessControl;
 use Rondo\Core\PostTitle;
 use Rondo\Fees\SeasonKey;
 use Rondo\People\CommunicationPolicy;
+use Rondo\People\PersonColumns;
 final class PlannerContext {
 	public array $units          = [];
 	public array $slots          = [];
@@ -36,8 +37,20 @@ final class PlannerContext {
 		$units              = ( new VolunteerObligationCalculator() )->decorate_units( $units, $season );
 		$exemptions         = VolunteerExemptionResolver::resolve_units( $units, $season );
 		$can_view           = AccessControl::person_viewer();
+		$members            = array_unique( array_map( 'intval', array_merge( [], ...array_column( $units, 'person_ids' ) ) ) );
+		$hidden             = [];
+		$available          = [];
+		$credits            = [];
+		$look_up            = static function () use ( $members, $eligibility, $can_view, $season, &$hidden, &$available, &$credits ): void {
+			foreach ( $members as $id ) {
+				$hidden[ $id ]    = get_current_user_id() > 0 && ! $can_view( $id );
+				$available[ $id ] = $eligibility->may_volunteer( $id ) && CommunicationPolicy::primary_email( $id );
+				$credits[ $id ]   = VolunteerDutyCredits::for_season( $id, $season );
+			}
+		};
+		PersonColumns::with( $members, [ 'leeftijdsgroep', 'datum_overlijden', 'email_1', 'email_2', 'volunteer_duty_credits' ], $look_up );
 		foreach ( $units as $index => $unit ) {
-			if ( get_current_user_id() > 0 && array_filter( $unit['person_ids'], static fn( $id ) => ! $can_view( (int) $id ) ) ) {
+			if ( array_filter( $unit['person_ids'], static fn( $id ) => $hidden[ $id ] ) ) {
 				continue;
 			}
 			// Keep family links for existing assignees too, even after their quota is filled.
@@ -54,7 +67,7 @@ final class PlannerContext {
 			$unit['remaining']   = max( 0, $unit['required_count'] - $unit['completed_count'] - $unit['pending_count'] );
 			$unit['half']        = [ 0, 0 ];
 			$unit['candidates']  = $unit['kind'] === 'gezin' ? array_values( array_diff( $unit['person_ids'], $unit['trigger_person_ids'] ) ) : $unit['person_ids'];
-			$unit['candidates']  = array_values( array_filter( $unit['candidates'], static fn( $id ) => $eligibility->may_volunteer( (int) $id ) && CommunicationPolicy::primary_email( (int) $id ) ) );
+			$unit['candidates']  = array_values( array_filter( $unit['candidates'], static fn( $id ) => $available[ $id ] ) );
 			$this->units[ $key ] = $unit;
 			if ( $unit['kind'] === 'speler' ) {
 				$this->own_units[ (int) $unit['person_ids'][0] ] = $key;
@@ -83,7 +96,7 @@ final class PlannerContext {
 			$people = array_merge( $people, $unit['person_ids'] );
 		}
 		foreach ( array_unique( $people ) as $person ) {
-			foreach ( VolunteerDutyCredits::for_season( (int) $person, $season ) as $credit ) {
+			foreach ( $credits[ $person ] as $credit ) {
 				$date                  = new \DateTimeImmutable( $credit['date'], wp_timezone() );
 				$this->load[ $person ] = ( $this->load[ $person ] ?? 0 ) + 1;
 				$tokens[ $person ][]   = [

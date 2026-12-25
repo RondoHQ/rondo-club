@@ -9,6 +9,7 @@ use Rondo\Fees\SeasonKey;
 use Rondo\Fields\Fields;
 use Rondo\Notifications\EmailTemplate;
 use Rondo\People\CommunicationPolicy;
+use Rondo\People\PersonColumns;
 
 final class WeekendVolunteerMail {
 	const HOOK            = 'rondo_weekend_volunteer_mail';
@@ -110,8 +111,13 @@ final class WeekendVolunteerMail {
 
 	/** Primary addresses of responsible adults/players with an unplanned duty. */
 	public function recipients( string $season ): array {
+		$progress = ( new PeopleShiftProgress() )->for_season( $season );
+		return PersonColumns::with( array_keys( $progress ), [ 'datum_overlijden', 'email_1', 'email_2' ], fn(): array => $this->addresses( $progress ) );
+	}
+
+	private function addresses( array $people ): array {
 		$result = [];
-		foreach ( ( new PeopleShiftProgress() )->for_season( $season ) as $person_id => $progress ) {
+		foreach ( $people as $person_id => $progress ) {
 			if ( ! in_array( $progress['status'], [ 'not_started', 'insufficient' ], true )
 				|| ! ( new VolunteerEligibilityService() )->may_volunteer( (int) $person_id ) ) {
 				continue;
@@ -378,7 +384,7 @@ final class WeekendVolunteerMail {
 	}
 
 	private function generation(): string {
-		return (string) get_option( VolunteerEligibilityService::CACHE_GENERATION_OPTION, '1' ) . '|' . (string) get_option( VolunteerObligationCalculator::CACHE_GENERATION_OPTION, '1' );
+		return \Rondo\Core\PersonDerivedCache::version() . '|' . VolunteerObligationCalculator::generation();
 	}
 
 	/** Do not send if durable reservation cannot be verified. */

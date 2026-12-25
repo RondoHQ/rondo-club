@@ -39,9 +39,11 @@
 
 namespace Rondo\Volunteer;
 
+use Rondo\Core\PersonDerivedCache;
 use Rondo\Core\VolunteerStatus;
 use Rondo\Data\InverseRelationships;
 use Rondo\Fees\SeasonKey;
+use Rondo\People\PersonColumns;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -53,15 +55,16 @@ class VolunteerEligibilityService {
 	const UNIT_KIND_SPELER = 'speler';
 
 	/**
-	 * Transient key prefix. Bumped via `invalidate_cache()` on any person save.
-	 * The full result of `get_eligibility_view()` is cached for CACHE_TTL_SECONDS
+	 * Transient key prefix. The full result of `get_eligibility_view()` is cached for CACHE_TTL_SECONDS
 	 * so a dashboard refresh costs one O(1) transient read instead of an
 	 * O(N²) full scan with thousands of native field calls.
 	 */
-	const CACHE_PREFIX            = 'rondo_eligibility_view_';
-	const CACHE_GENERATION_OPTION = 'rondo_eligibility_cache_generation';
-	const CACHE_TTL_SECONDS       = 5 * MINUTE_IN_SECONDS;
-	const PERSON_META_BATCH_SIZE  = 250;
+	const CACHE_PREFIX           = 'rondo_eligibility_view_';
+	const CACHE_TTL_SECONDS      = 5 * MINUTE_IN_SECONDS;
+	const PERSON_META_BATCH_SIZE = 500;
+
+	/** Everything the club-wide pass reads from a person. */
+	private const PERSON_FIELDS = [ 'leeftijdsgroep', 'former_member', 'datum_overlijden', 'spelactiviteit', 'huidig_vrijwilliger', 'work_history', 'relationships', 'addresses' ];
 
 	/**
 	 * In-memory cache for the address→adults map, used during a single
@@ -147,28 +150,25 @@ class VolunteerEligibilityService {
 	}
 
 	/**
-	 * Advance the cache generation so every cached eligibility view is bypassed.
+	 * Bypass every cached eligibility view, and everything else derived from people.
 	 *
-	 * Old generations expire through their normal five-minute TTL. A generation
-	 * option works with both database transients and persistent object caches,
-	 * whereas deleting transient rows directly leaves Memcached values alive.
+	 * Relevant person changes do this by themselves, see VolunteerCacheInvalidator.
+	 * Old views expire through their normal five-minute TTL.
 	 */
 	public static function invalidate_cache(): void {
-		update_option( self::CACHE_GENERATION_OPTION, wp_generate_uuid4(), false );
+		PersonDerivedCache::invalidate();
 	}
 
 	/**
-	 * Build the current generation's transient key for a season.
+	 * Build the transient key for a season and the current state of the club.
 	 */
 	public static function cache_key( string $season ): string {
-		$generation = (string) get_option( self::CACHE_GENERATION_OPTION, '1' );
-		return self::CACHE_PREFIX . md5( $season . '|' . $generation );
+		return self::CACHE_PREFIX . md5( $season . '|' . PersonDerivedCache::version() );
 	}
 
 	/**
 	 * Actual eligibility computation — cached behind get_eligibility_view().
-	 * Uses get_post_meta() directly for hot scalar fields (10–100× faster than
-	 * get_field for simple strings) and pre-builds an address→adults map so
+	 * Reads only the fields it needs and pre-builds an address→adults map so
 	 * orphan lookups are O(1) instead of N DB queries.
 	 */
 	private function compute_eligibility_view( string $season ): array {
@@ -194,12 +194,9 @@ class VolunteerEligibilityService {
 			? max( 1, (int) apply_filters( 'rondo_eligibility_person_meta_batch_size', self::PERSON_META_BATCH_SIZE ) )
 			: max( 1, count( $person_ids ) );
 
-		// A full person-meta preload expands more than half a million rows into
-		// PHP arrays on production. Prime bounded groups instead and release only
-		// the request-local cache between them; persistent cache values remain.
-		foreach ( array_chunk( $person_ids, $batch_size ) as $person_batch ) {
-			_prime_post_caches( $person_batch, false, true );
-
+		// Read bounded groups and release only the request-local cache between
+		// them; persistent cache values remain.
+		$process_batch = function ( array $person_batch ) use ( &$gezin_units, &$speler_units, &$skipped_no_leeftijdsgroep ): void {
 			foreach ( $person_batch as $person_id ) {
 				$age = $this->age_group_number( $person_id );
 
@@ -259,7 +256,9 @@ class VolunteerEligibilityService {
 					}
 				}
 			}
-
+		};
+		foreach ( array_chunk( $person_ids, $batch_size ) as $person_batch ) {
+			PersonColumns::with( $person_batch, self::PERSON_FIELDS, static fn() => $process_batch( $person_batch ) );
 			if ( $bounded_batches ) {
 				$this->release_runtime_object_cache();
 			}
@@ -345,7 +344,7 @@ class VolunteerEligibilityService {
 		// Direct post meta avoids constructing the full logical field payload.
 		// definition tree, which is much slower in hot loops with thousands
 		// of persons.
-		$former = get_post_meta( $person_id, 'former_member', true );
+		$former = PersonColumns::meta( $person_id, 'former_member' );
 		return ! ( $former === '1' || $former === 1 || $former === true )
 			&& \Rondo\People\CommunicationPolicy::may_contact( $person_id );
 	}
@@ -358,7 +357,7 @@ class VolunteerEligibilityService {
 	 * have no activity (or `-`) and must not be reported as data-quality gaps.
 	 */
 	public static function is_playing_member( int $person_id ): bool {
-		$activity = trim( (string) get_post_meta( $person_id, 'spelactiviteit', true ) );
+		$activity = trim( (string) PersonColumns::meta( $person_id, 'spelactiviteit' ) );
 		return $activity !== '' && $activity !== '-';
 	}
 
@@ -372,7 +371,7 @@ class VolunteerEligibilityService {
 	 * onterecht als data-issue verschijnen.
 	 */
 	public static function is_current_volunteer( int $person_id ): bool {
-		$flag = get_post_meta( $person_id, 'huidig-vrijwilliger', true );
+		$flag = PersonColumns::meta( $person_id, 'huidig-vrijwilliger' );
 		return $flag === '1' || $flag === 1 || $flag === true;
 	}
 
@@ -388,7 +387,7 @@ class VolunteerEligibilityService {
 	 * leeftijdsgroep, niet voor de volledige ledenpopulatie.
 	 */
 	public static function has_active_honorary_role( int $person_id ): bool {
-		$work_history = \Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' );
+		$work_history = PersonColumns::field( $person_id, 'work_history' );
 		if ( empty( $work_history ) || ! is_array( $work_history ) ) {
 			return false;
 		}
@@ -705,7 +704,7 @@ class VolunteerEligibilityService {
 	 */
 	public function age_group_number( int $person_id ): ?int {
 		// Direct post_meta — leeftijdsgroep is a simple string, no native field formatting needed.
-		$raw = get_post_meta( $person_id, 'leeftijdsgroep', true );
+		$raw = PersonColumns::meta( $person_id, 'leeftijdsgroep' );
 		if ( ! is_string( $raw ) || trim( $raw ) === '' ) {
 			return null;
 		}
@@ -821,7 +820,7 @@ class VolunteerEligibilityService {
 	 * @return int[] Parent person IDs.
 	 */
 	public function find_parents( int $person_id ): array {
-		$rels = \Rondo\Fields\Fields::get_for_post( $person_id, 'relationships' );
+		$rels = PersonColumns::field( $person_id, 'relationships' );
 		if ( empty( $rels ) || ! is_array( $rels ) ) {
 			return [];
 		}
@@ -852,7 +851,7 @@ class VolunteerEligibilityService {
 	 * te filteren: een ouder heeft terecht geen Sportlink-spelactiviteit.
 	 */
 	public function is_parent( int $person_id ): bool {
-		$rels = \Rondo\Fields\Fields::get_for_post( $person_id, 'relationships' );
+		$rels = PersonColumns::field( $person_id, 'relationships' );
 		if ( empty( $rels ) || ! is_array( $rels ) ) {
 			return false;
 		}
@@ -866,12 +865,12 @@ class VolunteerEligibilityService {
 	}
 
 	/**
-	 * Find the youth children (JO16-) of an adult.
+	 * Find the children of a person, whatever their age.
 	 *
 	 * @return int[] Child person IDs.
 	 */
-	public function find_youth_children( int $person_id ): array {
-		$rels = \Rondo\Fields\Fields::get_for_post( $person_id, 'relationships' );
+	public function child_ids( int $person_id ): array {
+		$rels = PersonColumns::field( $person_id, 'relationships' );
 		if ( empty( $rels ) || ! is_array( $rels ) ) {
 			return [];
 		}
@@ -883,16 +882,29 @@ class VolunteerEligibilityService {
 				continue;
 			}
 			$related = $this->extract_person_id( $rel['related_person'] ?? null );
-			if ( ! $related ) {
-				continue;
-			}
-			$age = $this->age_group_number( (int) $related );
-			if ( $age !== null && $age <= self::YOUTH_MAX_AGE ) {
-				$children[] = (int) $related;
+			if ( $related ) {
+				$children[] = $related;
 			}
 		}
 
 		return array_values( array_unique( $children ) );
+	}
+
+	/**
+	 * Find the youth children (JO16-) of an adult.
+	 *
+	 * @return int[] Child person IDs.
+	 */
+	public function find_youth_children( int $person_id ): array {
+		return array_values(
+			array_filter(
+				$this->child_ids( $person_id ),
+				function ( int $child_id ): bool {
+					$age = $this->age_group_number( $child_id );
+					return $age !== null && $age <= self::YOUTH_MAX_AGE;
+				}
+			)
+		);
 	}
 
 	/**
@@ -901,7 +913,7 @@ class VolunteerEligibilityService {
 	 * Format: "POSTALCODE-HOUSENUMBER" (e.g. "1234AB-12A"). Null when address incomplete.
 	 */
 	public function address_key( int $person_id ): ?string {
-		$addresses = \Rondo\Fields\Fields::get_for_post( $person_id, 'addresses' );
+		$addresses = PersonColumns::field( $person_id, 'addresses' );
 		if ( empty( $addresses ) || ! is_array( $addresses ) ) {
 			return null;
 		}

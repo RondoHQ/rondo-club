@@ -52,8 +52,8 @@ final class RoleEngagements {
 	}
 
 	public static function for_person( int $person_id ): array {
-		$history = Fields::get_for_post( $person_id, 'work_history' ) ?: [];
-		$stored  = Fields::get_for_post( $person_id, 'role_engagements' ) ?: [];
+		$history = PersonColumns::field( $person_id, 'work_history' ) ?: [];
+		$stored  = PersonColumns::field( $person_id, 'role_engagements' ) ?: [];
 		$types   = array_column( $stored, 'engagement_type', 'role_key' );
 		$keys    = array_count_values( array_map( [ self::class, 'role_key' ], $history ) );
 		$roles   = [];
@@ -150,13 +150,12 @@ final class RoleEngagements {
 				'suppress_filters' => false,
 			]
 			);
-		$rows = PersonDerivedCache::remember( 'role_engagements', $ids, static fn() => self::count_roles( $ids ) );
+		$rows = PersonDerivedCache::remember( 'role_engagements', $ids, static fn() => PersonColumns::with( $ids, [ 'datum_overlijden', 'work_history', 'role_engagements' ], static fn() => self::count_roles( $ids ) ) );
 		return [ 'as_of' => current_datetime()->format( DATE_ATOM ) ] + $rows;
 	}
 
 	/** Count the current roles of these people. */
 	private static function count_roles( array $ids ): array {
-		_prime_post_caches( $ids, false );
 		$totals   = [];
 		$entities = [];
 		foreach ( $ids as $id ) {

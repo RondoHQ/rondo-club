@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Keep volunteer eligibility, exemptions, duty progress and relationship checks after changes that cannot affect them, such as a nickname, photo, task or invoice. Every other change to a person, also through synchronisation or import, still refreshes them, and duty progress now follows such a change immediately.
+- Calculate volunteer overviews from only the fields they need, so large clubs no longer run out of memory.
+- Cache duty progress for all displayed households together and refresh it when shifts or credited duties change.
+- Fetch page data and team names earlier and show pages as soon as their code is ready.
+- Keep unchanged JavaScript files cached across releases.
 - Prepare the daily reminder email from this week's birthdays only, instead of loading and access-checking every member first.
 - Check for ended positions once a day by loading only the people who can have one, instead of the whole club at once.
 - Load only the needed position columns for the people filter "Spelactiviteit zonder team" and reuse the outcome until a record changes, so the list also opens for very large clubs.
@@ -21,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Pages no longer keep loading when a connection silently dies: reads without an answer are sent once more after 10 seconds (60 seconds for slow reports and exports), and a page whose code never arrives reloads once.
+- Opening a profile on a slow connection no longer reloads while its files are still downloading.
+- Keep a slow read alive if a parallel retry fails and stop waiting after a further timeout.
 - Load the small version of member photos in people lists, team and committee pages, search, tasks and volunteer overviews. Photo addresses were encoded for HTML inside JSON, so browsers dropped the requested size and downloaded every original.
 - Keep all parameters in feedback and website links that contain an ampersand.
 
