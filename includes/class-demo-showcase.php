@@ -10,6 +10,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 final class DemoShowcase {
+
+	/** Keep review accounts linked across manifest refreshes. */
+	public function import_member_examples( bool $apply = false ): array {
+		return DemoMemberExamples::run( $apply );
+	}
+
 	public const POST_TYPES = [
 		'person',
 		'team',

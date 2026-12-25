@@ -81,3 +81,17 @@ local records and honest missing-configuration states; it does not invent succes
 operations. Seeded team programmes are local fixtures with a cache valid for the current season.
 
 The old ignored `demo-fixture.json` export and version 1 importer remain supported.
+
+## Persistent member examples
+
+On https://demo.rondo.club with demo mode enabled, preview the separate household,
+sponsor and 48 shifts with `wp rondo demo import --member-examples`. After a private backup,
+add `--apply` to update the marked examples. Avoid concurrent showcase maintenance.
+This operation preserves the original dates and IDs on repeat runs while the records exist.
+It can overwrite edits to marked records. If interrupted, inspect the output and retry
+after fixing the error. The import is not transactional.
+
+The examples live outside the showcase refresh manifest. Do not combine this option
+with `--input`, `--refresh` or `--clean`. Use the `people.parent` ID from
+`wp option get rondo_feature_demo_state --format=json` for a dedicated subscriber.
+Verify access to Alex, Noor and Sam only. Leave the elevated showcase login separate.
