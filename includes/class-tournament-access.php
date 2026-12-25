@@ -82,28 +82,21 @@ final class TournamentAccess {
 			return false;
 		}
 
-		// Keep separate EXISTS queries indexable instead of OR-ing two joins
-		// across every metadata row belonging to an entry.
-		foreach ( self::assignment_query( $user_id ) as $clause ) {
-			if ( ! is_array( $clause ) ) {
-				continue;
-			}
-			$ids = get_posts(
-				[
-					'post_type'        => TournamentService::ENTRY_POST_TYPE,
-					'post_status'      => 'publish',
-					'posts_per_page'   => -1,
-					'fields'           => 'ids',
-					'no_found_rows'    => true,
-					'suppress_filters' => true,
-					'meta_query'       => [ $clause ],
-				]
-			);
-			_prime_post_caches( $ids, false );
-			foreach ( $ids as $entry_id ) {
-				if ( self::is_assigned( (int) $entry_id, $user_id ) ) {
-					return true;
-				}
+		$ids = get_posts(
+			[
+				'post_type'        => TournamentService::ENTRY_POST_TYPE,
+				'post_status'      => 'publish',
+				'posts_per_page'   => -1,
+				'fields'           => 'ids',
+				'no_found_rows'    => true,
+				'suppress_filters' => true,
+				'meta_query'       => self::assignment_query( $user_id ),
+			]
+		);
+		_prime_post_caches( $ids, false );
+		foreach ( $ids as $entry_id ) {
+			if ( self::is_assigned( (int) $entry_id, $user_id ) ) {
+				return true;
 			}
 		}
 		return false;
@@ -111,21 +104,19 @@ final class TournamentAccess {
 
 	/** Include pending invitations once the normal account flow links this person. */
 	public static function assignment_query( int $user_id ): array {
-		$query     = [
-			'relation' => 'OR',
-			[
-				'key'     => '_tournament_assigned_user_' . $user_id,
-				'compare' => 'EXISTS',
-			],
-		];
+		$keys      = [ '_tournament_assigned_user_' . $user_id ];
 		$person_id = self::linked_person( $user_id );
 		if ( $person_id > 0 ) {
-			$query[] = [
-				'key'     => '_tournament_assigned_person_' . $person_id,
-				'compare' => 'EXISTS',
-			];
+			$keys[] = '_tournament_assigned_person_' . $person_id;
 		}
-		return $query;
+		// Match either key in one join; OR-ed EXISTS clauses join all metadata of an entry twice.
+		return [
+			[
+				'key'         => $keys,
+				'compare_key' => 'IN',
+				'compare'     => 'EXISTS',
+			],
+		];
 	}
 
 	private static function linked_person( int $user_id ): int {
