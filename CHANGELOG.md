@@ -5,12 +5,6 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Changed
-
-- Publish and generate volunteer proposals much faster. Each assignment is still checked against the current person and shift inside the shift lock, without calculating the whole club again for every row.
-
 ## [35.194.4] - 2026-12-24
 
 ### Changed
