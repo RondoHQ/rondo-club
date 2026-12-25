@@ -78,14 +78,19 @@ export default defineConfig({
         },
         // Keep the install burst small: only precache the app shell. Lazy page
         // chunks are cached when they are actually visited instead of making
-        // every new user download the complete application up front.
+        // every new user download the complete application up front. Icons are not
+        // listed: every page and the manifest load them from public/icons/.
         globPatterns: [
           'assets/montserrat-latin-{600,700}-normal-*.woff2',
           'assets/main-*.css',
           'assets/{main,vendor,rolldown-runtime}-*.js',
           'offline.html',
-          'icons/**/*',
         ],
+        // The hash in these file names already identifies the content. Without a
+        // revision Workbox may take them from the browser's HTTP cache, instead of
+        // downloading again what the page has just loaded. The pattern is matched
+        // after modifyURLPrefix, so it needs the dist/ path.
+        dontCacheBustURLsMatching: /\/dist\/assets\//,
         cleanupOutdatedCaches: true,
         runtimeCaching: [
           {
