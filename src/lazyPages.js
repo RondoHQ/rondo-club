@@ -1,4 +1,4 @@
-import { createElement, lazy as reactLazy, useEffect, useState } from 'react';
+import { createElement, useEffect, useState } from 'react';
 import { ContentLoadingSpinner } from '@/components/LoadingSpinner';
 
 // A stalled chunk stays pending under its URL, so importing it again cannot
@@ -6,15 +6,8 @@ import { ContentLoadingSpinner } from '@/components/LoadingSpinner';
 // reloads once.
 const watchLoad = () => window.rondoWatchLoad?.();
 
-function lazy(load) {
-  return reactLazy(() => {
-    const loaded = watchLoad();
-    return load().finally(loaded);
-  });
-}
-
-// Render preloaded modules synchronously. Passing an already resolved import
-// through React.lazy can still suspend and throttle the first page commit.
+// Render loaded modules synchronously. React.lazy suspends, also for an already
+// resolved import, and React then holds the first page back for up to 300 ms.
 const loaders = new Map();
 function page(path, load) {
   let loaded;
@@ -29,7 +22,7 @@ function page(path, load) {
     });
     return pending;
   }
-  loaders.set(path, start);
+  if (path) loaders.set(path, start);
 
   return function Page(props) {
     const [module, setModule] = useState(() => loaded);
@@ -49,6 +42,9 @@ function page(path, load) {
     return module ? createElement(module.default, props) : createElement(ContentLoadingSpinner);
   };
 }
+
+// The same for pages that are not preloaded.
+const lazy = load => page(null, load);
 
 export function preloadPage(path) {
   const load = loaders.get(/^\/people\/\d+\/?$/.test(path) ? '/people/:id' : path);
