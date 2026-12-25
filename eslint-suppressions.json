@@ -1,0 +1,683 @@
+{
+  "src/components/AddAttendeePopup.jsx": {
+    "@eslint-react/web-api-no-leaked-timeout": {
+      "count": 1
+    },
+    "@eslint-react/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "src/components/AnchoredPopover.jsx": {
+    "@eslint-react/naming-convention-ref-name": {
+      "count": 1
+    },
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/CommissieEditModal.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 4
+    }
+  },
+  "src/components/CommunicationChannelsSettings.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    },
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/components/CustomFieldsEditModal.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 6
+    }
+  },
+  "src/components/CustomFieldsSection.jsx": {
+    "@eslint-react/dom-no-dangerously-set-innerhtml": {
+      "count": 1
+    },
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/components/DashboardCustomizeModal.jsx": {
+    "@eslint-react/use-state": {
+      "count": 1
+    },
+    "@eslint-react/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "src/components/DeleteFieldDialog.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/FeedbackEditModal.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "src/components/FeedbackModal.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "src/components/FeedbackNotice.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/components/FeedbackNoticeSettings.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/FeedbackScreenshotInput.jsx": {
+    "@eslint-react/naming-convention-ref-name": {
+      "count": 1
+    },
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/FieldFormPanel.jsx": {
+    "@eslint-react/use-state": {
+      "count": 1
+    },
+    "@eslint-react/set-state-in-effect": {
+      "count": 3
+    },
+    "@eslint-react/web-api-no-leaked-timeout": {
+      "count": 1
+    }
+  },
+  "src/components/IOSInstallModal.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/MeetingDetailModal.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 5
+    },
+    "@eslint-react/dom-no-dangerously-set-innerhtml": {
+      "count": 1
+    },
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/components/OfflineBanner.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 4
+    }
+  },
+  "src/components/ParentRelationshipModal.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 4
+    }
+  },
+  "src/components/PersonEditModal.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 2
+    },
+    "@eslint-react/exhaustive-deps": {
+      "count": 2
+    }
+  },
+  "src/components/PhotoCropModal.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/RelationshipEditModal.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "src/components/ScannerPanel.jsx": {
+    "@eslint-react/naming-convention-ref-name": {
+      "count": 6
+    }
+  },
+  "src/components/ScannerReader.jsx": {
+    "@eslint-react/naming-convention-ref-name": {
+      "count": 2
+    },
+    "@eslint-react/web-api-no-leaked-event-listener": {
+      "count": 2
+    }
+  },
+  "src/components/ShareModal.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    },
+    "@eslint-react/web-api-no-leaked-timeout": {
+      "count": 1
+    }
+  },
+  "src/components/ShiftTransferModal.jsx": {
+    "@eslint-react/naming-convention-ref-name": {
+      "count": 1
+    }
+  },
+  "src/components/SponsorRelationshipModal.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "src/components/Timeline/GlobalTodoModal.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 10
+    }
+  },
+  "src/components/Timeline/NoteModal.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "src/components/Timeline/QuickActivityModal.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 18
+    }
+  },
+  "src/components/Timeline/TimelineView.jsx": {
+    "@eslint-react/use-state": {
+      "count": 1
+    },
+    "@eslint-react/dom-no-dangerously-set-innerhtml": {
+      "count": 2
+    }
+  },
+  "src/components/Timeline/TodoModal.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 18
+    },
+    "@eslint-react/exhaustive-deps": {
+      "count": 1
+    },
+    "@eslint-react/dom-no-dangerously-set-innerhtml": {
+      "count": 1
+    }
+  },
+  "src/components/VogApprovalRules.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/components/VogUpload.jsx": {
+    "@eslint-react/naming-convention-ref-name": {
+      "count": 1
+    },
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    },
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/components/dashboard/DashboardTodoModal.jsx": {
+    "@eslint-react/naming-convention-ref-name": {
+      "count": 1
+    }
+  },
+  "src/components/finance/CreditPreview.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/components/finance/CreditSepaExport.jsx": {
+    "@eslint-react/naming-convention-ref-name": {
+      "count": 1
+    },
+    "@eslint-react/purity": {
+      "count": 1
+    }
+  },
+  "src/components/finance/InvoiceDraftForm.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 20
+    },
+    "@eslint-react/purity": {
+      "count": 1
+    },
+    "@eslint-react/no-array-index-key": {
+      "count": 2
+    }
+  },
+  "src/components/finance/PaymentReviews.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/components/layout/Layout.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 3
+    },
+    "@eslint-react/web-api-no-leaked-timeout": {
+      "count": 1
+    }
+  },
+  "src/components/surveys/AnalysisReports.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/components/surveys/SurveyFollowup.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/components/surveys/SurveyRounds.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/components/volunteers/ShiftCoverageCalendar.jsx": {
+    "@eslint-react/purity": {
+      "count": 1
+    },
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/hooks/useEngagementTracking.js": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/hooks/useInstallPrompt.js": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/hooks/useScannerFeedback.js": {
+    "@eslint-react/naming-convention-ref-name": {
+      "count": 1
+    },
+    "@eslint-react/web-api-no-leaked-event-listener": {
+      "count": 2
+    }
+  },
+  "src/pages/Alv/Alv.jsx": {
+    "@eslint-react/naming-convention-ref-name": {
+      "count": 2
+    },
+    "@eslint-react/dom-no-dangerously-set-innerhtml": {
+      "count": 2
+    },
+    "@eslint-react/no-clone-element": {
+      "count": 1
+    }
+  },
+  "src/pages/AppAccess.jsx": {
+    "@eslint-react/naming-convention-ref-name": {
+      "count": 1
+    }
+  },
+  "src/pages/Bestuur/SportparkCalendar.jsx": {
+    "@eslint-react/purity": {
+      "count": 1
+    },
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/pages/Clothing/ClothingPage.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    },
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/pages/ClubDirectory.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/pages/Commissies/CommissieDetail.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/pages/Commissies/CommissiesList.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 3
+    },
+    "@eslint-react/use-state": {
+      "count": 1
+    }
+  },
+  "src/pages/Communication/Newsletter.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/pages/Communication/Planning.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 4
+    },
+    "@eslint-react/purity": {
+      "count": 2
+    },
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    },
+    "@eslint-react/naming-convention-ref-name": {
+      "count": 1
+    }
+  },
+  "src/pages/Contributie/ContributieList.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/pages/Contributie/NogTeFactureren.jsx": {
+    "@eslint-react/use-state": {
+      "count": 1
+    },
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/pages/DisciplineCases/DisciplineCasesList.jsx": {
+    "@eslint-react/use-state": {
+      "count": 2
+    }
+  },
+  "src/pages/Finance/Betaalstatistieken.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/pages/Finance/Facturen.jsx": {
+    "@eslint-react/use-state": {
+      "count": 1
+    }
+  },
+  "src/pages/Finance/FactuurDetail.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 5
+    },
+    "@eslint-react/no-array-index-key": {
+      "count": 2
+    }
+  },
+  "src/pages/Finance/FinanceSettings.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 4
+    },
+    "@eslint-react/web-api-no-leaked-timeout": {
+      "count": 1
+    }
+  },
+  "src/pages/Finance/KantineMargins.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 4
+    }
+  },
+  "src/pages/Finance/Kassaomzet.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 2
+    }
+  },
+  "src/pages/Finance/MatchCompensation.jsx": {
+    "@eslint-react/naming-convention-ref-name": {
+      "count": 1
+    },
+    "@eslint-react/no-array-index-key": {
+      "count": 6
+    },
+    "@eslint-react/use-state": {
+      "count": 5
+    }
+  },
+  "src/pages/Finance/Omzetontwikkeling.jsx": {
+    "@eslint-react/naming-convention-ref-name": {
+      "count": 1
+    },
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    },
+    "@eslint-react/purity": {
+      "count": 1
+    }
+  },
+  "src/pages/Finance/ProductTrend.jsx": {
+    "@eslint-react/naming-convention-ref-name": {
+      "count": 2
+    },
+    "@eslint-react/no-array-index-key": {
+      "count": 4
+    }
+  },
+  "src/pages/Finance/TwelveSyncButton.jsx": {
+    "@eslint-react/naming-convention-ref-name": {
+      "count": 2
+    }
+  },
+  "src/pages/Household/MemberProfileEditors.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "src/pages/LegacyDashboard.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 3
+    }
+  },
+  "src/pages/Narrowcasting/Narrowcasting.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "src/pages/Narrowcasting/NarrowcastingDisplay.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 3
+    }
+  },
+  "src/pages/Narrowcasting/NarrowcastingPlaylists.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/pages/Narrowcasting/PresentationSender.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "src/pages/People/ColumnSettingsModal.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "src/pages/People/PeopleList.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 3
+    },
+    "@eslint-react/use-state": {
+      "count": 1
+    },
+    "@eslint-react/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "src/pages/People/PeopleOnboarding.jsx": {
+    "@eslint-react/use-state": {
+      "count": 1
+    }
+  },
+  "src/pages/People/PersonDetail.jsx": {
+    "@eslint-react/use-state": {
+      "count": 1
+    },
+    "@eslint-react/purity": {
+      "count": 2
+    },
+    "@eslint-react/set-state-in-effect": {
+      "count": 2
+    },
+    "@eslint-react/no-array-index-key": {
+      "count": 8
+    }
+  },
+  "src/pages/People/ProfileChangeLog.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/pages/Profile/Profile.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/pages/Profile/ProfileIva.jsx": {
+    "@eslint-react/purity": {
+      "count": 1
+    }
+  },
+  "src/pages/Rooms/Rooms.jsx": {
+    "@eslint-react/purity": {
+      "count": 2
+    },
+    "@eslint-react/use-state": {
+      "count": 1
+    },
+    "@eslint-react/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "src/pages/Settings/FeeCategorySettings.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 6
+    },
+    "@eslint-react/set-state-in-effect": {
+      "count": 6
+    }
+  },
+  "src/pages/Settings/Settings.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 20
+    }
+  },
+  "src/pages/Sponsors/SponsorDetail.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/pages/Surveys/Surveys.jsx": {
+    "@eslint-react/purity": {
+      "count": 2
+    }
+  },
+  "src/pages/Taakuitleg/TaakuitlegForm.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 4
+    }
+  },
+  "src/pages/Teams/TeamDetail.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/pages/Teams/TeamMatches.jsx": {
+    "@eslint-react/purity": {
+      "count": 1
+    }
+  },
+  "src/pages/Teams/TeamsList.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 3
+    },
+    "@eslint-react/use-state": {
+      "count": 1
+    }
+  },
+  "src/pages/TicketEvents.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 4
+    }
+  },
+  "src/pages/Tournaments/TournamentDetail.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 3
+    }
+  },
+  "src/pages/Tournaments/TournamentEntry.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 2
+    }
+  },
+  "src/pages/Tournaments/TournamentOperations.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/pages/Tournaments/TournamentRegistrationReminder.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/pages/Training/Training.jsx": {
+    "@eslint-react/purity": {
+      "count": 2
+    }
+  },
+  "src/pages/VOG/VOGList.jsx": {
+    "@eslint-react/use-state": {
+      "count": 1
+    },
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    },
+    "@eslint-react/no-array-index-key": {
+      "count": 2
+    }
+  },
+  "src/pages/VOG/VOGReview.jsx": {
+    "@eslint-react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "src/pages/Vrijwillig/Vrijwillig.jsx": {
+    "@eslint-react/dom-no-dangerously-set-innerhtml": {
+      "count": 1
+    }
+  },
+  "src/pages/Vrijwilligers/VrijwilligersDienstForm.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    },
+    "@eslint-react/purity": {
+      "count": 1
+    }
+  },
+  "src/pages/Vrijwilligers/VrijwilligersDienstTypeForm.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/pages/Vrijwilligers/VrijwilligersDiensten.jsx": {
+    "@eslint-react/purity": {
+      "count": 2
+    }
+  },
+  "src/pages/Vrijwilligers/VrijwilligersExemptions.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 3
+    }
+  },
+  "src/pages/Vrijwilligers/VrijwilligersSjablonen.jsx": {
+    "@eslint-react/purity": {
+      "count": 1
+    }
+  },
+  "src/pages/Vrijwilligers/VrijwilligersSjabloonForm.jsx": {
+    "@eslint-react/set-state-in-effect": {
+      "count": 1
+    }
+  }
+}
