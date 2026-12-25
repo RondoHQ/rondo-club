@@ -67,7 +67,7 @@ class SportlinkMatchday {
 
 	/** Refresh expired feeds from cron. */
 	public function run_scheduled_refresh(): void {
-		$this->refresh( false );
+		$this->refresh( false, self::PROGRAM_TTL );
 	}
 
 	/** Return administrator-safe settings and cache health. */
@@ -226,7 +226,7 @@ class SportlinkMatchday {
 	 *
 	 * @return array|\WP_Error
 	 */
-	public function refresh( bool $force = false ) {
+	public function refresh( bool $force = false, int $lookahead = 0 ) {
 		if ( $this->client_id() === '' ) {
 			return new \WP_Error( 'rondo_sportlink_not_configured', __( 'Configureer eerst de Sportlink client-ID.', 'rondo' ), [ 'status' => 409 ] );
 		}
@@ -245,7 +245,7 @@ class SportlinkMatchday {
 		$specifications = $this->feed_specifications();
 		foreach ( $specifications as $name => $specification ) {
 			$existing = $cache['feeds'][ $name ] ?? [];
-			if ( ! $force && ! $this->feed_is_expired( $existing ) && ( $name !== 'results' || ! empty( $existing['complete'] ) ) ) {
+			if ( ! $force && ! $this->feed_is_expired( $existing, $lookahead ) && ( $name !== 'results' || ! empty( $existing['complete'] ) ) ) {
 				continue;
 			}
 
@@ -629,8 +629,8 @@ class SportlinkMatchday {
 	}
 
 	/** Whether one cached feed is absent or expired. */
-	private function feed_is_expired( array $feed ): bool {
-		return empty( $feed['fresh_until'] ) || strtotime( (string) $feed['fresh_until'] ) <= time();
+	private function feed_is_expired( array $feed, int $lookahead = 0 ): bool {
+		return empty( $feed['fresh_until'] ) || strtotime( (string) $feed['fresh_until'] ) <= time() + $lookahead;
 	}
 
 	/** Whether a cache contains at least one last-known-good response. */
