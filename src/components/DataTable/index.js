@@ -5,3 +5,4 @@ export { default as FilterChips } from './FilterChips';
 export { default as ColumnSettingsPanel } from './ColumnSettingsPanel';
 export { createColumn, FILTER_TYPES } from './columnHelpers';
 export { useColumnVisibility } from './useColumnVisibility';
+export { useProgressiveRows } from './useProgressiveRows';

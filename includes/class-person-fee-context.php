@@ -13,13 +13,19 @@
  * because FeeCalculator, FamilyGroupingService and the snapshot tool all
  * need them side by side.
  *
- * Zero constructor dependencies: all methods read canonical fields directly.
+ * Zero constructor dependencies: all methods read canonical fields directly,
+ * or from the rows of the batch that {@see PersonFeeContext::preload()} read.
  * Any service can instantiate `new PersonFeeContext()` freely.
  *
  * @package Rondo\Fees
  */
 
 namespace Rondo\Fees;
+
+use Rondo\Fields\Fields;
+use Rondo\Fields\NativeFieldStorage;
+use Rondo\Fields\Registry;
+use Rondo\People\PersonName;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -44,6 +50,103 @@ class PersonFeeContext {
 		'zondag recranten',
 		'zaterdag recreanten',
 	];
+
+	/** Everything a fee depends on: canonical field name => storage keys outside the numbered positions. */
+	private const FEE_FIELDS = [
+		'former_member'  => [ 'former_member' ],
+		'lid_sinds'      => [ 'lid-sinds' ],
+		'lid_tot'        => [ 'lid-tot' ],
+		'spelactiviteit' => [ 'spelactiviteit' ],
+		'leeftijdsgroep' => [ 'leeftijdsgroep' ],
+		'work_history'   => [ 'work_history' ],
+		// Names of the other children in a discounted household.
+		'first_name'     => [ 'first_name' ],
+		'infix'          => [ 'infix' ],
+		'last_name'      => [ 'last_name' ],
+		// Only the first address decides the household.
+		'addresses'      => [ 'addresses', 'addresses_0_postal_code', 'addresses_0_house_number', 'addresses_0_house_number_addition' ],
+	];
+
+	private const FEE_META = [ '_exclude_from_contributie', '_family_discount_rate', '_family_discount_position' ];
+
+	/** People with longer histories use the regular reader, to bound the number of SQL placeholders. */
+	private const MAX_PRELOADED_POSITIONS = 200;
+
+	/**
+	 * Raw metadata rows of the current batch, keyed by person ID.
+	 *
+	 * @var array<int, array<string, array<string>>>
+	 */
+	private array $preloaded = [];
+
+	/**
+	 * Read only the metadata that fees need for a batch of people, replacing the previous batch.
+	 *
+	 * Pass an empty list when done: the rows do not follow later changes.
+	 *
+	 * @param int[]    $person_ids Person post IDs.
+	 * @param string[] $extra_keys Other raw keys to read through {@see self::meta()}.
+	 */
+	public function preload( array $person_ids, array $extra_keys = [] ): void {
+		$this->preloaded = [];
+		$keys            = array_merge( self::FEE_META, $extra_keys, ...array_values( self::FEE_FIELDS ) );
+		$meta            = NativeFieldStorage::post_meta_snapshot( $person_ids, $keys );
+		if ( $meta === null ) {
+			_prime_post_caches( $person_ids, false );
+		}
+		if ( ! $meta ) {
+			return;
+		}
+
+		$most = 0;
+		foreach ( $person_ids as $person_id ) {
+			$meta[ $person_id ]['work_history'] ??= [ '0' ];
+			$meta[ $person_id ]['addresses']    ??= [ '0' ];
+			$positions                            = (int) $meta[ $person_id ]['work_history'][0];
+			if ( $positions > self::MAX_PRELOADED_POSITIONS ) {
+				unset( $meta[ $person_id ] );
+			} else {
+				$most = max( $most, $positions );
+			}
+		}
+
+		$keys = [];
+		for ( $i = 0; $i < $most; ++$i ) {
+			array_push( $keys, "work_history_{$i}_team", "work_history_{$i}_job_title", "work_history_{$i}_is_current", "work_history_{$i}_end_date" );
+		}
+		$positions = NativeFieldStorage::post_meta_snapshot( array_keys( $meta ), $keys );
+		if ( $positions === null ) {
+			return;
+		}
+		foreach ( $positions as $person_id => $rows ) {
+			$meta[ $person_id ] += $rows;
+		}
+		$this->preloaded = $meta;
+	}
+
+	/** Read a canonical field, from the preloaded batch when possible. */
+	public function field( int $person_id, string $name ) {
+		if ( ! isset( $this->preloaded[ $person_id ], self::FEE_FIELDS[ $name ] ) ) {
+			return Fields::get_for_post( $person_id, $name );
+		}
+		return NativeFieldStorage::read_post( $person_id, Registry::resolve( 'person', $name ), $this->preloaded[ $person_id ] );
+	}
+
+	/** Read a single raw value that belongs to the fee calculation, from the preloaded batch when possible. */
+	public function meta( int $person_id, string $key ) {
+		return isset( $this->preloaded[ $person_id ] )
+			? maybe_unserialize( $this->preloaded[ $person_id ][ $key ][0] ?? '' )
+			: get_post_meta( $person_id, $key, true );
+	}
+
+	/** Format a person's name like {@see PersonName::get()}, from the preloaded batch when possible. */
+	public function name( int $person_id ): string {
+		return PersonName::format(
+			(string) $this->field( $person_id, 'first_name' ),
+			(string) $this->field( $person_id, 'infix' ),
+			(string) $this->field( $person_id, 'last_name' )
+		);
+	}
 
 	/**
 	 * Check whether a work_history row represents a current position.
@@ -84,7 +187,7 @@ class PersonFeeContext {
 	 * @return array<string> List of unique werkfuncties.
 	 */
 	public function get_effective_werkfuncties( int $person_id, ?array $work_history = null ): array {
-		$work_history ??= \Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' ) ?: [];
+		$work_history ??= $this->field( $person_id, 'work_history' ) ?: [];
 		if ( empty( $work_history ) ) {
 			return [];
 		}
@@ -163,7 +266,7 @@ class PersonFeeContext {
 	 * @return array<int> Array of unique team IDs.
 	 */
 	public function get_current_teams( int $person_id, ?array $work_history = null ): array {
-		$work_history ??= \Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' ) ?: [];
+		$work_history ??= $this->field( $person_id, 'work_history' ) ?: [];
 		$team_ids       = [];
 
 		if ( empty( $work_history ) ) {
@@ -216,14 +319,14 @@ class PersonFeeContext {
 	 */
 	public function is_former_member_in_season( int $person_id, ?string $season = null ): bool {
 		// Only applies to former members
-		$is_former = (bool) \Rondo\Fields\Fields::get_for_post( $person_id, 'former_member' );
+		$is_former = (bool) $this->field( $person_id, 'former_member' );
 		if ( ! $is_former ) {
 			return false;
 		}
 
 		return $this->membership_overlaps_season(
-			\Rondo\Fields\Fields::get_for_post( $person_id, 'lid_sinds' ),
-			\Rondo\Fields\Fields::get_for_post( $person_id, 'lid_tot' ),
+			$this->field( $person_id, 'lid_sinds' ),
+			$this->field( $person_id, 'lid_tot' ),
 			$season ?? SeasonKey::current()
 		);
 	}

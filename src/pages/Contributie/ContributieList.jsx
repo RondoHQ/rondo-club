@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo } from 'react';
+import { memo, useState, useCallback, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { RefreshCw, Coins, Download } from 'lucide-react';
 import { useFeeList } from '@/hooks/useFees';
@@ -9,14 +9,14 @@ import PullToRefreshWrapper from '@/components/PullToRefreshWrapper';
 import { formatCurrency, formatPercentage, formatPersonSurname, getCategoryColor } from '@/utils/formatters';
 import SeasonSelector from './SeasonSelector';
 import SortableHeader from '@/components/SortableHeader';
-import { DataTableToolbar, ColumnSettingsPanel, useColumnVisibility, createColumn, FILTER_TYPES } from '@/components/DataTable';
+import { DataTableToolbar, ColumnSettingsPanel, useColumnVisibility, useProgressiveRows, createColumn, FILTER_TYPES } from '@/components/DataTable';
 
 function formatCurrencyOrDash(value) {
   const amount = parseFloat(value) || 0;
   return amount === 0 ? '-' : formatCurrency(amount, 2);
 }
 
-function FeeRow({ member, isOdd, showNikkiColumns, categories, isColVisible }) {
+const FeeRow = memo(function FeeRow({ member, isOdd, showNikkiColumns, categories, isColVisible }) {
   const hasDiscount = member.family_discount_rate > 0;
   const hasProrata = member.prorata_percentage < 1.0;
 
@@ -127,7 +127,7 @@ function FeeRow({ member, isOdd, showNikkiColumns, categories, isColVisible }) {
       )}
     </tr>
   );
-}
+});
 
 function EmptyState() {
   return (
@@ -353,46 +353,53 @@ export function ContributieList({ onlyMismatch = false }) {
     });
   }, [allMembers, onlyMismatch, firstNameFilter, lastNameFilter, categoryFilter, leeftijdsgroepFilter, familyDiscountFilter, prorataFilter]);
 
-  const categoryOrder = {};
-  Object.entries(data?.categories || {}).forEach(([slug, meta]) => {
-    categoryOrder[slug] = meta.sort_order ?? 999;
-  });
+  const sortedMembers = useMemo(() => {
+    const categoryOrder = {};
+    Object.entries(data?.categories || {}).forEach(([slug, meta]) => {
+      categoryOrder[slug] = meta.sort_order ?? 999;
+    });
 
-  const sortedMembers = [...filteredMembers].sort((a, b) => {
-    let cmp = 0;
+    return [...filteredMembers].sort((a, b) => {
+      let cmp = 0;
 
-    switch (sortField) {
-      case 'last_name':
-        cmp = (a.last_name || '').localeCompare(b.last_name || '');
-        if (cmp === 0) cmp = (a.first_name || '').localeCompare(b.first_name || '');
-        break;
-      case 'first_name':
-        cmp = (a.first_name || '').localeCompare(b.first_name || '');
-        if (cmp === 0) cmp = (a.last_name || '').localeCompare(b.last_name || '');
-        break;
-      case 'category':
-        cmp = (categoryOrder[a.category] ?? 99) - (categoryOrder[b.category] ?? 99);
-        break;
-      case 'leeftijdsgroep':
-        cmp = (a.leeftijdsgroep || '').localeCompare(b.leeftijdsgroep || '');
-        break;
-      case 'base_fee':
-      case 'final_fee':
-      case 'family_discount_rate':
-      case 'prorata_percentage':
-      case 'rondo_invoiced':
-        cmp = a[sortField] - b[sortField];
-        break;
-      case 'nikki_total':
-      case 'nikki_saldo':
-        cmp = (a[sortField] ?? 0) - (b[sortField] ?? 0);
-        break;
-      default:
-        cmp = 0;
-    }
+      switch (sortField) {
+        case 'last_name':
+          cmp = (a.last_name || '').localeCompare(b.last_name || '');
+          if (cmp === 0) cmp = (a.first_name || '').localeCompare(b.first_name || '');
+          break;
+        case 'first_name':
+          cmp = (a.first_name || '').localeCompare(b.first_name || '');
+          if (cmp === 0) cmp = (a.last_name || '').localeCompare(b.last_name || '');
+          break;
+        case 'category':
+          cmp = (categoryOrder[a.category] ?? 99) - (categoryOrder[b.category] ?? 99);
+          break;
+        case 'leeftijdsgroep':
+          cmp = (a.leeftijdsgroep || '').localeCompare(b.leeftijdsgroep || '');
+          break;
+        case 'base_fee':
+        case 'final_fee':
+        case 'family_discount_rate':
+        case 'prorata_percentage':
+        case 'rondo_invoiced':
+          cmp = a[sortField] - b[sortField];
+          break;
+        case 'nikki_total':
+        case 'nikki_saldo':
+          cmp = (a[sortField] ?? 0) - (b[sortField] ?? 0);
+          break;
+        default:
+          cmp = 0;
+      }
 
-    return sortOrder === 'asc' ? cmp : -cmp;
-  });
+      return sortOrder === 'asc' ? cmp : -cmp;
+    });
+  }, [filteredMembers, data?.categories, sortField, sortOrder]);
+
+  const { visibleRows, spacer, searchCaption } = useProgressiveRows(
+    sortedMembers,
+    JSON.stringify([sortField, sortOrder, isForecast, onlyMismatch, firstNameFilter, lastNameFilter, categoryFilter, leeftijdsgroepFilter, familyDiscountFilter, prorataFilter]),
+  );
 
   const handleExportCsv = () => {
     const baseHeaders = ['Voornaam', 'Achternaam', 'Categorie', 'Leeftijdsgroep', 'Basis', 'Gezinskorting', 'Pro-rata', 'Bedrag'];
@@ -419,7 +426,7 @@ export function ContributieList({ onlyMismatch = false }) {
     downloadCsv(csv, `contributie-${data?.season || 'export'}.csv`);
   };
 
-  const totals = sortedMembers.reduce(
+  const totals = useMemo(() => sortedMembers.reduce(
     (acc, m) => ({
       baseFee: acc.baseFee + m.base_fee,
       finalFee: acc.finalFee + m.final_fee,
@@ -428,7 +435,7 @@ export function ContributieList({ onlyMismatch = false }) {
       nikkiSaldo: acc.nikkiSaldo + (m.nikki_saldo || 0),
     }),
     { baseFee: 0, finalFee: 0, rondoInvoiced: 0, nikkiTotal: 0, nikkiSaldo: 0 }
-  );
+  ), [sortedMembers]);
 
   if (isLoading || loadingInvoices) {
     return (
@@ -511,7 +518,11 @@ export function ContributieList({ onlyMismatch = false }) {
               </button>
             </div>
           ) : (
-            <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+            <table
+              className="min-w-full divide-y divide-gray-200 dark:divide-gray-700"
+              aria-rowcount={spacer ? sortedMembers.length + 2 : undefined}
+            >
+              {searchCaption}
               <thead className="bg-gray-50 dark:bg-gray-800">
                 <tr>
                   {isVisible('first_name') && (
@@ -623,7 +634,7 @@ export function ContributieList({ onlyMismatch = false }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                {sortedMembers.map((member, index) => (
+                {visibleRows.map((member, index) => (
                   <FeeRow
                     key={member.id}
                     member={member}
@@ -633,6 +644,7 @@ export function ContributieList({ onlyMismatch = false }) {
                     isColVisible={isVisible}
                   />
                 ))}
+                {spacer}
               </tbody>
               <tfoot className="bg-gray-50 dark:bg-gray-800">
                 <tr>

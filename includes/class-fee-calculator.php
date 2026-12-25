@@ -112,16 +112,16 @@ class FeeCalculator {
 	 */
 	public function calculate_fee( int $person_id, ?string $season = null ): ?array {
 		// Skip persons manually excluded from contributie
-		if ( get_post_meta( $person_id, '_exclude_from_contributie', true ) ) {
+		if ( $this->person_context->meta( $person_id, '_exclude_from_contributie' ) ) {
 			return null;
 		}
 
 		return $this->calculate_base_from_fields(
 			$person_id,
 			$season,
-			\Rondo\Fields\Fields::get_for_post( $person_id, 'spelactiviteit' ),
-			\Rondo\Fields\Fields::get_for_post( $person_id, 'leeftijdsgroep' ),
-			\Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' ) ?: []
+			$this->person_context->field( $person_id, 'spelactiviteit' ),
+			$this->person_context->field( $person_id, 'leeftijdsgroep' ),
+			$this->person_context->field( $person_id, 'work_history' ) ?: []
 		);
 	}
 
@@ -223,7 +223,7 @@ class FeeCalculator {
 
 		// A former member may still owe a fee for the season, but never receives
 		// a discount based on the club's current household composition.
-		if ( (bool) \Rondo\Fields\Fields::get_for_post( $person_id, 'former_member' ) ) {
+		if ( (bool) $this->person_context->field( $person_id, 'former_member' ) ) {
 			return array_merge(
 				$fee_data,
 				[
@@ -274,8 +274,8 @@ class FeeCalculator {
 		}
 
 		// Try stored meta first (fast path)
-		$stored_rate     = get_post_meta( $person_id, '_family_discount_rate', true );
-		$stored_position = get_post_meta( $person_id, '_family_discount_position', true );
+		$stored_rate     = $this->person_context->meta( $person_id, '_family_discount_rate' );
+		$stored_position = $this->person_context->meta( $person_id, '_family_discount_position' );
 
 		if ( $stored_rate !== '' && $stored_position !== '' ) {
 			$discount_rate   = (float) $stored_rate;
@@ -359,7 +359,7 @@ class FeeCalculator {
 		$siblings = [];
 		foreach ( $sorted as $member ) {
 			if ( $member['person_id'] !== $person_id ) {
-				$name = \Rondo\People\PersonName::get( $member['person_id'] );
+				$name = $this->person_context->name( $member['person_id'] );
 				if ( empty( $name ) ) {
 					$name = get_the_title( $member['person_id'] );
 				}
@@ -413,7 +413,7 @@ class FeeCalculator {
 		$prorata_amount     = round( $fee_after_discount * $prorata_percentage, 2 );
 
 		// Add former member flag for diagnostics
-		$is_former = (bool) \Rondo\Fields\Fields::get_for_post( $person_id, 'former_member' );
+		$is_former = (bool) $this->person_context->field( $person_id, 'former_member' );
 
 		// Add pro-rata fields to result
 		return array_merge(

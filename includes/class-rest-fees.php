@@ -677,37 +677,25 @@ class Fees extends Base {
 					}
 				}
 			);
-			$person_ids    = array_intersect( $person_ids, array_merge( array_keys( $known ), $pending ) );
 		}
 
-		// Prime complete records only for people who still need the calculator.
-		if ( $pending ) {
-			_prime_post_caches( $pending, false );
+		if ( $forecast ) {
+			_prime_post_caches( $person_ids, false );
+		} else {
+			// Only people without a usable stored fee still need the calculator.
+			$known += FeeServices::fee_cache()->get_fees_for_people( $pending, $season );
 		}
 
 		$results      = [];
 		$uncached_ids = [];
 
 		foreach ( $person_ids as $person_id ) {
-			if ( isset( $known[ $person_id ] ) ) {
-				$results[] = $compact ? $this->contribution_row( $person_id, $known[ $person_id ] ) : $this->fee_row( $person_id, $known[ $person_id ] );
+			// Forecasts never include former members.
+			if ( $forecast && ! empty( get_post_meta( $person_id, 'former_member', true ) ) ) {
 				continue;
 			}
-			$is_former = ! empty( get_post_meta( $person_id, 'former_member', true ) );
 
-			// Former members must have a verified membership interval that
-			// overlaps this season. Forecasts never include former members.
-			if ( $is_former ) {
-				if ( $forecast || ! FeeServices::person_context()->is_former_member_in_season( $person_id, $season ) ) {
-					continue;
-				}
-			}
-
-			// Current-season reads go through FeeCache so date-driven work-history
-			// expiry can invalidate a calculation even without another field write.
-			$fee_data = $forecast
-				? get_post_meta( $person_id, $fee_cache_key, true )
-				: FeeServices::fee_cache()->get_fee_for_person_cached( $person_id, $season );
+			$fee_data = $forecast ? get_post_meta( $person_id, $fee_cache_key, true ) : ( $known[ $person_id ] ?? null );
 
 			if ( ! is_array( $fee_data ) || empty( $fee_data['category'] ) ) {
 				if ( $forecast ) {
@@ -739,6 +727,9 @@ class Fees extends Base {
 		}
 
 		// Only a forecast leaves members without a stored calculation here.
+		if ( $uncached_ids ) {
+			FeeServices::family_grouping()->index_households( $uncached_ids );
+		}
 		foreach ( $uncached_ids as $person_id ) {
 			$fee_data = FeeServices::fee_calculator()->calculate_fee_with_family_discount( $person_id, $season );
 			if ( $fee_data === null ) {
@@ -752,6 +743,7 @@ class Fees extends Base {
 
 			$results[] = $this->fee_row( $person_id, $fee_data );
 		}
+		FeeServices::family_grouping()->forget_households();
 
 		$ids   = array_column( $results, 'id' );
 		$names = NativeFieldStorage::read_post_columns( 'person', $ids, [ 'first_name', 'infix', 'last_name' ] );
@@ -951,14 +943,7 @@ class Fees extends Base {
 				}
 			}
 		);
-		if ( $pending ) {
-			_prime_post_caches( $pending, false );
-		}
-		foreach ( $pending as $id ) {
-			if ( get_post_meta( $id, 'former_member', true ) && ! FeeServices::person_context()->is_former_member_in_season( $id, $season ) ) {
-				continue;
-			}
-			$fee = FeeServices::fee_cache()->get_fee_for_person_cached( $id, $season );
+		foreach ( FeeServices::fee_cache()->get_fees_for_people( $pending, $season ) as $id => $fee ) {
 			if ( ! empty( $fee['category'] ) ) {
 				$members[] = $this->contribution_row( $id, $fee );
 			}
@@ -1206,7 +1191,15 @@ class Fees extends Base {
 	 * @return \WP_REST_Response Response with recalculation status.
 	 */
 	public function recalculate_all_fees( $request ) {
-				$season = $request->get_param( 'season' );
+		try {
+			return \Rondo\Fees\FeeCache::with_rebuild_lock( fn() => $this->rebuild_season( $request ) );
+		} catch ( \RuntimeException $error ) {
+			return new \WP_Error( 'fee_rebuild_failed', 'Herberekenen is niet gelukt. Probeer het later opnieuw.', [ 'status' => 503 ] );
+		}
+	}
+
+	private function rebuild_season( $request ) {
+		$season = $request->get_param( 'season' );
 
 		if ( $season === null ) {
 			$season = SeasonKey::current();

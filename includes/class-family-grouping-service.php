@@ -18,6 +18,9 @@
 
 namespace Rondo\Fees;
 
+use Rondo\Fields\NativeFieldStorage;
+use Rondo\Fields\Registry;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -61,6 +64,16 @@ class FamilyGroupingService {
 	 * @var callable
 	 */
 	private $fee_calculator;
+
+	/** People whose records are held in memory at the same time. */
+	private const BATCH_SIZE = 1000;
+
+	/**
+	 * Person IDs per family key while many fees are calculated together, otherwise null.
+	 *
+	 * @var array<string, array<int>>|null
+	 */
+	private ?array $households = null;
 
 	/**
 	 * Constructor.
@@ -147,7 +160,7 @@ class FamilyGroupingService {
 	 */
 	public function get_family_key( int $person_id ): ?string {
 		// Get addresses from person
-		$addresses = \Rondo\Fields\Fields::get_for_post( $person_id, 'addresses' ) ?: [];
+		$addresses = $this->person_context->field( $person_id, 'addresses' ) ?: [];
 		return $this->get_family_key_from_addresses( $addresses );
 	}
 
@@ -185,6 +198,64 @@ class FamilyGroupingService {
 	}
 
 	/**
+	 * Read every household address once, so a rebuild does not search the people for each member.
+	 *
+	 * Call {@see self::forget_households()} when done: the index does not follow later address changes.
+	 *
+	 * @param array<int> $person_ids People about to be calculated.
+	 * @return array<int> These people and everyone they live with, one household after another.
+	 */
+	public function index_households( array $person_ids ): array {
+		$definition = Registry::resolve( 'person', 'addresses' );
+		$addresses  = NativeFieldStorage::post_meta_snapshot(
+			$this->all_person_ids(),
+			[ 'addresses', 'addresses_0_postal_code', 'addresses_0_house_number', 'addresses_0_house_number_addition' ]
+		);
+		if ( $addresses === null ) {
+			return $person_ids;
+		}
+
+		$this->households = [];
+		foreach ( $addresses as $person_id => $meta ) {
+			$family_key = $this->get_family_key_from_addresses(
+				NativeFieldStorage::read_post( $person_id, $definition, $meta + [ 'addresses' => [ 0 ] ] )
+			);
+			if ( $family_key !== null ) {
+				$this->households[ $family_key ][] = $person_id;
+			}
+		}
+
+		$requested = array_flip( $person_ids );
+		$grouped   = [];
+		foreach ( $this->households as &$members ) {
+			sort( $members, SORT_NUMERIC );
+			if ( array_intersect_key( array_flip( $members ), $requested ) ) {
+				$grouped += array_flip( $members );
+			}
+		}
+		return array_keys( $grouped + $requested );
+	}
+
+	/** Return to looking up each household when it is needed. */
+	public function forget_households(): void {
+		$this->households = null;
+	}
+
+	/** @return array<int> Everyone, regardless of the current user's row access. Cron jobs have no user. */
+	public function all_person_ids(): array {
+		$query = new \WP_Query(
+			[
+				'post_type'        => 'person',
+				'posts_per_page'   => -1,
+				'fields'           => 'ids',
+				'no_found_rows'    => true,
+				'suppress_filters' => true,
+			]
+		);
+		return $query->posts;
+	}
+
+	/**
 	 * Find all people belonging to one household without scanning every person.
 	 *
 	 * The primary postal code provides a small candidate set while
@@ -197,6 +268,10 @@ class FamilyGroupingService {
 	public function get_family_member_ids( string $family_key ): array {
 		if ( ! preg_match( '/^(\d{4}[A-Z]{2})-.+$/', $family_key, $matches ) ) {
 			return [];
+		}
+
+		if ( $this->households !== null ) {
+			return $this->households[ $family_key ] ?? [];
 		}
 
 		$query = new \WP_Query(
@@ -255,21 +330,7 @@ class FamilyGroupingService {
 		// Resolve season for consistent usage
 		$season = $season ?: SeasonKey::current();
 
-		if ( $only_family !== null ) {
-			$person_ids = $this->get_family_member_ids( $only_family );
-		} else {
-			$query      = new \WP_Query(
-				[
-					'post_type'        => 'person',
-					'posts_per_page'   => -1,
-					'fields'           => 'ids',
-					'no_found_rows'    => true,
-					'suppress_filters' => true,
-				]
-				);
-			$person_ids = $query->posts;
-			_prime_post_caches( $person_ids, false );
-		}
+		$person_ids = $only_family === null ? $this->all_person_ids() : $this->get_family_member_ids( $only_family );
 
 		$families    = [];
 		$person_data = [];
@@ -277,9 +338,13 @@ class FamilyGroupingService {
 		// Youth categories eligible for family discount
 		$youth_categories = $this->settings->get_youth_category_slugs( $season );
 
-		foreach ( $person_ids as $person_id ) {
+		foreach ( $person_ids as $index => $person_id ) {
+			if ( $only_family === null && $index % self::BATCH_SIZE === 0 ) {
+				$this->person_context->preload( array_slice( $person_ids, $index, self::BATCH_SIZE ) );
+			}
+
 			// Family discounts are based on the current household, never on former members.
-			if ( (bool) \Rondo\Fields\Fields::get_for_post( $person_id, 'former_member' ) ) {
+			if ( (bool) $this->person_context->field( $person_id, 'former_member' ) ) {
 				continue;
 			}
 
@@ -317,6 +382,9 @@ class FamilyGroupingService {
 				$families[ $family_key ] = [];
 			}
 			$families[ $family_key ][] = $person_id;
+		}
+		if ( $only_family === null ) {
+			$this->person_context->preload( [] );
 		}
 
 		// Sort members within each family by base_fee descending (highest fee = position 1)
@@ -360,58 +428,23 @@ class FamilyGroupingService {
 		$season = $season ?: SeasonKey::current();
 		$groups = $this->build_family_groups( $season );
 
-		$families    = $groups['families'];
-		$person_data = $groups['person_data'];
-		$updated     = 0;
+		// Non-youth, no address or alone at the address: no discount.
+		$person_ids = $this->all_person_ids();
+		$rates      = array_fill_keys( $person_ids, '0' );
+		$positions  = array_fill_keys( $person_ids, '' );
 
-		// Track which person IDs we process via family groups
-		$processed_ids = [];
-
-		// Process multi-member families: assign positions and discount rates
-		foreach ( $families as $family_key => $members ) {
-			if ( count( $members ) <= 1 ) {
-				// Single-member family: position 1, rate 0
-				foreach ( $members as $member_id ) {
-					update_post_meta( $member_id, '_family_discount_rate', '0' );
-					update_post_meta( $member_id, '_family_discount_position', '1' );
-					$processed_ids[] = $member_id;
-					++$updated;
-				}
-				continue;
-			}
-
-			// Multi-member family: members are already sorted by fee descending
+		foreach ( $groups['families'] as $members ) {
+			// Members are already sorted by fee descending. The first one pays the full fee.
 			foreach ( $members as $index => $member_id ) {
-				$position      = $index + 1;
-				$discount_rate = $this->settings->get_family_discount_rate( $position, $season );
-
-				update_post_meta( $member_id, '_family_discount_rate', (string) $discount_rate );
-				update_post_meta( $member_id, '_family_discount_position', (string) $position );
-				$processed_ids[] = $member_id;
-				++$updated;
+				$rates[ $member_id ]     = (string) $this->settings->get_family_discount_rate( $index + 1, $season );
+				$positions[ $member_id ] = (string) ( $index + 1 );
 			}
 		}
 
-		// Clear meta for all persons NOT in family groups (non-youth, no address, etc.)
-		$all_persons = new \WP_Query(
-			[
-				'post_type'        => 'person',
-				'posts_per_page'   => -1,
-				'fields'           => 'ids',
-				'no_found_rows'    => true,
-				'suppress_filters' => true,
-			]
-		);
+		NativeFieldStorage::replace_derived_post_meta( '_family_discount_rate', array_keys( $rates ), $rates );
+		NativeFieldStorage::replace_derived_post_meta( '_family_discount_position', array_keys( $positions ), $positions );
 
-		foreach ( $all_persons->posts as $person_id ) {
-			if ( ! in_array( (int) $person_id, $processed_ids, true ) ) {
-				update_post_meta( $person_id, '_family_discount_rate', '0' );
-				update_post_meta( $person_id, '_family_discount_position', '' );
-				++$updated;
-			}
-		}
-
-		return $updated;
+		return count( $rates );
 	}
 
 	/**
@@ -444,7 +477,7 @@ class FamilyGroupingService {
 			$pid = (int) $pid;
 
 			// Former members never participate in the current household discount.
-			if ( (bool) \Rondo\Fields\Fields::get_for_post( $pid, 'former_member' ) ) {
+			if ( (bool) $this->person_context->field( $pid, 'former_member' ) ) {
 				update_post_meta( $pid, '_family_discount_rate', '0' );
 				update_post_meta( $pid, '_family_discount_position', '' );
 				continue;
@@ -510,23 +543,10 @@ class FamilyGroupingService {
 	 * @return int Number of persons cleared.
 	 */
 	public function clear_all_family_discount_meta(): int {
-		$query = new \WP_Query(
-			[
-				'post_type'        => 'person',
-				'posts_per_page'   => -1,
-				'fields'           => 'ids',
-				'no_found_rows'    => true,
-				'suppress_filters' => true,
-			]
-		);
+		$person_ids = $this->all_person_ids();
+		NativeFieldStorage::replace_derived_post_meta( '_family_discount_rate', $person_ids );
+		NativeFieldStorage::replace_derived_post_meta( '_family_discount_position', $person_ids );
 
-		$cleared = 0;
-		foreach ( $query->posts as $person_id ) {
-			delete_post_meta( $person_id, '_family_discount_rate' );
-			delete_post_meta( $person_id, '_family_discount_position' );
-			++$cleared;
-		}
-
-		return $cleared;
+		return count( $person_ids );
 	}
 }

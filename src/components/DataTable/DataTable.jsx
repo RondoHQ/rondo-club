@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { memo, useState, useEffect, useMemo, useCallback } from 'react';
 import {
   useReactTable,
   getCoreRowModel,
@@ -9,6 +9,7 @@ import {
 import { ArrowUp, ArrowDown } from 'lucide-react';
 import DataTableToolbar from './DataTableToolbar';
 import ColumnSettingsPanel from './ColumnSettingsPanel';
+import { useProgressiveRows } from './useProgressiveRows';
 
 // Compute default column visibility from column meta
 function buildDefaultVisibility(columns) {
@@ -30,6 +31,31 @@ function readStoredVisibility(storageKey) {
 }
 
 /**
+ * Re-renders only when its own data, columns, position or selection changes.
+ * `columns` is unused here but signals changed column definitions or visibility.
+ */
+const DataTableRow = memo(function DataTableRow({ row, previousRow, isSelected, className }) {
+  return (
+    <tr className={`hover:bg-gray-100 dark:hover:bg-gray-700 ${className}`}>
+      {row.getVisibleCells().map((cell) => {
+        const meta = cell.column.columnDef.meta || {};
+        return (
+          <td
+            key={cell.id}
+            className={[
+              'px-4 py-3 text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap',
+              meta.className || '',
+            ].join(' ')}
+          >
+            {flexRender(cell.column.columnDef.cell, { ...cell.getContext(), previousRow, isSelected })}
+          </td>
+        );
+      })}
+    </tr>
+  );
+});
+
+/**
  * Unified DataTable component built on TanStack Table v8.
  *
  * Supports two filter modes:
@@ -47,6 +73,9 @@ function readStoredVisibility(storageKey) {
  * @param {ReactNode|function} [props.toolbarEnd] - Extra elements on the right side of the toolbar, or a render function receiving the current table rows
  * @param {ReactNode} [props.footer] - Optional <tfoot> element appended inside <table>
  * @param {string} [props.className] - Additional class for the card wrapper
+ * @param {function} [props.rowClassName] - (rowData, index, previousRowData) => string
+ * @param {Set} [props.selectedIds] - Selected `row.original.id` values. Cells receive `isSelected` and headers
+ *   `selectedIds`; keep selection out of the `columns` memo, because new columns re-render every row.
  *
  * Controlled filter props (optional, enables controlled mode):
  * @param {object} [props.filters] - { colId: value } — active filter values
@@ -69,8 +98,8 @@ export default function DataTable({
   filters: controlledFilters,
   onFilterChange: controlledOnFilterChange,
   onClearFilters: controlledOnClearFilters,
-  // Optional row className function: (rowData, index, previousRowData) => string
   rowClassName,
+  selectedIds,
 }) {
   const isControlled = controlledFilters !== undefined;
 
@@ -153,6 +182,8 @@ export default function DataTable({
   });
 
   const rows = table.getRowModel().rows;
+  const visibleColumns = table.getVisibleLeafColumns();
+  const { visibleRows, spacer, searchCaption } = useProgressiveRows(rows, JSON.stringify([columnFilters, sorting]));
   const resolvedToolbarEnd = typeof toolbarEnd === 'function'
     ? toolbarEnd({ table, filteredRows: rows.map((row) => row.original) })
     : toolbarEnd;
@@ -197,7 +228,11 @@ export default function DataTable({
             )}
           </div>
         ) : (
-          <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+          <table
+            className="min-w-full divide-y divide-gray-200 dark:divide-gray-700"
+            aria-rowcount={spacer ? rows.length + 1 + (footer ? 1 : 0) : undefined}
+          >
+            {searchCaption}
             <thead className="bg-gray-50 dark:bg-gray-800">
               {table.getHeaderGroups().map((headerGroup) => (
                 <tr key={headerGroup.id} className="shadow-sm dark:shadow-gray-900/50">
@@ -224,7 +259,7 @@ export default function DataTable({
                             meta.headerClassName?.includes('text-right') ? 'justify-end' : '',
                           ].join(' ')}
                         >
-                          {flexRender(header.column.columnDef.header, header.getContext())}
+                          {flexRender(header.column.columnDef.header, { ...header.getContext(), selectedIds })}
                           {isSorted === 'asc' && <ArrowUp className="w-3 h-3 shrink-0" />}
                           {isSorted === 'desc' && <ArrowDown className="w-3 h-3 shrink-0" />}
                         </div>
@@ -235,35 +270,23 @@ export default function DataTable({
               ))}
             </thead>
             <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-              {rows.map((row, index) => {
+              {visibleRows.map((row, index) => {
                 const previousRow = rows[index - 1]?.original;
                 const extraClass = rowClassName ? rowClassName(row.original, index, previousRow) : '';
                 return (
-                <tr
-                  key={row.id}
-                  className={`hover:bg-gray-100 dark:hover:bg-gray-700 ${
-                    extraClass || (index % 2 === 1
+                  <DataTableRow
+                    key={row.id}
+                    row={row}
+                    columns={visibleColumns}
+                    previousRow={previousRow}
+                    isSelected={selectedIds?.has(row.original.id) ?? false}
+                    className={extraClass || (index % 2 === 1
                       ? 'bg-gray-50 dark:bg-gray-800/50'
-                      : 'bg-white dark:bg-gray-800')
-                  }`}
-                >
-                  {row.getVisibleCells().map((cell) => {
-                    const meta = cell.column.columnDef.meta || {};
-                    return (
-                      <td
-                        key={cell.id}
-                        className={[
-                          'px-4 py-3 text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap',
-                          meta.className || '',
-                        ].join(' ')}
-                      >
-                        {flexRender(cell.column.columnDef.cell, { ...cell.getContext(), previousRow })}
-                      </td>
-                    );
-                  })}
-                </tr>
+                      : 'bg-white dark:bg-gray-800')}
+                  />
                 );
               })}
+              {spacer}
             </tbody>
             {footer}
           </table>

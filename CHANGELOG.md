@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Rebuild all membership fees in batches after a new season or "Herberekenen". The contributie overview, its sidebar badge, the bulk invoice check and the recalculation read household addresses and fee fields once and store fees together, instead of searching the whole club for every youth member. Amounts are unchanged.
+- Long tables, such as Nog te factureren, Contributie and Facturen, respond much faster to ticking, sorting and filtering. They draw the first 100 rows and add the rest while you scroll. Totals, exports, bulk actions and printing still cover every row.
 - Keep volunteer eligibility, exemptions, duty progress and relationship checks after changes that cannot affect them, such as a nickname, photo, task or invoice. Every other change to a person, also through synchronisation or import, still refreshes them, and duty progress now follows such a change immediately.
 - Calculate volunteer overviews from only the fields they need, so large clubs no longer run out of memory.
 - Cache duty progress for all displayed households together and refresh it when shifts or credited duties change.
@@ -26,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Save the capability matrix, a new custom role and role upgrades in one write instead of thousands. A save takes well under a second, and other users no longer briefly lose or gain rights while it runs. A save that fails now says so and leaves every role unchanged.
+- "Herberekenen" by a user who only sees part of the members now also replaces the fees of the others, whose family positions it already recalculated.
+- The background job that recalculates all membership fees now covers every member. It runs without a signed-in user, so access control hid everyone and it calculated no fees at all.
+- Keep keyboard focus on a checkbox after ticking a row in Nog te factureren or Facturen.
 - Pages no longer keep loading when a connection silently dies: reads without an answer are sent once more after 10 seconds (60 seconds for slow reports and exports), and a page whose code never arrives reloads once.
 - Opening a profile on a slow connection no longer reloads while its files are still downloading.
 - Keep a slow read alive if a parallel retry fails and stop waiting after a further timeout.
