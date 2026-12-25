@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Pages no longer keep loading when a connection silently dies: reads without an answer are sent once more after 10 seconds (60 seconds for slow reports and exports), and a page whose code never arrives reloads once.
+- Opening a profile on a slow connection no longer reloads while its files are still downloading.
+
 ## [35.194.4] - 2026-12-24
 
 ### Changed

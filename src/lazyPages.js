@@ -1,5 +1,17 @@
-import { createElement, lazy, useEffect, useState } from 'react';
+import { createElement, lazy as reactLazy, useEffect, useState } from 'react';
 import { ContentLoadingSpinner } from '@/components/LoadingSpinner';
+
+// A stalled chunk stays pending under its URL, so importing it again cannot
+// help. While a page waits for its chunk, functions.php watches for a stall and
+// reloads once.
+const watchLoad = () => window.rondoWatchLoad?.();
+
+function lazy(load) {
+  return reactLazy(() => {
+    const loaded = watchLoad();
+    return load().finally(loaded);
+  });
+}
 
 // Render preloaded modules synchronously. Passing an already resolved import
 // through React.lazy can still suspend and throttle the first page commit.
@@ -9,7 +21,6 @@ function page(path, load) {
   let pending;
   function start() {
     pending ??= load().then(module => {
-      if (path === '/people/:id') window.dispatchEvent(new Event('rondo:profile-ready'));
       loaded = module;
       return module;
     }).catch(error => {
@@ -26,11 +37,12 @@ function page(path, load) {
     useEffect(() => {
       if (module) return;
       let active = true;
+      const stopWatching = watchLoad();
       start().then(
         result => { if (active) setModule(result); },
         reason => { if (active) setError(reason); },
       );
-      return () => { active = false; };
+      return () => { active = false; stopWatching?.(); };
     }, [module]);
 
     if (error) throw error;

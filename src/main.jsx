@@ -36,6 +36,9 @@ const queryClient = new QueryClient({
   },
 });
 
+// Everything the first render needs has arrived; lazy pages watch their own chunk.
+window.rondoEntryLoaded?.();
+
 const rootElement = document.getElementById('root');
 
 if (rootElement) {

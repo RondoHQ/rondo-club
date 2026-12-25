@@ -2,6 +2,7 @@ import { matchesAccount } from './accountSnapshot';
 import axios from 'axios';
 import { reportError } from '../utils/error-monitoring';
 import { installNonceRecovery } from './nonce-recovery';
+import { recoverStalledReads } from './stalled-reads';
 
 // Get config from WordPress
 const config = window.rondoConfig || {};
@@ -14,6 +15,8 @@ const api = axios.create({
     'X-WP-Nonce': config.nonce || '',
   },
 });
+
+api.defaults.adapter = recoverStalledReads(axios.getAdapter(api.defaults.adapter));
 
 // Request interceptor to ensure nonce is current
 api.interceptors.request.use((config) => {
