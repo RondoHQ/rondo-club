@@ -29,6 +29,15 @@ class MetadataPrimingPerformanceTest extends RondoTestCase {
 		return $shift_id;
 	}
 
+	/**
+	 * One registered 'default' makes core scan every registered key on each read of an empty value.
+	 */
+	public function test_no_post_meta_registration_enables_the_core_default_scan(): void {
+		( new \Rondo\Core\PostTypes() )->register_post_types();
+
+		$this->assertFalse( has_filter( 'default_post_metadata', 'filter_default_metadata' ) );
+	}
+
 	private function count_cold_queries( callable $callback ): int {
 		global $wpdb;
 

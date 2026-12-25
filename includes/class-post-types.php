@@ -661,13 +661,15 @@ class PostTypes {
 					'type'              => 'boolean',
 					'single'            => true,
 					'show_in_rest'      => true,
-					'default'           => false,
 					'sanitize_callback' => 'rest_sanitize_boolean',
 				]
 			);
 		}
 
 		// Contributie exclusion: boolean, write gated by 'financieel'.
+		// No register_post_meta() call here has a 'default', on purpose: a single one makes
+		// core loop over every registered key each time any empty post meta is read. An unset
+		// flag therefore reads as '' in PHP; REST still returns false.
 		register_post_meta(
 			'person',
 			'_exclude_from_contributie',
@@ -675,7 +677,6 @@ class PostTypes {
 				'type'              => 'boolean',
 				'single'            => true,
 				'show_in_rest'      => true,
-				'default'           => false,
 				'sanitize_callback' => 'rest_sanitize_boolean',
 				'auth_callback'     => function () {
 					return current_user_can( 'financieel' );
@@ -1327,7 +1328,6 @@ class PostTypes {
 					'type'              => 'boolean',
 					'single'            => true,
 					'show_in_rest'      => true,
-					'default'           => false,
 					'sanitize_callback' => 'rest_sanitize_boolean',
 				]
 			);
@@ -1340,7 +1340,6 @@ class PostTypes {
 				'type'              => 'integer',
 				'single'            => true,
 				'show_in_rest'      => true,
-				'default'           => 1,
 				'sanitize_callback' => 'absint',
 			]
 		);
@@ -1352,7 +1351,6 @@ class PostTypes {
 				'type'              => 'string',
 				'single'            => true,
 				'show_in_rest'      => true,
-				'default'           => '#6b7280',
 				'sanitize_callback' => 'sanitize_hex_color',
 			]
 		);
@@ -1364,7 +1362,6 @@ class PostTypes {
 				'type'              => 'string',
 				'single'            => true,
 				'show_in_rest'      => true,
-				'default'           => '',
 				'sanitize_callback' => 'sanitize_textarea_field',
 			]
 		);
@@ -1376,7 +1373,6 @@ class PostTypes {
 				'type'              => 'integer',
 				'single'            => true,
 				'show_in_rest'      => true,
-				'default'           => 0,
 				'sanitize_callback' => 'absint',
 			]
 		);
@@ -1400,7 +1396,6 @@ class PostTypes {
 					'type'              => 'string',
 					'single'            => true,
 					'show_in_rest'      => true,
-					'default'           => '',
 					'sanitize_callback' => $sanitize_callback,
 				]
 			);
@@ -1499,7 +1494,6 @@ class PostTypes {
 				'type'              => 'boolean',
 				'single'            => true,
 				'show_in_rest'      => true,
-				'default'           => false,
 				'sanitize_callback' => 'rest_sanitize_boolean',
 			]
 		);
@@ -1597,7 +1591,6 @@ class PostTypes {
 				'type'              => 'boolean',
 				'single'            => true,
 				'show_in_rest'      => true,
-				'default'           => false,
 				'sanitize_callback' => 'rest_sanitize_boolean',
 			]
 		);
@@ -1615,7 +1608,6 @@ class PostTypes {
 						'items' => [ 'type' => 'integer' ],
 					],
 				],
-				'default'      => [],
 			]
 		);
 	}

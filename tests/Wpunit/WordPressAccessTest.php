@@ -190,6 +190,19 @@ class WordPressAccessTest extends RondoTestCase {
 		$this->assertTrue( (bool) get_post_meta( $person, '_exclude_from_contributie', true ) );
 	}
 
+	public function test_unset_fee_exemption_is_still_false_in_rest(): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$person = $this->createPerson();
+		$this->assertFalse( metadata_exists( 'post', $person, '_exclude_from_contributie' ) );
+
+		foreach ( [ 'view', 'edit' ] as $context ) {
+			$request = new \WP_REST_Request( 'GET', '/wp/v2/people/' . $person );
+			$request->set_param( 'context', $context );
+			$data = rest_do_request( $request )->get_data();
+			$this->assertFalse( $data['meta']['_exclude_from_contributie'], $context );
+		}
+	}
+
 	public function test_xmlrpc_exposes_no_methods(): void {
 		$this->assertFalse( apply_filters( 'xmlrpc_enabled', true ) );
 		$this->assertSame(
