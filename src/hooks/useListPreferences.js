@@ -69,7 +69,7 @@ export function useListPreferences() {
   const pendingWidthsRef = useRef(null);
 
   // GET preferences
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, isPlaceholderData, error } = useQuery({
     ...preferencesQuery,
     // Use localStorage widths as placeholder to prevent flicker
     placeholderData: () => {
@@ -235,7 +235,8 @@ export function useListPreferences() {
 
   return {
     preferences: data,
-    isLoading,
+    // Saved widths alone do not say which columns to request
+    isLoading: isLoading || isPlaceholderData,
     error,
     updatePreferences,
     updateColumnWidths,

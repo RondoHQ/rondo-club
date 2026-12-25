@@ -12,6 +12,12 @@ export const teamsListQuery = {
   })).data,
 };
 
+// WordPress returns at most 100 teams per request, so a full answer may be incomplete.
+export const teamNamesQuery = {
+  queryKey: ['teams', 'names'],
+  queryFn: async () => (await wpApi.getTeams({ per_page: 100, _fields: 'id,title' })).data,
+};
+
 export const preferencesQuery = {
   queryKey: ['user', 'list-preferences'],
   queryFn: async () => (await api.get('/rondo/v1/user/list-preferences')).data,
@@ -52,6 +58,11 @@ export function preloadPerson(client, path, user, snapshot) {
   if (user.can_access_financieel) preloadPersonFinance(client, Number(id), season);
 }
 
+// The people list waits for these, so that saved columns reach its request.
+export function preloadPeopleList(client, path, user) {
+  if (/^\/people\/?$/.test(path) && user?.is_kader) void client.prefetchQuery(preferencesQuery);
+}
+
 export function preloadPageData(client, path, user, rawStatus = null) {
   preloadPerson(client, path, user);
   const finance = path === '/financien' && user?.can_access_financieel;
@@ -76,5 +87,5 @@ export function preloadPageData(client, path, user, rawStatus = null) {
     void client.prefetchQuery(contributionInvoices);
   }
   if (path === '/teams' && user?.can_access_teams) void client.prefetchQuery(teamsListQuery);
-  if (path === '/people' && user?.is_kader) void client.prefetchQuery(preferencesQuery);
+  preloadPeopleList(client, path, user);
 }

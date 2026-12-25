@@ -29,6 +29,108 @@ test('exports canonical custom fields, dates, false and zero without dropping va
   assert.equal(buildPeopleExportRows([person], [column('alias')], { alias: { canonical_name: 'knvb_id', type: 'text' } })[1][0], 'ABCD123');
 });
 
+// Startup of the people list. Kept together with its imports.
+import { after, before, beforeEach } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createServer } from 'vite';
+
+let server;
+let api;
+let requests;
+
+// Load the real modules, including their "@/" imports, and answer in place of the network.
+before(async () => {
+  globalThis.window = { location: { pathname: '/people', search: '' }, rondoConfig: {} };
+  server = await createServer({
+    root: fileURLToPath(new URL('../..', import.meta.url)),
+    configFile: false,
+    appType: 'custom',
+    logLevel: 'error',
+    optimizeDeps: { noDiscovery: true },
+    resolve: { alias: { '@': fileURLToPath(new URL('../../src', import.meta.url)) } },
+    server: { middlewareMode: true, hmr: false, watch: null, ws: false },
+  });
+  api = (await server.ssrLoadModule('/src/api/client.js')).default;
+});
+after(() => server?.close());
+beforeEach(() => {
+  requests = [];
+  api.defaults.adapter = async config => {
+    requests.push(config);
+    return { data: {}, status: 200, statusText: 'OK', headers: {}, config };
+  };
+});
+
+const kader = { id: 1, is_kader: true };
+
+test('list preferences are requested once, however many callers ask for them', async () => {
+  const { preferencesQuery, preloadPageData, preloadPeopleList } = await server.ssrLoadModule('/src/api/pageQueries.js');
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 5 * 60 * 1000 } } });
+  preloadPeopleList(client, '/people', kader);
+  preloadPageData(client, '/people', kader);
+  await client.fetchQuery(preferencesQuery);
+  preloadPageData(client, '/people', kader);
+  assert.deepEqual(requests.map(request => request.url), ['/rondo/v1/user/list-preferences']);
+  client.clear();
+});
+
+test('no other first page and no account without staff access requests list preferences', async () => {
+  const { preloadPeopleList } = await server.ssrLoadModule('/src/api/pageQueries.js');
+  const client = new QueryClient();
+  for (const path of ['/', '/people/12', '/people/jubilarissen', '/people/onboarding', '/teams', '/profile']) {
+    preloadPeopleList(client, path, kader);
+  }
+  preloadPeopleList(client, '/people', { id: 2, is_kader: false });
+  preloadPeopleList(client, '/people', undefined);
+  assert.equal(client.getQueryCache().getAll().length, 0);
+  assert.deepEqual(requests, []);
+});
+
+test('only teams beyond the first 100 names are looked up', async () => {
+  const { missingTeamIds } = await server.ssrLoadModule('/src/pages/People/peopleListUtils.js');
+  const names = Array.from({ length: 100 }, (_, index) => ({ id: index + 1 }));
+  assert.deepEqual(missingTeamIds([100, 7, 1], names), []);
+  assert.deepEqual(missingTeamIds([120, 7, 101], names), [101, 120]);
+  // A coordinator sees only assigned teams: a hidden team is not requested again.
+  assert.deepEqual(missingTeamIds([120, 7], names.slice(0, 20)), []);
+  assert.deepEqual(missingTeamIds([120, 7], []), []);
+  // The names could not be loaded.
+  assert.deepEqual(missingTeamIds([9, 7], undefined), [7, 9]);
+});
+
+test('team names do not share a query with other team data', async () => {
+  const { teamNamesQuery, teamsListQuery } = await server.ssrLoadModule('/src/api/pageQueries.js');
+  // "Team instellen..." in the people list keeps { id, name } under this key, not posts.
+  assert.notDeepEqual(teamNamesQuery.queryKey, ['teams', 'bulk-organization-options']);
+  assert.notDeepEqual(teamNamesQuery.queryKey, teamsListQuery.queryKey);
+});
+
+test('column widths saved in this browser do not count as loaded preferences', async t => {
+  t.after(() => { delete globalThis.localStorage; });
+  const { useListPreferences } = await server.ssrLoadModule('/src/hooks/useListPreferences.js');
+  const states = [];
+  function Probe() {
+    const { isLoading, preferences } = useListPreferences();
+    states.push({ isLoading, widths: preferences?.column_widths });
+    return null;
+  }
+  const render = client => renderToString(createElement(QueryClientProvider, { client }, createElement(Probe)));
+
+  globalThis.localStorage = { getItem: () => '{"first_name":222}', setItem() {} };
+  const client = new QueryClient();
+  render(client);
+  client.setQueryData(['user', 'list-preferences'], { visible_columns: ['first_name'], column_widths: { first_name: 180 } });
+  render(client);
+  client.clear();
+  assert.deepEqual(states, [
+    { isLoading: true, widths: { first_name: 222 } },
+    { isLoading: false, widths: { first_name: 180 } },
+  ]);
+});
+
 test('formats team names, characteristics, membership labels and selected shift columns only', () => {
   const row = { ...person, characteristics: { playing_member: true, knvb_known: true, parent: true, volunteer: true },
     shift_progress: { status: 'planned', planned: 2, required: 3, family: true } };
