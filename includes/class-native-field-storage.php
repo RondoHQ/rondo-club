@@ -122,16 +122,28 @@ final class NativeFieldStorage {
 			$slots = implode( ',', array_fill( 0, count( $chunk ), '%d' ) );
 			// Delete by primary key, so concurrent writes to other fields are never locked out.
 			$rows = $wpdb->get_col( $wpdb->prepare( "SELECT meta_id FROM {$wpdb->postmeta} WHERE meta_key = %s AND post_id IN ($slots)", array_merge( [ $key ], $chunk ) ) );
+			if ( $wpdb->last_error ) {
+				throw new \RuntimeException( 'Could not read derived fee data.' );
+			}
 			if ( $rows ) {
-				$removed += (int) $wpdb->query( "DELETE FROM {$wpdb->postmeta} WHERE meta_id IN (" . implode( ',', array_map( 'intval', $rows ) ) . ')' );
+				$deleted = $wpdb->query( "DELETE FROM {$wpdb->postmeta} WHERE meta_id IN (" . implode( ',', array_map( 'intval', $rows ) ) . ')' );
+				if ( $deleted === false ) {
+					throw new \RuntimeException( 'Could not clear derived fee data.' );
+				}
+				$removed += $deleted;
 			}
 			$insert = [];
 			foreach ( array_intersect_key( $values, array_flip( $chunk ) ) as $id => $value ) {
 				array_push( $insert, $id, $key, maybe_serialize( wp_unslash( $value ) ) );
 			}
 			if ( $insert ) {
-				$slots = implode( ',', array_fill( 0, count( $insert ) / 3, '(%d,%s,%s)' ) );
-				$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->postmeta} (post_id, meta_key, meta_value) VALUES $slots", $insert ) );
+				$slots   = implode( ',', array_fill( 0, count( $insert ) / 3, '(%d,%s,%s)' ) );
+				$written = $wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->postmeta} (post_id, meta_key, meta_value) VALUES $slots", $insert ) );
+				if ( $written !== count( $insert ) / 3 ) {
+					wp_cache_delete_multiple( $chunk, 'post_meta' );
+					wp_cache_set_posts_last_changed();
+					throw new \RuntimeException( 'Could not store derived fee data.' );
+				}
 			}
 			if ( $rows || $insert ) {
 				wp_cache_delete_multiple( $chunk, 'post_meta' );
