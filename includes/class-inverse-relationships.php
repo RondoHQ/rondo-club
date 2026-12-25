@@ -612,12 +612,18 @@ class InverseRelationships {
 	private function get_children_of_parent( $parent_id, $exclude_child_id = null ) {
 		$children = [];
 
-		// Query all people
+		// Only people who may refer to this parent; their relationships are checked below.
 		$args = [
 			'post_type'      => 'person',
 			'posts_per_page' => -1,
 			'post_status'    => 'publish',
 			'fields'         => 'ids',
+			// The ID keeps the order of siblings fixed when people share a creation time.
+			'orderby'        => [
+				'date' => 'DESC',
+				'ID'   => 'DESC',
+			],
+			'meta_query'     => \Rondo\Fields\RepeaterKeys::reference_query( 'relationships', 'related_person', (int) $parent_id ),
 		];
 
 		$people = get_posts( $args );
@@ -625,6 +631,7 @@ class InverseRelationships {
 		if ( empty( $people ) ) {
 			return $children;
 		}
+		_prime_post_caches( $people, false );
 
 		// Check each person's relationships for Child (type 9) pointing to this parent
 		foreach ( $people as $person_id ) {

@@ -295,6 +295,7 @@ function rondo_init() {
 	\Rondo\People\PersonAggregates::register_hooks();
 	\Rondo\Dashboard\BoardDashboard::register_hooks();
 	\Rondo\Teams\RosterIndex::register_hooks();
+	\Rondo\Teams\KaderlijstCache::register_hooks();
 	new AccessControl();
 	new \Rondo\Core\WordPressAccess();
 	new \Rondo\Media\MemberMedia();
@@ -322,6 +323,8 @@ function rondo_init() {
 	new \Rondo\Users\ProfileChangeLog();
 	new \Rondo\Users\ActivationLog();
 	new \Rondo\VOG\VogSubmissions();
+	// Must load on every request: WP-Cron mails the approvers after an IVA upload.
+	\Rondo\Volunteer\IvaReviewNotificationEmailSender::register_hooks();
 	new \Rondo\Feedback\FeedbackScreenshot();
 	new \Rondo\Sponsors\ActivityLog();
 	new \Rondo\Integrations\FreeScout\ProvisioningEvents();
@@ -782,7 +785,7 @@ function rondo_theme_enqueue_assets() {
 						'prm-theme-style',
 						$dist_url . '/' . $css_file,
 						[],
-						RONDO_THEME_VERSION
+						null // The filename has a content hash. A version query makes browsers download the same file again.
 					);
 				}
 			}
@@ -1555,6 +1558,21 @@ function rondo_theme_cleanup_head() {
 	remove_action( 'wp_head', 'wp_shortlink_wp_head' );
 }
 add_action( 'init', 'rondo_theme_cleanup_head' );
+
+/**
+ * Leave WordPress's block, classic-theme and global styles out of the app page.
+ *
+ * The React app renders no blocks and brings its own CSS. Only index.php calls
+ * this, so login, wp-admin and other PHP-rendered pages keep their styles. The
+ * two core rules that did affect the app now live in src/index.css.
+ */
+function rondo_shell_skip_block_styles(): void {
+	remove_action( 'wp_enqueue_scripts', 'wp_common_block_scripts_and_styles' );
+	remove_action( 'wp_enqueue_scripts', 'wp_enqueue_classic_theme_styles' );
+	remove_action( 'wp_enqueue_scripts', 'wp_enqueue_global_styles' );
+	remove_action( 'wp_footer', 'wp_enqueue_global_styles', 1 );
+	remove_action( 'wp_head', 'wp_print_font_faces', 50 );
+}
 
 /**
  * Reset VOG tracking fields when datum-vog is updated

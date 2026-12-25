@@ -312,7 +312,10 @@ class VolunteerEligibilityService {
 	}
 
 	/** Release request-local object-cache memory while preserving persistent values and groups. */
-	private function release_runtime_object_cache(): void {
+	public function release_runtime_object_cache(): void {
+		if ( ! $this->can_release_runtime_object_cache() ) {
+			return;
+		}
 		if ( wp_cache_supports( 'flush_runtime' ) ) {
 			wp_cache_flush_runtime();
 			return;
@@ -511,6 +514,39 @@ class VolunteerEligibilityService {
 			$units[] = $gezin;
 		}
 
+		return $units;
+	}
+
+	/**
+	 * The units that contain this person, with the same content as get_eligible_units().
+	 *
+	 * The club-wide view only tells which families to look at. Every listed child and the
+	 * person's own duty are derived again, so a record that changed after the view was built
+	 * never counts with its old value.
+	 */
+	public function get_units_containing( int $person_id, string $season ): array {
+		$owes  = static fn( int $id ): bool => get_post_type( $id ) === 'person' && get_post_status( $id ) === 'publish' && self::is_active_member( $id );
+		$units = [];
+		foreach ( $this->get_eligible_units( $season ) as $unit ) {
+			if ( $unit['kind'] !== self::UNIT_KIND_GEZIN || ! in_array( $person_id, $unit['person_ids'], true ) ) {
+				continue;
+			}
+			$children = array_filter(
+				$unit['trigger_person_ids'],
+				function ( int $child ) use ( $owes, $unit ): bool {
+					$age = $this->age_group_number( $child );
+					return $age !== null && $age <= self::YOUTH_MAX_AGE && $owes( $child ) && $this->build_gezin_unit( $child )['unit_id'] === $unit['unit_id'];
+				}
+			);
+			$current  = $this->merge_youth_units( $children );
+			if ( $current && in_array( $person_id, $current['person_ids'], true ) ) {
+				$units[] = $current;
+			}
+		}
+		$age = $this->age_group_number( $person_id );
+		if ( $age !== null && $age >= self::ADULT_MIN_AGE && $owes( $person_id ) ) {
+			$units[] = $this->build_speler_unit( $person_id );
+		}
 		return $units;
 	}
 
@@ -910,10 +946,10 @@ class VolunteerEligibilityService {
 	 * Build (once per eligibility pass) a map of address_key → adult person IDs.
 	 *
 	 * Replaces the previous "one DB query per orphaned youth player" pattern.
-	 * Reads ALL `addresses_N_postal_code` + `addresses_N_house_number` +
-	 * `addresses_N_house_number_addition` meta rows in two queries, joins them
-	 * up in PHP, and bucketed adults (no leeftijdsgroep or >= ADULT_MIN_AGE)
-	 * per address key.
+	 * Reads the primary address (`addresses_0_*`, same as address_key()) and the
+	 * leeftijdsgroep of every published person in two queries, joins them up in
+	 * PHP, and buckets adults (no leeftijdsgroep or >= ADULT_MIN_AGE) per address
+	 * key, in person ID order.
 	 *
 	 * @return array<string, int[]>
 	 */
@@ -924,8 +960,8 @@ class VolunteerEligibilityService {
 
 		global $wpdb;
 
-		// Pull every address-component meta row for any published person.
-		// Returned columns: post_id, meta_key (addresses_N_*), meta_value.
+		// Exact keys (no LIKE) so MySQL can use the meta_key index instead of reading
+		// all metadata of every person. ORDER BY keeps person_ids in units stable.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$rows = $wpdb->get_results(
 			"SELECT pm.post_id, pm.meta_key, pm.meta_value
@@ -933,21 +969,14 @@ class VolunteerEligibilityService {
 			 INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
 			 WHERE p.post_type = 'person'
 			   AND p.post_status = 'publish'
-			   AND ( pm.meta_key LIKE 'addresses\\_%\\_postal\\_code'
-			      OR pm.meta_key LIKE 'addresses\\_%\\_house\\_number'
-			      OR pm.meta_key LIKE 'addresses\\_%\\_house\\_number\\_addition' )"
+			   AND pm.meta_key IN ( 'addresses_0_postal_code', 'addresses_0_house_number', 'addresses_0_house_number_addition' )
+			 ORDER BY pm.post_id"
 		);
 
-		// Group per (person_id, address_index) → component → value
+		// Group per person_id → meta_key → value
 		$by_person = [];
 		foreach ( (array) $rows as $row ) {
-			if ( ! preg_match( '/^addresses_(\d+)_(postal_code|house_number|house_number_addition)$/', $row->meta_key, $m ) ) {
-				continue;
-			}
-			$pid                                     = (int) $row->post_id;
-			$idx                                     = (int) $m[1];
-			$component                               = $m[2];
-			$by_person[ $pid ][ $idx ][ $component ] = (string) $row->meta_value;
+			$by_person[ (int) $row->post_id ][ $row->meta_key ] = (string) $row->meta_value;
 		}
 
 		// Pull leeftijdsgroep for every person in one shot so we can classify
@@ -967,15 +996,10 @@ class VolunteerEligibilityService {
 		}
 
 		$map = [];
-		foreach ( $by_person as $pid => $addresses ) {
-			// Use address index 0 (primary) only — matches address_key() behavior.
-			if ( ! isset( $addresses[0] ) ) {
-				continue;
-			}
-			$primary  = $addresses[0];
-			$postal   = (string) ( $primary['postal_code'] ?? '' );
-			$house    = (string) ( $primary['house_number'] ?? '' );
-			$addition = (string) ( $primary['house_number_addition'] ?? '' );
+		foreach ( $by_person as $pid => $address ) {
+			$postal   = $address['addresses_0_postal_code'] ?? '';
+			$house    = $address['addresses_0_house_number'] ?? '';
+			$addition = $address['addresses_0_house_number_addition'] ?? '';
 
 			if ( $postal === '' || $house === '' ) {
 				continue;

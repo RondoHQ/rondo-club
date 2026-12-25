@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Prepare the daily reminder email from this week's birthdays only, instead of loading and access-checking every member first.
+- Check for ended positions once a day by loading only the people who can have one, instead of the whole club at once.
+- Load only the needed position columns for the people filter "Spelactiviteit zonder team" and reuse the outcome until a record changes, so the list also opens for very large clubs.
+- Keep the cached Kaderlijst and the member counts of teams and committees after changes that cannot affect them, such as a birthdate, VOG date, fee or task. Direct changes to a relevant field now also refresh the Kaderlijst immediately.
+- Publish and generate volunteer proposals much faster. Each assignment is still checked against the current person and shift inside the shift lock, without calculating the whole club again for every row.
+- Send performance measurements and error reports after the member has received the response, so a slow or unreachable monitoring service no longer delays the app. Performance measurements pause for a minute when the service is slow; error reports are always attempted.
+- Select invoices for the daily payment reminders with separate simple queries. The same invoices are reminded, in the same order, without MySQL reading every combination of their fields.
+- Linking parents and children, adding a parent and activating a guardian account no longer read every person in the club. The database first narrows the search to people who may match, after which the same exact checks apply.
+- Siblings and people sharing an e-mail address are now always processed in the same order when their records were created at the same moment.
+
+### Fixed
+
+- Load the small version of member photos in people lists, team and committee pages, search, tasks and volunteer overviews. Photo addresses were encoded for HTML inside JSON, so browsers dropped the requested size and downloaded every original.
+- Keep all parameters in feedback and website links that contain an ampersand.
+
 ## [35.194.4] - 2026-12-24
 
 ### Changed

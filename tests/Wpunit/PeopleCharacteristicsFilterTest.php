@@ -195,6 +195,136 @@ class PeopleCharacteristicsFilterTest extends RondoTestCase {
 		$this->assertNotContains( $no_activity_id, $ids );
 	}
 
+	/** @return int A person with a playing activity and one position in the given team. */
+	private function create_player( int $team_id, array $position = [] ): int {
+		$id = $this->createPerson( [ 'post_title' => 'Speler' ], [ 'spelactiviteit' => 'Veldvoetbal' ] );
+		\Rondo\Fields\Fields::update_for_post(
+			$id,
+			'work_history',
+			[
+				$position + [
+					'team'        => $team_id,
+					'entity_type' => 'team',
+					'job_title'   => 'Speler',
+					'is_current'  => true,
+				],
+			]
+		);
+		return $id;
+	}
+
+	private function without_team_ids(): array {
+		return array_column( $this->filtered_data( [ 'spelactiviteit_no_team' => '1' ] )['people'], 'id' );
+	}
+
+	public function test_without_team_filter_keeps_its_rules_for_odd_stored_positions(): void {
+		$team_id   = self::factory()->post->create( [ 'post_type' => 'team' ] );
+		$commissie = self::factory()->post->create( [ 'post_type' => 'commissie' ] );
+
+		$ended        = $this->create_player(
+			$team_id,
+			[
+				'is_current' => false,
+				'end_date'   => '20200630',
+			]
+			);
+		$in_commissie = $this->create_player( $commissie );
+		$no_flag      = $this->create_player( $team_id );
+		delete_post_meta( $no_flag, 'work_history_0_is_current' );
+		$no_rows = $this->create_player( $team_id );
+		update_post_meta( $no_rows, 'work_history', '0' );
+		$whole_value_staff = $this->create_player( $team_id );
+		update_post_meta(
+			$whole_value_staff,
+			'work_history',
+			[
+				[
+					'team'       => $team_id,
+					'job_title'  => 'Trainer',
+					'is_current' => 1,
+				],
+			]
+		);
+
+		$future = $this->create_player( $team_id, [ 'start_date' => '20990701' ] );
+		// The flag decides, not the dates: an old end date alone does not end the role.
+		$old_dates = $this->create_player( $team_id );
+		update_post_meta( $old_dates, 'work_history_0_end_date', '30-06-2019' );
+		$last_of_many = $this->create_player( $team_id );
+		$rows         = array_fill(
+			0,
+			12,
+			[
+				'team'       => $team_id,
+				'job_title'  => 'Speler',
+				'is_current' => false,
+			]
+			);
+		$rows[]       = [ 'is_current' => true ] + $rows[0];
+		\Rondo\Fields\Fields::update_for_post( $last_of_many, 'work_history', $rows );
+
+		$this->assertEqualsCanonicalizing( [ $ended, $in_commissie, $no_flag, $no_rows, $whole_value_staff ], $this->without_team_ids() );
+		$this->assertEmpty( array_intersect( [ $future, $old_dates, $last_of_many ], $this->without_team_ids() ) );
+	}
+
+	public function test_without_team_filter_follows_every_change_directly(): void {
+		$team_id   = self::factory()->post->create( [ 'post_type' => 'team' ] );
+		$person_id = $this->create_player( $team_id );
+		$this->assertNotContains( $person_id, $this->without_team_ids() );
+
+		update_post_meta( $person_id, 'work_history_0_is_current', '0' );
+		$this->assertContains( $person_id, $this->without_team_ids(), 'An ended role must show at once.' );
+		update_post_meta( $person_id, 'work_history_0_is_current', '1' );
+		$this->assertNotContains( $person_id, $this->without_team_ids(), 'A restored role must show at once.' );
+
+		wp_trash_post( $team_id );
+		$this->assertContains( $person_id, $this->without_team_ids(), 'A trashed team no longer counts.' );
+		wp_untrash_post( $team_id );
+		$this->assertNotContains( $person_id, $this->without_team_ids() );
+
+		update_option( 'rondo_player_roles', [ 'Keeper' ] );
+		$this->assertContains( $person_id, $this->without_team_ids(), 'Player roles are configurable.' );
+	}
+
+	public function test_without_team_filter_result_never_widens_access(): void {
+		$team_id  = self::factory()->post->create( [ 'post_type' => 'team' ] );
+		$own      = $this->create_player( $team_id, [ 'is_current' => false ] );
+		$stranger = $this->create_player( $team_id, [ 'is_current' => false ] );
+		$this->assertEqualsCanonicalizing( [ $own, $stranger ], $this->without_team_ids() );
+
+		// The administrator's lookup above is now stored; a member still sees only their household.
+		$member = self::factory()->user->create( [ 'role' => 'rondo_user' ] );
+		update_user_meta( $member, 'rondo_linked_person_id', $own );
+		wp_set_current_user( $member );
+		$this->assertSame( [ $own ], $this->without_team_ids() );
+	}
+
+	public function test_without_team_filter_does_not_load_all_metadata_of_every_player(): void {
+		$team_id = self::factory()->post->create( [ 'post_type' => 'team' ] );
+		$players = [];
+		for ( $i = 0; $i < 8; ++$i ) {
+			$players[] = $this->create_player( $team_id );
+			update_post_meta( end( $players ), 'large_unrelated_value', str_repeat( 'x', 1000 ) );
+		}
+		$without = $this->create_player( $team_id, [ 'is_current' => false ] );
+		wp_cache_flush();
+
+		$this->assertSame( [ $without ], $this->without_team_ids() );
+		foreach ( $players as $id ) {
+			$this->assertFalse( wp_cache_get( $id, 'post_meta' ), 'People who are not on the page must not have their metadata loaded.' );
+		}
+
+		$reads = 0;
+		$count = static function ( $sql ) use ( &$reads ) {
+			$reads += preg_match( '/work_history_[0-9]+_is_current/', $sql );
+			return $sql;
+		};
+		add_filter( 'query', $count );
+		$this->assertSame( [ $without ], $this->without_team_ids() );
+		$this->assertSame( 0, $reads, 'The next page or sort order must reuse the outcome.' );
+		remove_filter( 'query', $count );
+	}
+
 	public function test_sponsor_filters_follow_company_relationships(): void {
 		$person_id  = $this->createPerson( [ 'post_title' => 'Nieuw sponsorcontact' ] );
 		$sponsor_id = self::factory()->post->create(

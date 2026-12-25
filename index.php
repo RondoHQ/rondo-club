@@ -2,6 +2,7 @@
 if ( is_user_logged_in() ) {
 	nocache_headers();
 }
+rondo_shell_skip_block_styles();
 ?>
 <!DOCTYPE html>
 <html <?php language_attributes(); ?> translate="no">

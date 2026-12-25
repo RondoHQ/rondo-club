@@ -408,7 +408,7 @@ final class BookingService {
 
 	/** Return bookings overlapping a requested range. */
 	public function bookings_between( DateTimeImmutable $start, DateTimeImmutable $end, ?int $holder_user_id = null ): array {
-		$ids      = $this->all_booking_ids();
+		$ids      = $this->booking_ids_between( $start, $end, $holder_user_id === null ? [] : [ 'holder_user_id' => $holder_user_id ] );
 		$bookings = [];
 		foreach ( $ids as $booking_id ) {
 			$booking = $this->format_booking( (int) $booking_id, true );
@@ -541,7 +541,7 @@ final class BookingService {
 		$now     = current_datetime();
 		$room    = $this->format_room( $room_id );
 		$booking = null;
-		foreach ( $this->all_booking_ids() as $booking_id ) {
+		foreach ( $this->booking_ids_between( $now, null, [ 'room_id' => $room_id ] ) as $booking_id ) {
 			if ( (int) Fields::get_for_post( (int) $booking_id, 'room_id' ) !== $room_id || Fields::get_for_post( (int) $booking_id, 'status' ) !== 'confirmed' ) {
 				continue;
 			}
@@ -785,7 +785,8 @@ final class BookingService {
 			$start = $start->sub( new DateInterval( 'PT' . $buffer . 'M' ) );
 			$end   = $end->add( new DateInterval( 'PT' . $buffer . 'M' ) );
 		}
-		foreach ( $this->all_booking_ids() as $booking_id ) {
+		// Another request may have booked while this one waited for the room lock.
+		foreach ( $this->booking_ids_between( $start, $end, [ 'room_id' => $room_id ], true ) as $booking_id ) {
 			$booking_id = (int) $booking_id;
 			if ( $booking_id === $exclude_id || (int) Fields::get_for_post( $booking_id, 'room_id' ) !== $room_id || Fields::get_for_post( $booking_id, 'status' ) !== 'confirmed' ) {
 				continue;
@@ -945,8 +946,42 @@ final class BookingService {
 		return max( $minimum, min( $maximum, $value ) );
 	}
 
-	private function all_booking_ids(): array {
-		return get_posts(
+	/**
+	 * Bookings that may overlap a period, with their fields loaded in one go.
+	 *
+	 * Selects whole days, so it can return too many bookings but never too few, and
+	 * repeated polls share one cached query. Callers still check the exact times.
+	 *
+	 * @param DateTimeImmutable      $start  Start of the period.
+	 * @param DateTimeImmutable|null $end    End of the period, or null for no limit.
+	 * @param array                  $fields Exact field values to match, by storage name.
+	 * @param bool                   $fresh  Skip the query cache. Required under the room lock.
+	 */
+	private function booking_ids_between( DateTimeImmutable $start, ?DateTimeImmutable $end, array $fields = [], bool $fresh = false ): array {
+		$timezone   = wp_timezone();
+		$meta_query = [
+			[
+				// An extension replaces the end time, so either one may still be running.
+				'key'         => [ 'end_datetime', 'extended_until' ],
+				'compare_key' => 'IN',
+				'value'       => $start->setTimezone( $timezone )->format( 'Y-m-d' ),
+				'compare'     => '>=',
+			],
+		];
+		if ( $end ) {
+			$meta_query[] = [
+				'key'     => 'start_datetime',
+				'value'   => $end->setTimezone( $timezone )->modify( '+1 day' )->format( 'Y-m-d' ),
+				'compare' => '<',
+			];
+		}
+		foreach ( $fields as $key => $value ) {
+			$meta_query[] = [
+				'key'   => $key,
+				'value' => $value,
+			];
+		}
+		$ids = get_posts(
 			[
 				'post_type'        => self::BOOKING_POST_TYPE,
 				'post_status'      => 'publish',
@@ -954,8 +989,16 @@ final class BookingService {
 				'fields'           => 'ids',
 				'no_found_rows'    => true,
 				'suppress_filters' => true,
+				'cache_results'    => ! $fresh,
+				'orderby'          => [
+					'date' => 'DESC',
+					'ID'   => 'DESC',
+				],
+				'meta_query'       => $meta_query,
 			]
 		);
+		_prime_post_caches( $ids, false );
+		return $ids;
 	}
 
 	private function booking_title( array $values ): string {

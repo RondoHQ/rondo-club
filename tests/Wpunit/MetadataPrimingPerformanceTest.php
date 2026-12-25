@@ -236,6 +236,35 @@ class MetadataPrimingPerformanceTest extends RondoTestCase {
 		);
 	}
 
+	public function test_clothing_assignment_query_count_does_not_scale_with_person_count(): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$expected = [];
+		$this->assert_does_not_scale(
+			function ( int $index ) use ( &$expected ): void {
+				$person_id = $this->createPerson( [ 'post_title' => 'Drager ' . $index ], [ 'first_name' => 'Drager' . $index ] );
+				$item_id   = self::factory()->post->create(
+					[
+						'post_type'  => 'rondo_clothing_item',
+						'post_title' => 'Shirt ' . $index,
+					]
+				);
+				$id        = self::factory()->post->create( [ 'post_type' => 'rondo_clothing_txn' ] );
+				update_post_meta( $id, '_clothing_person_id', $person_id );
+				update_post_meta( $id, '_clothing_item_id', $item_id );
+				$expected[ $id ] = [ $person_id, 'Drager ' . $index, 'Drager' . $index, $item_id, 'Shirt ' . $index ];
+			},
+			function () use ( &$expected ): void {
+				$actual = [];
+				foreach ( ( new \Rondo\REST\Clothing() )->get_assignments( new \WP_REST_Request() )->get_data() as $row ) {
+					$actual[ $row['id'] ] = [ $row['person_id'], $row['person_name'], $row['first_name'], $row['item_id'], $row['item_name'] ];
+				}
+				ksort( $actual );
+				$this->assertSame( $expected, $actual );
+			},
+			'Clothing assignments'
+		);
+	}
+
 	public function test_invoice_statistics_query_count_does_not_scale_with_invoice_count(): void {
 		$this->assert_does_not_scale(
 			function (): void {

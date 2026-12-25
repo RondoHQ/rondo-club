@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -20,6 +21,13 @@ class TestGroupsTest(unittest.TestCase):
         self.assertEqual(sorted(files), sorted(name for group in groups for name in group))
         self.assertTrue(all(groups))
 
+    def test_workflow_runs_every_group(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        matrix = re.findall(r"^ +group: (\[.*\])$", workflow, re.MULTILINE)
+        self.assertEqual([list(range(1, splitter.GROUP_COUNT + 1))], [json.loads(groups) for groups in matrix])
+        # reuse_pr_checks.py looks for these exact job names.
+        self.assertIn("name: PHP tests (group ${{ matrix.group }}/${{ strategy.job-total }})\n", workflow)
+
     def test_new_renamed_and_deleted_files_do_not_break_coverage(self):
         files = ["slow.php", "renamed.php", "new.php", "existing.php"]
         durations = {"slow.php": 10, "old-name.php": 50, "deleted.php": 100, "existing.php": 2}
@@ -28,14 +36,14 @@ class TestGroupsTest(unittest.TestCase):
         self.assertEqual((groups, totals), splitter.split_tests(reversed(files), durations))
 
     def test_long_tests_are_spread_across_groups(self):
-        groups, totals = splitter.split_tests(["a", "b", "c", "d", "e", "f"], dict(zip("abcdef", [9, 8, 7, 3, 2, 1])))
+        groups, totals = splitter.split_tests(["a", "b", "c", "d", "e", "f"], dict(zip("abcdef", [9, 8, 7, 3, 2, 1])), 3)
         self.assertEqual([10, 10, 10], totals)
         self.assertEqual([["a", "f"], ["b", "e"], ["c", "d"]], groups)
 
     def test_empty_duplicate_or_invalid_inputs_fail_closed(self):
         for files, durations in [([], {}), (["a", "a", "b"], {}), (["a", "b", "c"], {"a": -1}), (["a", "b", "c"], {"a": float("nan")})]:
             with self.subTest(files=files, durations=durations), self.assertRaises(ValueError):
-                splitter.split_tests(files, durations)
+                splitter.split_tests(files, durations, 3)
 
     def test_report_must_cover_every_selected_file_and_no_others(self):
         with tempfile.TemporaryDirectory() as directory:
