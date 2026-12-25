@@ -9,6 +9,7 @@ import PullToRefreshWrapper from '@/components/PullToRefreshWrapper';
 import CustomFieldColumn from '@/components/CustomFieldColumn';
 import { format } from '@/utils/dateFormat';
 import { formatPersonSurname, formatPhoneForTel, formatPhoneForDisplay } from '@/utils/formatters';
+import { VOG_LIST_COLUMNS } from '@/utils/personListColumns';
 import SortableHeader from '@/components/SortableHeader';
 import { DataTableToolbar, ColumnSettingsPanel, useColumnVisibility, createColumn, FILTER_TYPES } from '@/components/DataTable';
 
@@ -204,6 +205,7 @@ export default function VOGList() {
   const [bulkActionResult, setBulkActionResult] = useState(null);
 
   const { data, isLoading, error } = useFilteredPeople({
+    listColumns: VOG_LIST_COLUMNS,
     page: 1,
     perPage: 100,
     huidigeVrijwilliger: '1',
@@ -221,6 +223,7 @@ export default function VOGList() {
   });
 
   const { data: allData } = useFilteredPeople({
+    listColumns: VOG_LIST_COLUMNS,
     page: 1,
     perPage: 100,
     huidigeVrijwilliger: '1',

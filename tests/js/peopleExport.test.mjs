@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { buildPeopleExportRows } from '../../src/pages/People/peopleExport.js';
 import { fetchAllPeoplePages } from '../../src/api/fetchAllPeoplePages.js';
 import { buildCsv } from '../../src/utils/csvExport.js';
+import * as listColumns from '../../src/utils/personListColumns.js';
 
 const person = {
   id: 1, first_name: 'Zoë', infix: 'van', last_name: 'Dijk', team_id: 12, modified: '2026-10-30T12:30:00',
@@ -70,3 +72,20 @@ test('a failed subsequent page rejects the complete export', async () => {
     return { data: { total_pages: 2, people: [person] } };
   }), /Unavailable/);
 });
+
+// A field that is read but not requested is silently shown and exported as empty.
+for (const [page, constant] of [
+  ['VOG/VOGList', 'VOG_LIST_COLUMNS'],
+  ['VOG/VOGUpcoming', 'VOG_UPCOMING_COLUMNS'],
+  ['People/PeopleOnboarding', 'ONBOARDING_COLUMNS'],
+]) {
+  test(`${page} requests exactly the person fields it reads`, () => {
+    const source = readFileSync(new URL(`../../src/pages/${page}.jsx`, import.meta.url), 'utf8');
+    const lists = source.match(/useFilteredPeople\(/g).length;
+    assert.equal(source.split(`listColumns: ${constant}`).length - 1, lists, 'every people list passes the shared columns');
+
+    const reads = [...source.matchAll(/\bfields(?:\?\.|\.)?(?:\['(\w+)'\]|(?<=\.)(\w+))/g)].map(([, quoted, plain]) => quoted ?? plain);
+    const columns = reads.map(name => name.replace(/^email_\d$/, 'email').replace(/^(mobile|telephone)_\d$/, 'phone'));
+    assert.deepEqual([...new Set(columns)].sort(), listColumns[constant].split(',').sort());
+  });
+}

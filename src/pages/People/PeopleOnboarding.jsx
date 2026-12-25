@@ -8,6 +8,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { format } from '@/utils/dateFormat';
 import SortableHeader from '@/components/SortableHeader';
 import { formatPersonSurname } from '@/utils/formatters';
+import { ONBOARDING_COLUMNS } from '@/utils/personListColumns';
 
 const TAB_LID = 'leden';
 const TAB_VRIJWILLIGER = 'vrijwilligers';
@@ -61,7 +62,7 @@ export default function PeopleOnboarding() {
 
   const filterKey = activeTab === TAB_VRIJWILLIGER ? 'onboardingNewVolunteers' : 'onboardingNewMembers';
   const filters = useMemo(
-    () => ({ [filterKey]: '1', perPage: 100, orderby: sortField, order: sortOrder }),
+    () => ({ listColumns: ONBOARDING_COLUMNS, [filterKey]: '1', perPage: 100, orderby: sortField, order: sortOrder }),
     [filterKey, sortField, sortOrder]
   );
 
