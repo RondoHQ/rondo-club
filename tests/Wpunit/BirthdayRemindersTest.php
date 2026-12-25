@@ -354,7 +354,7 @@ class BirthdayRemindersTest extends RondoTestCase {
 
 		// Cron runs without a logged-in user; the digest must follow its argument instead.
 		wp_set_current_user( 0 );
-		$ids = function ( int $user_id ): array {
+		$ids  = function ( int $user_id ): array {
 			$digest = $this->reminders->get_weekly_digest( $user_id );
 			return $this->idsIn( array_merge( $digest['today'], $digest['tomorrow'], $digest['rest_of_week'] ) );
 		};
@@ -382,5 +382,53 @@ class BirthdayRemindersTest extends RondoTestCase {
 		$digest = $this->reminders->get_weekly_digest( $this->user_id );
 
 		$this->assertSame( [], array_merge( $digest['today'], $digest['tomorrow'], $digest['rest_of_week'] ) );
+	}
+
+	/**
+	 * Store one position with its raw end date, as legacy rows have it.
+	 */
+	private function createPersonWithPosition( string $title, string $end_date, string $is_current ): int {
+		$person_id = $this->createPerson( [ 'post_title' => $title ] );
+		update_post_meta( $person_id, 'work_history', '1' );
+		update_post_meta( $person_id, 'work_history_0_job_title', 'Trainer' );
+		update_post_meta( $person_id, 'work_history_0_end_date', $end_date );
+		update_post_meta( $person_id, 'work_history_0_is_current', $is_current );
+		return $person_id;
+	}
+
+	/**
+	 * The daily clean-up closes ended positions without loading the rest of the club.
+	 */
+	public function test_expired_positions_are_closed_without_loading_everyone(): void {
+		$expired = $this->createPersonWithPosition( 'Expired', '2020-06-30', '1' );
+		$running = $this->createPersonWithPosition( 'Running', '2099-06-30', '1' );
+		$open    = $this->createPersonWithPosition( 'Open', '', '1' );
+		$closed  = $this->createPersonWithPosition( 'Closed', '2020-06-30', '0' );
+		$nothing = $this->createPerson( [ 'post_title' => 'No Positions' ] );
+		$whole   = $this->createPerson( [ 'post_title' => 'Stored Whole' ] );
+		update_post_meta(
+			$whole,
+			'work_history',
+			[
+				[
+					'job_title'  => 'Trainer',
+					'end_date'   => '2020-06-30',
+					'is_current' => true,
+				],
+			]
+		);
+		wp_cache_flush();
+
+		$this->reminders->process_daily_reminders();
+
+		foreach ( [ $open, $closed, $nothing ] as $person_id ) {
+			$this->assertFalse( wp_cache_get( $person_id, 'posts' ), 'Nobody without a current position that has an end date should be loaded' );
+		}
+		$is_current = static fn( int $person_id ): bool => \Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' )[0]['is_current'];
+		$this->assertFalse( $is_current( $expired ) );
+		$this->assertFalse( $is_current( $whole ) );
+		$this->assertTrue( $is_current( $running ) );
+		$this->assertTrue( $is_current( $open ) );
+		$this->assertFalse( $is_current( $closed ) );
 	}
 }

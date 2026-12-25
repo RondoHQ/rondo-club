@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Prepare the daily reminder email from this week's birthdays only, instead of loading and access-checking every member first.
+- Check for ended positions once a day by loading only the people who can have one, instead of the whole club at once.
 
 ## [35.194.4] - 2026-12-24
 

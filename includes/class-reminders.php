@@ -731,9 +731,30 @@ class Reminders {
 	 * Update work history entries where is_current is true but end_date has passed
 	 */
 	private function update_expired_work_history() {
+		global $wpdb;
+
+		// Load only people who can need an update: someone with a position that is flagged current
+		// and has an end date. Whether that date has passed is decided below. Rows stored whole
+		// instead of numbered (see NativeFieldStorage::read()) cannot be searched, so keep those.
+		$person_ids = $wpdb->get_col(
+			"SELECT ended.post_id
+			FROM {$wpdb->postmeta} ended
+			INNER JOIN {$wpdb->postmeta} flagged ON flagged.post_id = ended.post_id
+				AND flagged.meta_key = REPLACE( ended.meta_key, '_end_date', '_is_current' )
+			WHERE ended.meta_key LIKE 'work\\_history\\_%\\_end\\_date'
+			AND ended.meta_value NOT IN ( '', '0' )
+			AND flagged.meta_value NOT IN ( '', '0' )
+			UNION
+			SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = 'work_history' AND meta_value LIKE 'a:%'"
+		);
+		if ( ! $person_ids ) {
+			return;
+		}
+
 		$people = get_posts(
 			[
 				'post_type'      => 'person',
+				'post__in'       => $person_ids,
 				'posts_per_page' => -1,
 				'post_status'    => 'publish',
 			]
