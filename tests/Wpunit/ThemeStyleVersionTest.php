@@ -42,6 +42,8 @@ class ThemeStyleVersionTest extends RondoTestCase {
 		$manifest = json_decode( file_get_contents( self::MANIFEST ), true );
 		$file     = $manifest['src/main.jsx']['css'][0];
 
+		// Another test may have printed the page head; WordPress prints a style only once.
+		wp_styles()->done = array_diff( wp_styles()->done, [ 'prm-theme-style' ] );
 		rondo_theme_enqueue_assets();
 
 		$this->assertTrue( wp_style_is( 'prm-theme-style', 'enqueued' ) );
