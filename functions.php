@@ -782,7 +782,7 @@ function rondo_theme_enqueue_assets() {
 						'prm-theme-style',
 						$dist_url . '/' . $css_file,
 						[],
-						RONDO_THEME_VERSION
+						null // The filename has a content hash. A version query makes browsers download the same file again.
 					);
 				}
 			}
