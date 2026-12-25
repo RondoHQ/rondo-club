@@ -315,4 +315,27 @@ class FeeRebuildTest extends RondoTestCase {
 		$this->assertSame( 2, $stored[ $ids[0] ]['family_position'] );
 		$this->assertSame( array_intersect_key( $expected, $stored ), $stored );
 	}
+
+	public function test_failed_batch_insert_does_not_leave_a_cached_fee_or_a_held_lock(): void {
+		$id = $this->createPerson();
+		update_post_meta( $id, $this->key, 'old' );
+		get_post_meta( $id, $this->key, true );
+		$block = static function ( $query ) {
+			global $wpdb;
+			return str_starts_with( $query, "INSERT INTO {$wpdb->postmeta} " ) ? '' : $query;
+		};
+		add_filter( 'query', $block );
+		try {
+			FeeCache::with_rebuild_lock(
+				fn() => \Rondo\Fields\NativeFieldStorage::replace_derived_post_meta( $this->key, [ $id ], [ $id => 'new' ] )
+			);
+			$this->fail( 'A failed insert must stop the rebuild.' );
+		} catch ( \RuntimeException $error ) {
+			$this->assertSame( 'Could not store derived fee data.', $error->getMessage() );
+		} finally {
+			remove_filter( 'query', $block );
+		}
+		$this->assertFalse( metadata_exists( 'post', $id, $this->key ) );
+		$this->assertTrue( FeeCache::with_rebuild_lock( static fn() => true ) );
+	}
 }
