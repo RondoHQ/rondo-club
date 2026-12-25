@@ -1,7 +1,9 @@
 import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { QueryClient } from '@tanstack/react-query';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createServer } from 'vite';
 import { buildPeopleExportRows } from '../../src/pages/People/peopleExport.js';
 import { fetchAllPeoplePages } from '../../src/api/fetchAllPeoplePages.js';
@@ -143,4 +145,27 @@ test('team names do not share a query with other team data', async () => {
   // "Team instellen..." in the people list keeps { id, name } under this key, not posts.
   assert.notDeepEqual(teamNamesQuery.queryKey, ['teams', 'bulk-organization-options']);
   assert.notDeepEqual(teamNamesQuery.queryKey, teamsListQuery.queryKey);
+});
+
+test('column widths saved in this browser do not count as loaded preferences', async t => {
+  t.after(() => { delete globalThis.localStorage; });
+  const { useListPreferences } = await server.ssrLoadModule('/src/hooks/useListPreferences.js');
+  const states = [];
+  function Probe() {
+    const { isLoading, preferences } = useListPreferences();
+    states.push({ isLoading, widths: preferences?.column_widths });
+    return null;
+  }
+  const render = client => renderToString(createElement(QueryClientProvider, { client }, createElement(Probe)));
+
+  globalThis.localStorage = { getItem: () => '{"first_name":222}', setItem() {} };
+  const client = new QueryClient();
+  render(client);
+  client.setQueryData(['user', 'list-preferences'], { visible_columns: ['first_name'], column_widths: { first_name: 180 } });
+  render(client);
+  client.clear();
+  assert.deepEqual(states, [
+    { isLoading: true, widths: { first_name: 222 } },
+    { isLoading: false, widths: { first_name: 180 } },
+  ]);
 });
