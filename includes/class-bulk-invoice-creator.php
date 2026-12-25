@@ -11,6 +11,7 @@
 namespace Rondo\Finance;
 
 use Rondo\Fees\FeeServices;
+use Rondo\Fees\PayingMemberCount;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -85,26 +86,12 @@ class BulkInvoiceCreator {
 
 		$published_person_ids = array_map( 'intval', $query->posts );
 
-		// Prime all person metadata at once. The eligibility checks below use
-		// canonical fields and the persisted fee cache, so this avoids a query per
-		// person while keeping the job total aligned with the contributie overview.
-		_prime_post_caches( $published_person_ids, false );
-
+		// Use the same fees and former-member check as the contributie overview.
+		$fees                = FeeServices::fee_cache()->get_fees_for_people( $published_person_ids, $season );
 		$eligible_person_ids = array_values(
 			array_filter(
 				$published_person_ids,
-				static function ( int $person_id ) use ( $season ): bool {
-					$is_former = ( \Rondo\Fields\Fields::get_for_post( $person_id, 'former_member' ) === true );
-					if ( $is_former && ! FeeServices::person_context()->is_former_member_in_season( $person_id, $season ) ) {
-						return false;
-					}
-
-					$fee_data = FeeServices::fee_cache()->get_fee_for_person_cached( $person_id, $season );
-
-					return is_array( $fee_data )
-						&& ! empty( $fee_data['category'] )
-						&& ( $fee_data['final_fee'] ?? 0 ) > 0;
-				}
+				static fn( int $person_id ): bool => isset( $fees[ $person_id ] ) && PayingMemberCount::is_paying( $fees[ $person_id ] )
 			)
 		);
 		$person_ids          = self::filter_people_without_invoice( $eligible_person_ids, $season );

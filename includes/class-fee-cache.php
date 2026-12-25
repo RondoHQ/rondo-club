@@ -28,6 +28,9 @@
 
 namespace Rondo\Fees;
 
+use Rondo\Fields\NativeFieldStorage;
+use Rondo\Finance\MolliePaymentLinks;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -40,6 +43,9 @@ class FeeCache {
 	 * Increment when cached eligibility semantics change.
 	 */
 	private const CACHE_VERSION = 3;
+
+	/** People whose records are held in memory, and stored, at the same time. */
+	private const BATCH_SIZE = 1000;
 
 	/**
 	 * Deferred full-fee calculator callable.
@@ -182,14 +188,16 @@ class FeeCache {
 	 * @return bool True on success, false on failure.
 	 */
 	public function save_fee_cache( int $person_id, array $fee_data, ?string $season = null ): bool {
-		$meta_key = $this->get_fee_cache_meta_key( $season );
+		$season = $season ?: SeasonKey::current();
+		return (bool) update_post_meta( $person_id, $this->get_fee_cache_meta_key( $season ), $this->cache_payload( $fee_data, $season ) );
+	}
 
-		// Add metadata
+	/** Add the metadata that decides how long a stored fee stays valid. */
+	private function cache_payload( array $fee_data, string $season ): array {
 		$fee_data['calculated_at'] = current_time( 'Y-m-d H:i:s' );
-		$fee_data['season']        = $season ?: SeasonKey::current();
+		$fee_data['season']        = $season;
 		$fee_data['cache_version'] = self::CACHE_VERSION;
-
-		return (bool) update_post_meta( $person_id, $meta_key, $fee_data );
+		return $fee_data;
 	}
 
 	/**
@@ -208,28 +216,19 @@ class FeeCache {
 		$meta_key = $this->get_fee_cache_meta_key( $season );
 
 		// Try cache first
-		$cached = get_post_meta( $person_id, $meta_key, true );
-
-		if ( ! empty( $cached ) && is_array( $cached ) && ! $this->is_cache_stale( $person_id, $cached ) ) {
-			$cached['from_cache'] = true;
+		$cached = $this->get_valid_fee_cache( $person_id, $season );
+		if ( $cached !== null ) {
 			return $cached;
 		}
 
-		if ( ! empty( $cached ) ) {
+		if ( ! empty( get_post_meta( $person_id, $meta_key, true ) ) ) {
 			delete_post_meta( $person_id, $meta_key );
 		}
 
-		// Cache miss - calculate fresh using lid-sinds (PRO-04 fix)
-		$lid_sinds = \Rondo\Fields\Fields::get_for_post( $person_id, 'lid_sinds' );
-		$result    = ( $this->full_fee_calculator )( $person_id, $lid_sinds ?: null, $season );
-
+		$result = $this->calculate_fresh_fee( $person_id, $season );
 		if ( $result === null ) {
 			return null;
 		}
-
-		// Add former member flag for diagnostics
-		$is_former                  = (bool) \Rondo\Fields\Fields::get_for_post( $person_id, 'former_member' );
-		$result['is_former_member'] = $is_former;
 
 		// Save to cache
 		$this->save_fee_cache( $person_id, $result, $season );
@@ -239,6 +238,95 @@ class FeeCache {
 		$result['calculated_at'] = current_time( 'Y-m-d H:i:s' );
 		$result['season']        = $season;
 
+		return $result;
+	}
+
+	/**
+	 * Get the fees of many people, storing missing calculations together.
+	 *
+	 * Gives every person the same result as {@see self::get_fee_for_person_cached}.
+	 * Former members outside the season and people without a fee are left out.
+	 * Each batch is stored before the next one starts, so an interrupted rebuild
+	 * keeps its finished part and the next request calculates the rest.
+	 *
+	 * @param int[]       $person_ids Person post IDs.
+	 * @param string|null $season     Optional season key, defaults to current season.
+	 * @return array<int,array> Fee data with cache info, keyed by person ID.
+	 */
+	public function get_fees_for_people( array $person_ids, ?string $season = null ): array {
+		if ( ! $person_ids ) {
+			return [];
+		}
+
+		$season   = $season ?: SeasonKey::current();
+		$meta_key = $this->get_fee_cache_meta_key( $season );
+		$grouping = FeeServices::family_grouping();
+		$context  = FeeServices::person_context();
+		$wanted   = array_flip( $person_ids );
+		$fees     = [];
+		// The page and the sidebar badge ask for a rebuild at the same time. Let the
+		// second use the first one's work; it calculates for itself if waiting fails.
+		$lock = MolliePaymentLinks::acquire( 'fee-cache' );
+
+		try {
+			$batches = array_chunk( $grouping->index_households( $person_ids ), self::BATCH_SIZE );
+			foreach ( $batches as $batch ) {
+				$context->preload( $batch, [ $meta_key ] );
+				$missing = [];
+				$fresh   = [];
+				foreach ( $batch as $person_id ) {
+					if ( ! isset( $wanted[ $person_id ] ) ) {
+						continue;
+					}
+					if ( $context->field( $person_id, 'former_member' ) && ! $context->is_former_member_in_season( $person_id, $season ) ) {
+						continue;
+					}
+					$cached = $this->get_valid_fee_cache( $person_id, $season );
+					if ( $cached !== null ) {
+						$fees[ $person_id ] = $cached;
+						continue;
+					}
+					$missing[] = $person_id;
+					$result    = $this->calculate_fresh_fee( $person_id, $season );
+					if ( $result !== null ) {
+						$fresh[ $person_id ] = $this->cache_payload( $result, $season );
+						$fees[ $person_id ]  = [ 'from_cache' => false ] + $fresh[ $person_id ];
+					}
+				}
+				if ( $missing ) {
+					NativeFieldStorage::replace_derived_post_meta( $meta_key, $missing, $fresh );
+				}
+			}
+		} finally {
+			$context->preload( [] );
+			$grouping->forget_households();
+			if ( $lock ) {
+				fclose( $lock );
+			}
+		}
+
+		return $fees;
+	}
+
+	/** Get the stored fee when it may still be used. */
+	private function get_valid_fee_cache( int $person_id, string $season ): ?array {
+		$cached = FeeServices::person_context()->meta( $person_id, $this->get_fee_cache_meta_key( $season ) );
+		if ( empty( $cached ) || ! is_array( $cached ) || $this->is_cache_stale( $person_id, $cached ) ) {
+			return null;
+		}
+		$cached['from_cache'] = true;
+		return $cached;
+	}
+
+	/** Calculate a fee using lid-sinds for the pro-rata part (PRO-04 fix). */
+	private function calculate_fresh_fee( int $person_id, string $season ): ?array {
+		$context   = FeeServices::person_context();
+		$lid_sinds = $context->field( $person_id, 'lid_sinds' );
+		$result    = ( $this->full_fee_calculator )( $person_id, $lid_sinds ?: null, $season );
+		if ( $result !== null ) {
+			// Former member flag for diagnostics.
+			$result['is_former_member'] = (bool) $context->field( $person_id, 'former_member' );
+		}
 		return $result;
 	}
 
@@ -270,7 +358,7 @@ class FeeCache {
 			return false;
 		}
 
-		$work_history ??= \Rondo\Fields\Fields::get_for_post( $person_id, 'work_history' );
+		$work_history ??= FeeServices::person_context()->field( $person_id, 'work_history' );
 		if ( ! is_array( $work_history ) ) {
 			return false;
 		}
@@ -313,26 +401,9 @@ class FeeCache {
 	 * @return int Number of caches cleared.
 	 */
 	public function clear_all_fee_caches( string $season ): int {
-		$meta_key = $this->get_fee_cache_meta_key( $season );
-		$cleared  = 0;
-
-		$query = new \WP_Query(
-			[
-				'post_type'      => 'person',
-				'posts_per_page' => -1,
-				'fields'         => 'ids',
-				'no_found_rows'  => true,
-			]
+		return NativeFieldStorage::replace_derived_post_meta(
+			$this->get_fee_cache_meta_key( $season ),
+			FeeServices::family_grouping()->all_person_ids()
 		);
-
-		if ( ! empty( $query->posts ) ) {
-			foreach ( $query->posts as $person_id ) {
-				if ( delete_post_meta( $person_id, $meta_key ) ) {
-					++$cleared;
-				}
-			}
-		}
-
-		return $cleared;
 	}
 }

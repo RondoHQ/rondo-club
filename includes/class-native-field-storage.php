@@ -99,6 +99,44 @@ final class NativeFieldStorage {
 		return $meta;
 	}
 
+	/**
+	 * Replace one derived, single-value key for many posts in at most three statements.
+	 *
+	 * Only for values the theme can recalculate: the per-row metadata hooks do not run.
+	 * An interruption between the statements leaves the value missing, never wrong.
+	 *
+	 * @param int[]           $ids    Posts whose current value is removed.
+	 * @param array<int,mixed> $values New values keyed by post ID, unslashed like update_post_meta() does.
+	 * @return int Number of removed rows.
+	 */
+	public static function replace_derived_post_meta( string $key, array $ids, array $values = [] ): int {
+		global $wpdb;
+		$removed = 0;
+		// phpcs:disable WordPress.DB.PreparedSQLPlaceholders,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery
+		foreach ( array_chunk( $ids, 1000 ) as $chunk ) {
+			$slots = implode( ',', array_fill( 0, count( $chunk ), '%d' ) );
+			// Delete by primary key, so concurrent writes to other fields are never locked out.
+			$rows = $wpdb->get_col( $wpdb->prepare( "SELECT meta_id FROM {$wpdb->postmeta} WHERE meta_key = %s AND post_id IN ($slots)", array_merge( [ $key ], $chunk ) ) );
+			if ( $rows ) {
+				$removed += (int) $wpdb->query( "DELETE FROM {$wpdb->postmeta} WHERE meta_id IN (" . implode( ',', array_map( 'intval', $rows ) ) . ')' );
+			}
+			$insert = [];
+			foreach ( array_intersect_key( $values, array_flip( $chunk ) ) as $id => $value ) {
+				array_push( $insert, $id, $key, maybe_serialize( wp_unslash( $value ) ) );
+			}
+			if ( $insert ) {
+				$slots = implode( ',', array_fill( 0, count( $insert ) / 3, '(%d,%s,%s)' ) );
+				$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->postmeta} (post_id, meta_key, meta_value) VALUES $slots", $insert ) );
+			}
+			if ( $rows || $insert ) {
+				wp_cache_delete_multiple( $chunk, 'post_meta' );
+			}
+		}
+		// phpcs:enable
+		wp_cache_set_posts_last_changed();
+		return $removed;
+	}
+
 	/** @return mixed */
 	public static function read_post( int $post_id, array $definition, ?array $meta = null ) {
 		// Numbered repeaters can involve dozens of keys for a single field.
