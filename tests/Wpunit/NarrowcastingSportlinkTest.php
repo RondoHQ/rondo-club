@@ -27,6 +27,7 @@ class NarrowcastingSportlinkTest extends RondoTestCase {
 		delete_option( 'rondo_narrowcasting_matchday_cache' );
 		delete_transient( 'rondo_narrowcasting_matchday_refresh_lock' );
 		delete_transient( 'rondo_narrowcasting_manual_refresh_lock' );
+		delete_transient( 'rondo_narrowcasting_sportlink_backoff' );
 		parent::tear_down();
 	}
 
@@ -345,7 +346,7 @@ class NarrowcastingSportlinkTest extends RondoTestCase {
 		$service = $this->service_with_feeds_expiring_in( 60 );
 		$calls   = $this->count_sportlink_calls(
 			static function () use ( $service ): void {
-				$service->run_scheduled_refresh();
+				$service->run_scheduled_refresh( new DateTimeImmutable( 'today 07:00', wp_timezone() ) );
 			}
 		);
 		$this->assertSame( 3, $calls );
@@ -448,5 +449,32 @@ class NarrowcastingSportlinkTest extends RondoTestCase {
 			];
 		};
 		add_filter( 'pre_http_request', $this->http_filter, 10, 3 );
+	}
+
+	public function test_overnight_cron_only_refreshes_expired_feeds(): void {
+		$service = $this->service_with_feeds_expiring_in( 60 );
+		$run     = static fn() => $service->run_scheduled_refresh( new DateTimeImmutable( 'today 23:00', wp_timezone() ) );
+		$this->assertSame( 0, $this->count_sportlink_calls( $run ) );
+		$this->age_feeds( 90 );
+		$this->assertSame( 3, $this->count_sportlink_calls( $run ) );
+	}
+
+	public function test_rate_limit_stops_current_refresh_and_defers_next_refresh(): void {
+		$service = $this->service_with_feeds_expiring_in( 60 );
+		$limit   = static fn() => [
+			'response' => [ 'code' => 429 ],
+			'headers'  => [ 'retry-after' => '900' ],
+			'body'     => '',
+		];
+		add_filter( 'pre_http_request', $limit, 20 );
+		try {
+			$refresh = static fn() => $service->refresh( true );
+			$this->assertSame( 1, $this->count_sportlink_calls( $refresh ) );
+			$this->assertSame( 0, $this->count_sportlink_calls( $refresh ) );
+		} finally {
+			remove_filter( 'pre_http_request', $limit, 20 );
+		}
+		delete_transient( 'rondo_narrowcasting_sportlink_backoff' );
+		$this->assertSame( 3, $this->count_sportlink_calls( $refresh ) );
 	}
 }
