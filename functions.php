@@ -290,6 +290,7 @@ function rondo_init() {
 	new \Rondo\Surveys\PublicSurveyPage();
 	new Taxonomies();
 	new \Rondo\Fields\FieldSchema();
+	\Rondo\Fields\MetaDefaults::register();
 	new AbilityRegistrar();
 	new FormerMemberWorkHistory();
 	\Rondo\People\PersonAggregates::register_hooks();
