@@ -273,9 +273,10 @@ class FeeCalculator {
 			);
 		}
 
-		// Try stored meta first (fast path)
-		$stored_rate     = $this->person_context->meta( $person_id, '_family_discount_rate' );
-		$stored_position = $this->person_context->meta( $person_id, '_family_discount_position' );
+		// Try stored meta first (fast path). It holds the positions of the current season.
+		$is_current      = $season === null || $season === SeasonKey::current();
+		$stored_rate     = $is_current ? $this->person_context->meta( $person_id, '_family_discount_rate' ) : '';
+		$stored_position = $is_current ? $this->person_context->meta( $person_id, '_family_discount_position' ) : '';
 
 		if ( $stored_rate !== '' && $stored_position !== '' ) {
 			$discount_rate   = (float) $stored_rate;

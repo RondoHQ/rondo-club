@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Recalculate all membership fees after a change to fee categories, family discount or entry discount. Previously the old amounts stayed until someone clicked "Herbereken alle contributies".
+- Settings or a recalculation for next season no longer change the family discounts of the current season.
 - Save the capability matrix, a new custom role and role upgrades in one write instead of thousands. A save takes well under a second, and other users no longer briefly lose or gain rights while it runs. A save that fails now says so and leaves every role unchanged.
 - "Herberekenen" by a user who only sees part of the members now also replaces the fees of the others, whose family positions it already recalculated.
 - The background job that recalculates all membership fees now covers every member. It runs without a signed-in user, so access control hid everyone and it calculated no fees at all.
