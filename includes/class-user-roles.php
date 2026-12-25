@@ -633,6 +633,19 @@ class UserRoles {
 			return true;
 		}
 
+		// Serialize the read, mutation and write across PHP workers on this site.
+		$lock = \Rondo\Finance\MolliePaymentLinks::acquire( 'roles-' . get_current_blog_id() );
+		if ( ! $lock ) {
+			return false;
+		}
+		try {
+			return self::store_role_changes( $wp_roles, $changes );
+		} finally {
+			fclose( $lock );
+		}
+	}
+
+	private static function store_role_changes( \WP_Roles $wp_roles, callable $changes ): bool {
 		$current = self::read_stored_roles( $wp_roles );
 		if ( $current && is_array( $current ) && $current !== $wp_roles->roles ) {
 			$wp_roles->for_site( $wp_roles->get_site_id() );
@@ -647,6 +660,12 @@ class UserRoles {
 		try {
 			$changes();
 			$wp_roles->use_db = true;
+
+			// A plugin may write roles outside this lock. Do not overwrite its change.
+			$latest = self::read_stored_roles( $wp_roles );
+			if ( $latest !== $current && $latest !== $wp_roles->roles ) {
+				return false;
+			}
 
 			// update_option() also answers false when another request just stored the same roles.
 			$stored = $wp_roles->roles === $roles
