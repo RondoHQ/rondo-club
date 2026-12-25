@@ -83,6 +83,7 @@ final class ActivationLog {
 				'post_type'   => self::POST_TYPE,
 				'post_status' => 'private',
 				'post_title'  => sprintf( 'Activatie mislukt: %s', $title ),
+				'post_name'   => wp_generate_uuid4(),
 			],
 			true
 		);

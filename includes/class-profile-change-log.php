@@ -99,6 +99,7 @@ final class ProfileChangeLog {
 				'post_status' => 'private',
 				'post_author' => $actor_id,
 				'post_title'  => self::type_label( $type ),
+				'post_name'   => wp_generate_uuid4(),
 			],
 			true
 		);

@@ -168,6 +168,7 @@ final class Foundation {
 						'post_status' => 'private',
 						'post_parent' => $person_id,
 						'post_title'  => 'Onboardingronde',
+						'post_name'   => wp_generate_uuid4(),
 						'meta_input'  => [
 							'_onboarding_key'        => $key,
 							'_onboarding_due'        => $due,
