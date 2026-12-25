@@ -16,7 +16,7 @@ class TeamMatches {
 	private const DURATION_VERSION = 1;
 
 	/** Longest a stored schedule may be shown while the newest one is being fetched. */
-	private const STORED_MAX_AGE = DAY_IN_SECONDS;
+	private const STORED_MAX_AGE = 6 * HOUR_IN_SECONDS;
 
 	/** Planned elapsed minutes, including maximum KNVB breaks (2026/27 rules). */
 	public static function duration_minutes( array $team, array $directory ): ?int {
