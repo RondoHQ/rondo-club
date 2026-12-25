@@ -242,4 +242,17 @@ class RoleStorageTest extends RondoTestCase {
 		$this->assertSame( [], $writes );
 		$this->assertFalse( wp_roles()->use_db );
 	}
+
+	public function test_a_concurrent_external_role_edit_is_not_overwritten(): void {
+		$other = $this->stored();
+		$other['administrator']['capabilities']['external_test'] = true;
+		$saved = UserRoles::change_roles(
+			static function () use ( $other ) {
+				get_role( 'administrator' )->add_cap( 'our_test' );
+				update_option( wp_roles()->role_key, $other );
+			}
+		);
+		$this->assertFalse( $saved );
+		$this->assertSame( $other, $this->stored() );
+	}
 }
