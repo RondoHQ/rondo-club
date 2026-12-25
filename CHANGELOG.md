@@ -28,15 +28,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Recalculate all membership fees after a change to fee categories, family discount or entry discount. Previously the old amounts stayed until someone clicked "Herbereken alle contributies".
+- Settings or a recalculation for next season no longer change the family discounts of the current season.
 - Save the capability matrix, a new custom role and role upgrades in one write instead of thousands. A save takes well under a second, and other users no longer briefly lose or gain rights while it runs. A save that fails now says so and leaves every role unchanged.
 - "Herberekenen" by a user who only sees part of the members now also replaces the fees of the others, whose family positions it already recalculated.
 - The background job that recalculates all membership fees now covers every member. It runs without a signed-in user, so access control hid everyone and it calculated no fees at all.
 - Keep keyboard focus on a checkbox after ticking a row in Nog te factureren or Facturen.
+- Show everyone exactly once when paging through or exporting the people list. People with the same name or sort value could be skipped or appear on two pages.
 - Pages no longer keep loading when a connection silently dies: reads without an answer are sent once more after 10 seconds (60 seconds for slow reports and exports), and a page whose code never arrives reloads once.
 - Opening a profile on a slow connection no longer reloads while its files are still downloading.
 - Keep a slow read alive if a parallel retry fails and stop waiting after a further timeout.
 - Load the small version of member photos in people lists, team and committee pages, search, tasks and volunteer overviews. Photo addresses were encoded for HTML inside JSON, so browsers dropped the requested size and downloaded every original.
 - Keep all parameters in feedback and website links that contain an ampersand.
+- Let only one request at a time change the same shift or work on volunteer proposals. Simultaneous requests could both pass the lock.
 
 ## [35.194.4] - 2026-12-24
 

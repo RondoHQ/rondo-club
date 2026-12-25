@@ -785,6 +785,7 @@ export default function FeeCategorySettings({
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['membership-fee-settings'] });
+      queryClient.invalidateQueries({ queryKey: ['fees'] });
     },
   });
 
@@ -816,6 +817,7 @@ export default function FeeCategorySettings({
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['membership-fee-settings'] });
+      queryClient.invalidateQueries({ queryKey: ['fees'] });
     },
   });
 
@@ -847,6 +849,7 @@ export default function FeeCategorySettings({
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['membership-fee-settings'] });
+      queryClient.invalidateQueries({ queryKey: ['fees'] });
     },
   });
 
@@ -870,6 +873,7 @@ export default function FeeCategorySettings({
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['membership-fee-settings'] });
+      queryClient.invalidateQueries({ queryKey: ['fees'] });
     },
   });
 
@@ -1312,7 +1316,7 @@ export default function FeeCategorySettings({
             )}
           </button>
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            Wist alle caches en berekent familiekortingen en contributies opnieuw.
+            Na het opslaan van instellingen gebeurt dit vanzelf. Gebruik deze knop om alles nu opnieuw te berekenen.
           </p>
         </div>
       )}

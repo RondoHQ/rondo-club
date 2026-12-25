@@ -128,4 +128,11 @@ abstract class RondoTestCase extends WPTestCase {
 		$defaults = [ 'role' => 'rondo_user' ];
 		return self::factory()->user->create( array_merge( $defaults, $args ) );
 	}
+
+	/** Hold a lock as another process would. Close the returned connection to release it. */
+	protected function holdLockElsewhere( string $name ): \wpdb {
+		$other = new \wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$this->assertSame( '1', $other->get_var( $other->prepare( 'SELECT GET_LOCK(%s, 0)', \Rondo\Core\DatabaseLock::key( $name ) ) ) );
+		return $other;
+	}
 }

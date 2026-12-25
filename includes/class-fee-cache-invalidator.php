@@ -71,9 +71,6 @@ class FeeCacheInvalidator {
 		add_action( 'updated_post_meta', [ $this, 'log_contributie_exclusion_toggle' ], 10, 4 );
 		add_action( 'deleted_post_meta', [ $this, 'log_contributie_exclusion_toggle' ], 10, 4 );
 
-		// Settings changes affect all people - trigger bulk recalculation
-		add_action( 'update_option_rondo_membership_fees', [ $this, 'schedule_bulk_recalculation' ], 10, 2 );
-
 		// Cron hook for background recalculation
 		add_action( 'rondo_recalculate_all_fees', [ $this, 'recalculate_all_fees_background' ] );
 	}
@@ -401,24 +398,20 @@ class FeeCacheInvalidator {
 	}
 
 	/**
-	 * Schedule bulk recalculation when fee settings change
+	 * Replace every stored fee of a season after its settings changed.
 	 *
-	 * Uses wp_schedule_single_event to avoid timeouts with large member counts.
+	 * Fees are recalculated on the next read, or by the scheduled job when nobody
+	 * looks at them first. That job also replaces a fee that another request still
+	 * calculated from the old settings.
 	 *
-	 * @param mixed $old_value The old option value.
-	 * @param mixed $new_value The new option value.
+	 * @param string $season The season whose settings changed.
 	 */
-	public function schedule_bulk_recalculation( $old_value, $new_value ) {
-		$season = SeasonKey::current();
-
-		// Clear all caches and family discount meta immediately
-		$cleared = $this->fee_cache->clear_all_fee_caches( $season );
-		$this->family_grouping->clear_all_family_discount_meta();
-
-		// Schedule background recalculation (10 seconds from now)
+	public function schedule_bulk_recalculation( string $season ): void {
 		if ( ! wp_next_scheduled( 'rondo_recalculate_all_fees', [ $season ] ) ) {
 			wp_schedule_single_event( time() + 10, 'rondo_recalculate_all_fees', [ $season ] );
 		}
+
+		$cleared = $this->clear_season( $season );
 
 		// Log for debugging
 		error_log(
@@ -428,6 +421,20 @@ class FeeCacheInvalidator {
 				$season
 			)
 		);
+	}
+
+	/**
+	 * Remove the stored fees of a season, and the family positions they are based on.
+	 *
+	 * @param string $season The season key.
+	 * @return int Number of fees cleared.
+	 */
+	public function clear_season( string $season ): int {
+		$cleared = $this->fee_cache->clear_all_fee_caches( $season );
+		if ( $season === SeasonKey::current() ) {
+			$this->family_grouping->clear_all_family_discount_meta();
+		}
+		return $cleared;
 	}
 
 	/**
@@ -443,8 +450,11 @@ class FeeCacheInvalidator {
 	}
 
 	private function rebuild_season( $season ): void {
-		// Recalculate all family positions first (single pass over all persons)
-		$positions_updated = $this->family_grouping->recalculate_all_family_positions( $season );
+		// Recalculate all family positions first (single pass over all persons).
+		// They are stored for the current season only.
+		$positions_updated = $season === SeasonKey::current()
+			? $this->family_grouping->recalculate_all_family_positions( $season )
+			: 0;
 
 		error_log(
 			sprintf(

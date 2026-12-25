@@ -3066,6 +3066,10 @@ class People extends Base {
 				}
 		}
 
+		// People can share every value above. Without a unique last column MySQL may
+		// order them differently per page, which skips some and repeats others.
+		$order_clause .= ', p.ID ASC';
+
 		// Combine clauses
 		$join_sql  = implode( ' ', $join_clauses );
 		$where_sql = implode( ' AND ', $where_clauses );

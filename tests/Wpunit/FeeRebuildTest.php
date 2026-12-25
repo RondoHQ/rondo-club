@@ -338,4 +338,75 @@ class FeeRebuildTest extends RondoTestCase {
 		$this->assertFalse( metadata_exists( 'post', $id, $this->key ) );
 		$this->assertTrue( FeeCache::with_rebuild_lock( static fn() => true ) );
 	}
+
+	/** Save settings the way the settings page does. */
+	private function save_settings( array $settings, string $season ): void {
+		$request = new \WP_REST_Request( 'POST', '/rondo/v1/membership-fees/settings' );
+		$request->set_body_params( $settings + [ 'season' => $season ] );
+		$this->assertSame( 200, $this->server->dispatch( $request )->get_status() );
+	}
+
+	private function fee( int $id, string $season ): float {
+		FeeServices::reset();
+		return (float) FeeServices::fee_cache()->get_fee_for_person_cached( $id, $season )['final_fee'];
+	}
+
+	public function test_saving_settings_replaces_stored_fees(): void {
+		$season = SeasonKey::current();
+		$eldest = $this->member( 'Onder 17', '12' );
+		$second = $this->member( 'Onder 10', '12' );
+		( new FeeCacheInvalidator() )->recalculate_all_fees_background( $season );
+		$this->assertSame( [ 180.0, 75.0 ], [ $this->fee( $eldest, $season ), $this->fee( $second, $season ) ] );
+
+		$categories                     = FeeServices::settings()->get_categories_for_season( $season );
+		$categories['pupil']['amount']  = 120;
+		$categories['junior']['amount'] = 200;
+		$this->save_settings( [ 'categories' => $categories ], $season );
+		$this->assertSame( [ 200.0, 90.0 ], [ $this->fee( $eldest, $season ), $this->fee( $second, $season ) ] );
+
+		$discount = [
+			'second_child_percent' => 50,
+			'third_child_percent'  => 50,
+		];
+		$this->save_settings( [ 'family_discount' => $discount ], $season );
+		$this->assertSame( 60.0, $this->fee( $second, $season ) );
+		$this->assertNotFalse( wp_next_scheduled( 'rondo_recalculate_all_fees', [ $season ] ) );
+
+		do_action( 'rondo_recalculate_all_fees', $season );
+		$this->assertSame( [ 200.0, 60.0 ], [ $this->fee( $eldest, $season ), $this->fee( $second, $season ) ] );
+	}
+
+	public function test_saving_unchanged_settings_keeps_stored_fees(): void {
+		$season = SeasonKey::current();
+		$id     = $this->member( 'Onder 10', '12' );
+		$this->fee( $id, $season );
+		$stored = get_post_meta( $id, $this->key, true );
+		$this->save_settings( [ 'categories' => FeeServices::settings()->get_categories_for_season( $season ) ], $season );
+		$this->assertNotEmpty( $stored );
+		$this->assertSame( $stored, get_post_meta( $id, $this->key, true ) );
+		$this->assertFalse( wp_next_scheduled( 'rondo_recalculate_all_fees', [ $season ] ) );
+	}
+
+	public function test_settings_of_next_season_do_not_change_current_fees(): void {
+		$season = SeasonKey::current();
+		$next   = SeasonKey::next();
+		$this->member( 'Onder 17', '12' );
+		$second = $this->member( 'Onder 10', '12' );
+		( new FeeCacheInvalidator() )->recalculate_all_fees_background( $season );
+		FeeServices::settings()->save_categories_for_season( FeeServices::settings()->get_categories_for_season( $season ), $next );
+		$this->assertSame( 75.0, $this->fee( $second, $next ) );
+
+		$discount = [
+			'second_child_percent' => 40,
+			'third_child_percent'  => 50,
+		];
+		$this->save_settings( [ 'family_discount' => $discount ], $next );
+		do_action( 'rondo_recalculate_all_fees', $next );
+		$this->assertSame( 60.0, $this->fee( $second, $next ) );
+
+		// The current fee is also right when it has to be calculated again.
+		$this->assertSame( 75.0, $this->fee( $second, $season ) );
+		FeeServices::fee_cache()->clear_fee_cache( $second, $season );
+		$this->assertSame( 75.0, $this->fee( $second, $season ) );
+	}
 }

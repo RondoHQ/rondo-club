@@ -438,25 +438,31 @@ class Fees extends Base {
 			);
 		}
 
+		$changed = false;
+
 		// Save categories for the specified season (if provided)
 		if ( $categories !== null ) {
-			FeeServices::settings()->save_categories_for_season( $categories, $season );
+			$changed = FeeServices::settings()->save_categories_for_season( $categories, $season );
 		}
 
 		// Save family discount config (if provided)
 		if ( $family_discount !== null ) {
-			FeeServices::settings()->save_family_discount_config(
+			$changed = FeeServices::settings()->save_family_discount_config(
 				[
 					'second_child_percent' => (float) ( $family_discount['second_child_percent'] ?? 25 ),
 					'third_child_percent'  => (float) ( $family_discount['third_child_percent'] ?? 50 ),
 				],
 				$season
-			);
+			) || $changed;
 		}
 
 		// Save entry discount config (if provided)
 		if ( $entry_discount !== null ) {
-			FeeServices::settings()->save_entry_discount_config( $entry_discount, $season );
+			$changed = FeeServices::settings()->save_entry_discount_config( $entry_discount, $season ) || $changed;
+		}
+
+		if ( $changed ) {
+			( new \Rondo\Fees\FeeCacheInvalidator() )->schedule_bulk_recalculation( $season );
 		}
 
 		// Return updated settings for both seasons
@@ -535,6 +541,8 @@ class Fees extends Base {
 		// Copy entry discount config
 		$source_entry_discount = FeeServices::settings()->get_entry_discount_config( $from_season );
 		FeeServices::settings()->save_entry_discount_config( $source_entry_discount, $to_season );
+
+		( new \Rondo\Fees\FeeCacheInvalidator() )->schedule_bulk_recalculation( $to_season );
 
 		// Return updated settings for both seasons
 		$current_season = SeasonKey::current();
@@ -1206,11 +1214,10 @@ class Fees extends Base {
 		}
 
 		// Clear all caches and family discount meta
-		$cleared = FeeServices::fee_cache()->clear_all_fee_caches( $season );
-		FeeServices::family_grouping()->clear_all_family_discount_meta();
+		$invalidator = new \Rondo\Fees\FeeCacheInvalidator();
+		$cleared     = $invalidator->clear_season( $season );
 
 		// Run recalculation synchronously
-		$invalidator = new \Rondo\Fees\FeeCacheInvalidator();
 		$invalidator->recalculate_all_fees_background( $season );
 
 		return rest_ensure_response(
