@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-GROUP_COUNT = 3
+GROUP_COUNT = 4
 
 
 def split_tests(files, durations, count=GROUP_COUNT):

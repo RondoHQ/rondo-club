@@ -115,12 +115,13 @@ jobs:
   php-tests:
     needs: check-plan
     if: needs.check-plan.outputs.reuse != 'true'
-    name: PHP tests (group ${{ matrix.group }}/3)
+    name: PHP tests (group ${{ matrix.group }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        group: [1, 2, 3]
+        # Keep in step with GROUP_COUNT in tests/ci/split_php_tests.py.
+        group: [1, 2, 3, 4]
     services:
       mysql:
         # SQLite is not usable here: the codebase compares meta with
@@ -198,6 +199,11 @@ jobs:
         run: |
           python3 tests/python/test_ci_test_groups.py
           python3 tests/ci/split_php_tests.py --group "${{ matrix.group }}"
+
+      - name: Skip waiting for disk writes in the throwaway test database
+        run: >-
+          docker exec "${{ job.services.mysql.id }}" mysql -uroot -prondo
+          -e "SET GLOBAL innodb_flush_log_at_trx_commit=0; SET GLOBAL sync_binlog=0;"
 
       - name: Run the test suite without field plugins
         env:
