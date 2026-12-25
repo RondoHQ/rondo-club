@@ -314,7 +314,7 @@ export default function Facturen() {
   const columns = useMemo(() => {
     const checkboxCol = {
       id: '_select',
-      header: ({ table }) => {
+      header: ({ table, selectedIds }) => {
         const visibleDraftIds = table.getFilteredRowModel().rows
           .filter((row) => row.original.status === 'draft')
           .map((row) => row.original.id);
@@ -339,9 +339,8 @@ export default function Facturen() {
           </button>
         );
       },
-      cell: ({ row }) => {
+      cell: ({ row, isSelected }) => {
         if (row.original.status !== 'draft') return null;
-        const isSelected = selectedIds.has(row.original.id);
         return (
           <button
             onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleSelect(row.original.id); }}
@@ -589,7 +588,7 @@ export default function Facturen() {
         meta: { className: 'w-10 !px-2 text-center' },
       }] : []),
     ];
-  }, [selectedIds, toggleSelect, handleSelectAll, canEditFinancieel]);
+  }, [toggleSelect, handleSelectAll, canEditFinancieel]);
 
   const rowClassName = useCallback((rowData) => {
     if (selectedIds.has(rowData.id)) {
@@ -785,6 +784,7 @@ export default function Facturen() {
           onFilterChange={handleFilterChange}
           onClearFilters={handleClearFilters}
           rowClassName={rowClassName}
+          selectedIds={selectedIds}
           toolbarEnd={({ filteredRows }) => (
             <div className="flex items-center gap-2">
               <button
