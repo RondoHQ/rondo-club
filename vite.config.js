@@ -162,6 +162,11 @@ export default defineConfig({
     // Generate manifest for WordPress to read
     manifest: true,
 
+    // Files import each other by a fixed name; dist/importmap.json maps those
+    // names to the hashed files, so editing one file does not rename the files
+    // that import it. functions.php must print this map, or the app cannot start.
+    chunkImportMap: true,
+
     // Entry point
     rollupOptions: {
       input: resolve(__dirname, 'src/main.jsx'),

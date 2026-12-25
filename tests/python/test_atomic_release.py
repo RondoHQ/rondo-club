@@ -157,6 +157,56 @@ class AtomicReleaseTests(unittest.TestCase):
         self.assertEqual(self.live.resolve(), self.old)
         self.action('rollback', 'missing-asset')
 
+    def test_import_map_must_belong_to_the_build_that_uses_it(self):
+        base = '/wp-content/themes/rondo-club/dist/assets/'
+
+        def build(hashed, imported, mapping=None):
+            shutil.rmtree(self.source / 'dist')
+            (self.source / 'dist/assets').mkdir(parents=True)
+            (self.source / 'dist/assets/main.js').write_text(f'import"./{imported}";import(`./{imported}`)')
+            (self.source / f'dist/assets/{hashed}').write_text('// vendor')
+            (self.source / 'dist/manifest.json').write_text(json.dumps({
+                'main': {'file': 'assets/main.js'}, 'vendor': {'file': f'assets/{hashed}'}}))
+            (self.source / 'dist/.asset-inventory.json').write_text(json.dumps(['main.js', hashed]))
+            if mapping is not None:
+                (self.source / 'dist/importmap.json').write_text(mapping)
+
+        def mapped(hashed):
+            return json.dumps({'imports': {base + 'vendor-fixedkey.js': base + hashed}})
+
+        def refused(identifier):
+            self.stage(identifier)
+            before = self.live.resolve()
+            with self.assertRaises(ValueError):
+                self.action('prepare', identifier)
+            self.assertEqual(self.live.resolve(), before)
+            self.action('rollback', identifier)
+
+        def deployed(identifier):
+            self.stage(identifier)
+            self.action('prepare', identifier)
+            self.action('activate', identifier)
+            self.assertEqual(self.live.resolve(), self.candidate(identifier))
+
+        build('vendor-aaaaaaaa.js', 'vendor-fixedkey.js')
+        refused('missing')
+        build('vendor-aaaaaaaa.js', 'vendor-fixedkey.js', '{"imports":')
+        refused('corrupt')
+        build('vendor-aaaaaaaa.js', 'vendor-fixedkey.js', mapped('vendor-bbbbbbbb.js'))
+        refused('wrong-target')
+        build('vendor-aaaaaaaa.js', 'vendor-fixedkey.js', mapped('vendor-aaaaaaaa.js'))
+        deployed('first-map')
+
+        # The archive leaves its map out, so the previous release's map is still in the candidate.
+        build('vendor-bbbbbbbb.js', 'vendor-fixedkey.js')
+        refused('inherited')
+
+        # Back to a build that does not use a map, and forward again.
+        build('vendor-cccccccc.js', 'vendor-cccccccc.js')
+        deployed('without-map')
+        build('vendor-bbbbbbbb.js', 'vendor-fixedkey.js', mapped('vendor-bbbbbbbb.js'))
+        deployed('second-map')
+
     def test_failed_health_check_can_restore_previous_release_without_breaking_new_tabs(self):
         self.action('prepare')
         self.action('activate')

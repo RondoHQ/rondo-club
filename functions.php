@@ -774,6 +774,19 @@ JS
 }
 
 /**
+ * Tell the browser which hashed file belongs to each name the build imports.
+ * Without this map the app cannot start, so the release check requires it.
+ *
+ * @param string $path Import map written by the build. Builds made before it was used have none.
+ */
+function rondo_print_import_map( string $path = RONDO_THEME_DIR . '/dist/importmap.json' ): void {
+	$map = is_readable( $path ) ? wp_json_file_decode( $path, [ 'associative' => true ] ) : null;
+	if ( ! empty( $map['imports'] ) && is_array( $map['imports'] ) ) {
+		wp_print_inline_script_tag( wp_json_encode( $map, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES ), [ 'type' => 'importmap' ] );
+	}
+}
+
+/**
  * Enqueue scripts and styles
  */
 function rondo_theme_enqueue_assets() {
@@ -807,6 +820,10 @@ function rondo_theme_enqueue_assets() {
 			}
 
 			if ( isset( $main_js['file'] ) ) {
+				// Must come before the first modulepreload: older browsers ignore a later map.
+				// Not priority 1, because this function itself runs during that priority.
+				add_action( 'wp_head', 'rondo_print_import_map', 2, 0 );
+
 				// Discover the route together with its shell, before the entry module runs.
 				$profile = is_user_logged_in() && rondo_profile_id();
 				$modules = rondo_initial_modules( $manifest, $profile );
