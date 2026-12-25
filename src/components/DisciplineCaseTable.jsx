@@ -161,7 +161,7 @@ export default function DisciplineCaseTable({
   const sortedCases = useMemo(() => {
     if (!cases) return [];
     return [...cases].sort((a, b) => {
-      let cmp = 0;
+      let cmp;
       const fieldsA = a.fields || {};
       const fieldsB = b.fields || {};
 
