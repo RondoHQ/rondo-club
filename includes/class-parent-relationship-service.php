@@ -684,6 +684,7 @@ final class ParentRelationshipService {
 
 	/** @return int[] */
 	private function find_people_by_email( string $email ): array {
+		$needle     = strtolower( trim( $email ) );
 		$person_ids = get_posts(
 			[
 				'post_type'      => 'person',
@@ -691,10 +692,25 @@ final class ParentRelationshipService {
 				'posts_per_page' => -1,
 				'fields'         => 'ids',
 				'no_found_rows'  => true,
+				// Of people created at the same moment, the oldest record is reported first.
+				'orderby'        => [
+					'date' => 'DESC',
+					'ID'   => 'ASC',
+				],
+				// Broad preselection; the exact comparison is below. Plugins can supply
+				// values that are not in the database, so then everyone is checked.
+				'meta_query'     => has_filter( 'get_post_metadata' ) ? [] : [
+					[
+						'key'         => [ 'email_1', 'email_2' ],
+						'compare_key' => 'IN',
+						'value'       => $needle,
+						'compare'     => 'LIKE',
+					],
+				],
 			]
 		);
-		$needle     = strtolower( trim( $email ) );
-		$matches    = [];
+		_prime_post_caches( $person_ids, false );
+		$matches = [];
 		foreach ( $person_ids as $person_id ) {
 			if ( $this->person_email( (int) $person_id ) === $needle ) {
 				$matches[] = (int) $person_id;

@@ -41,6 +41,26 @@ final class RepeaterKeys {
 		] + $comparison;
 	}
 
+	/**
+	 * Preselect posts whose repeater may point at an ID; callers still check the decoded rows.
+	 * Any value that is not a plain number passes, including a repeater stored as one array.
+	 * Returns no condition when a plugin can supply values that are not in the database.
+	 */
+	public static function reference_query( string $name, string $field, int $id ): array {
+		if ( has_filter( 'get_post_metadata' ) ) {
+			return [];
+		}
+		$keys = self::keys( $name, $field );
+		return [
+			[
+				'key'         => $keys ? [ $name, ...$keys ] : "^{$name}(_[0-9]+_{$field})?$",
+				'compare_key' => $keys ? 'IN' : 'REGEXP',
+				'value'       => "^0*{$id}$|[^0-9]",
+				'compare'     => 'REGEXP',
+			],
+		];
+	}
+
 	public static function teams( array $ids ): array {
 		return self::clause(
 			'work_history',
