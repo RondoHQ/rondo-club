@@ -62,8 +62,17 @@ class KaderlijstCacheTest extends RondoTestCase {
 			'The optimized field reader must preserve the existing REST wire payload.'
 		);
 
-		// Bypass the domain field hook to prove the second request is a cache hit.
-		update_post_meta( $person_id, 'first_name', 'Na cache' );
+		// Bypass every write hook to prove the second request is a cache hit.
+		global $wpdb;
+		$wpdb->update(
+			$wpdb->postmeta,
+			[ 'meta_value' => 'Na cache' ],
+			[
+				'post_id'  => $person_id,
+				'meta_key' => 'first_name',
+			]
+		);
+		wp_cache_delete( $person_id, 'post_meta' );
 		$cached = $this->people();
 		$this->assertSame( 'Voor cache', $this->person_fields( $cached, $person_id )['first_name'] );
 
