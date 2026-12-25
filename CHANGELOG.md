@@ -5,13 +5,6 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Fixed
-
-- Load the small version of member photos in people lists, team and committee pages, search, tasks and volunteer overviews. Photo addresses were encoded for HTML inside JSON, so browsers dropped the requested size and downloaded every original.
-- Keep all parameters in feedback and website links that contain an ampersand.
-
 ## [35.194.4] - 2026-12-24
 
 ### Changed
