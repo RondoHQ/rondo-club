@@ -439,6 +439,10 @@ class FeeCacheInvalidator {
 	 * @param string $season The season key.
 	 */
 	public function recalculate_all_fees_background( $season ) {
+		FeeCache::with_rebuild_lock( fn() => $this->rebuild_season( $season ) );
+	}
+
+	private function rebuild_season( $season ): void {
 		// Recalculate all family positions first (single pass over all persons)
 		$positions_updated = $this->family_grouping->recalculate_all_family_positions( $season );
 
