@@ -1557,6 +1557,21 @@ function rondo_theme_cleanup_head() {
 add_action( 'init', 'rondo_theme_cleanup_head' );
 
 /**
+ * Leave WordPress's block, classic-theme and global styles out of the app page.
+ *
+ * The React app renders no blocks and brings its own CSS. Only index.php calls
+ * this, so login, wp-admin and other PHP-rendered pages keep their styles. The
+ * two core rules that did affect the app now live in src/index.css.
+ */
+function rondo_shell_skip_block_styles(): void {
+	remove_action( 'wp_enqueue_scripts', 'wp_common_block_scripts_and_styles' );
+	remove_action( 'wp_enqueue_scripts', 'wp_enqueue_classic_theme_styles' );
+	remove_action( 'wp_enqueue_scripts', 'wp_enqueue_global_styles' );
+	remove_action( 'wp_footer', 'wp_enqueue_global_styles', 1 );
+	remove_action( 'wp_head', 'wp_print_font_faces', 50 );
+}
+
+/**
  * Reset VOG tracking fields when datum-vog is updated
  *
  * When a new VOG date is set, clear the email sent and Justis submitted
