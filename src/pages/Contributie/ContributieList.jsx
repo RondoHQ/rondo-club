@@ -396,7 +396,7 @@ export function ContributieList({ onlyMismatch = false }) {
     });
   }, [filteredMembers, data?.categories, sortField, sortOrder]);
 
-  const { visibleRows, spacer } = useProgressiveRows(
+  const { visibleRows, spacer, searchCaption } = useProgressiveRows(
     sortedMembers,
     JSON.stringify([sortField, sortOrder, isForecast, onlyMismatch, firstNameFilter, lastNameFilter, categoryFilter, leeftijdsgroepFilter, familyDiscountFilter, prorataFilter]),
   );
@@ -522,6 +522,7 @@ export function ContributieList({ onlyMismatch = false }) {
               className="min-w-full divide-y divide-gray-200 dark:divide-gray-700"
               aria-rowcount={spacer ? sortedMembers.length + 2 : undefined}
             >
+              {searchCaption}
               <thead className="bg-gray-50 dark:bg-gray-800">
                 <tr>
                   {isVisible('first_name') && (
