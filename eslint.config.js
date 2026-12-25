@@ -1,51 +1,29 @@
 import js from '@eslint/js';
+import eslintReact from '@eslint-react/eslint-plugin';
+import { defineConfig } from 'eslint/config';
 import globals from 'globals';
-import reactPlugin from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
 import { reactRefresh } from 'eslint-plugin-react-refresh';
 
-export default [
+export default defineConfig(
   { ignores: ['dist/'] },
-
   {
     files: ['**/*.{js,jsx}'],
-    ...reactPlugin.configs.flat.recommended,
+    extends: [js.configs.recommended, eslintReact.configs.recommended, reactRefresh.configs.vite()],
     languageOptions: {
-      ...reactPlugin.configs.flat.recommended.languageOptions,
       ecmaVersion: 'latest',
       sourceType: 'module',
-      globals: {
-        ...globals.browser,
-      },
+      parserOptions: { ecmaFeatures: { jsx: true } },
+      globals: globals.browser,
     },
-    settings: { react: { version: '19.0' } },
-  },
-
-  {
-    files: ['**/*.{js,jsx}'],
-    ...reactPlugin.configs.flat['jsx-runtime'],
-  },
-
-  {
-    files: ['**/*.{js,jsx}'],
-    ...js.configs.recommended,
-  },
-
-  {
-    files: ['**/*.{js,jsx}'],
-    ...reactHooks.configs['recommended-latest'],
-  },
-
-  reactRefresh.configs.vite(),
-
-  {
-    files: ['**/*.{js,jsx}'],
+    plugins: { 'react-hooks': reactHooks },
     rules: {
-      'react/prop-types': 'off',
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
       'react-refresh/only-export-components': [
         'warn',
         { allowConstantExport: true },
       ],
     },
   },
-];
+);
