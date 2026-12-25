@@ -18,8 +18,39 @@ class StatusService {
 	public const META_DECLINE_REASON     = '_feedback_decline_reason';
 	public const META_APPROVED_REVISION  = '_feedback_approved_revision';
 
-	/** Fingerprint the input an operator reviews, excluding workflow bookkeeping. */
-	public static function content_revision( int $id ): string {
+	/**
+	 * Read the comments that count towards the content revision, in one query.
+	 *
+	 * @param int[] $ids Feedback post IDs.
+	 * @return array<int, \WP_Comment[]> Comments per feedback ID; an empty list for items without comments.
+	 */
+	public static function revision_comments( array $ids ): array {
+		if ( ! $ids ) {
+			// An empty post__in would match the comments of every post.
+			return [];
+		}
+		$grouped = array_fill_keys( $ids, [] );
+		foreach ( get_comments(
+			[
+				'post__in' => $ids,
+				'type'     => 'rondo_fb_comment',
+				'status'   => 'approve',
+				'orderby'  => 'comment_ID',
+				'order'    => 'ASC',
+			]
+		) as $comment ) {
+			$grouped[ (int) $comment->comment_post_ID ][] = $comment;
+		}
+		return $grouped;
+	}
+
+	/**
+	 * Fingerprint the input an operator reviews, excluding workflow bookkeeping.
+	 *
+	 * @param int                $id       Feedback post ID.
+	 * @param \WP_Comment[]|null $comments This item's revision_comments(), when a list already read them. Null reads them now.
+	 */
+	public static function content_revision( int $id, ?array $comments = null ): string {
 		$post = get_post( $id );
 		$data = [
 			'title'   => $post->post_title ?? '',
@@ -32,15 +63,7 @@ class StatusService {
 			$data[ $key ] = get_post_meta( $id, $key, true );
 		}
 		$data['comments'] = [];
-		foreach ( get_comments(
-			[
-				'post_id' => $id,
-				'type'    => 'rondo_fb_comment',
-				'status'  => 'approve',
-				'orderby' => 'comment_ID',
-				'order'   => 'ASC',
-			]
-			) as $comment ) {
+		foreach ( $comments ?? self::revision_comments( [ $id ] )[ $id ] as $comment ) {
 			$data['comments'][] = [ $comment->comment_ID, $comment->user_id, $comment->comment_content, get_comment_meta( $comment->comment_ID, '_author_type', true ) ];
 		}
 		return hash( 'sha256', wp_json_encode( $data ) );
