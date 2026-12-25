@@ -186,6 +186,49 @@ class MetadataPrimingPerformanceTest extends RondoTestCase {
 		$this->assertSame( $cold_shift_queries, $shift_queries, 'Warm unit caches should not scan shifts again.' );
 	}
 
+	public function test_unit_progress_is_cached_as_one_set(): void {
+		$units = [];
+		for ( $index = 1; $index <= 8; ++$index ) {
+			$person_id = $this->createPerson( [ 'post_title' => 'Speler ' . $index ] );
+			for ( $shift = 0; $shift < $index; ++$shift ) {
+				$this->create_shift( [ $person_id ] );
+			}
+			$units[] = [
+				'unit_id'        => 'speler_' . $person_id,
+				'kind'           => VolunteerEligibilityService::UNIT_KIND_SPELER,
+				'person_ids'     => [ $person_id ],
+				'required_count' => 2,
+			];
+		}
+
+		$calculator = new VolunteerObligationCalculator();
+		$individual = array_map( fn( array $unit ): array => $calculator->progress_for_unit( $unit, '2026-2027' ), $units );
+
+		$reads  = 0;
+		$writes = 0;
+		// The read filter carries the transient name in its own name, so watch every hook.
+		$watch = static function ( string $hook, $name = null ) use ( &$reads, &$writes ): void {
+			$reads  += (int) str_starts_with( $hook, 'pre_transient_rondo_vobligation_' );
+			$writes += (int) ( $hook === 'set_transient' && str_starts_with( (string) $name, 'rondo_vobligation_' ) );
+		};
+		add_action( 'all', $watch, 10, 2 );
+
+		try {
+			$cold = $calculator->decorate_units( $units, '2026-2027' );
+			$this->assertSame( [ 1, 1 ], [ $reads, $writes ], 'A cold set should read and write one transient.' );
+
+			$warm = $calculator->decorate_units( $units, '2026-2027' );
+			$this->assertSame( [ 2, 1 ], [ $reads, $writes ], 'A warm set should read one transient and write none.' );
+		} finally {
+			remove_action( 'all', $watch, 10 );
+		}
+
+		$this->assertSame( $cold, $warm );
+		foreach ( $individual as $index => $progress ) {
+			$this->assertSame( $progress, array_intersect_key( $cold[ $index ], $progress ) );
+		}
+	}
+
 	/** Compare the cold query count for one record with the count for eight. */
 	private function assert_does_not_scale( callable $add_record, callable $callback, string $context ): void {
 		$add_record( 1 );

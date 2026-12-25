@@ -142,39 +142,30 @@ class VolunteerObligationCalculator {
 	}
 
 	/**
-	 * Resolve progress for multiple units while scanning season shifts only once.
+	 * Resolve progress for a set of units while scanning season shifts only once.
 	 *
-	 * Cached units retain their own transient. Every cache miss is calculated from
-	 * one shared per-person tally, instead of walking every shift once per unit.
+	 * The whole set shares one transient, so a club-wide view costs one cache read
+	 * instead of one per household. The full units are part of the key because the
+	 * result depends on their members and required count.
 	 *
 	 * @param array  $units  Eligible volunteer units.
 	 * @param string $season KNVB season key.
 	 * @return array<int|string, array{completed_count: int, pending_count: int, no_show_count: int}>
 	 */
 	private function progress_for_units( array $units, string $season ): array {
-		$generation = (string) get_option( self::CACHE_GENERATION_OPTION, '1' );
-		$progress   = [];
-		$uncached   = [];
-		$cache_keys = [];
-
-		foreach ( $units as $index => $unit ) {
-			$cache_key = 'rondo_vobligation_' . md5( $unit['unit_id'] . '|' . $season . '|' . $generation );
-			$cached    = get_transient( $cache_key );
-			if ( is_array( $cached ) ) {
-				$progress[ $index ] = $cached;
-				continue;
-			}
-
-			$uncached[ $index ]   = $unit;
-			$cache_keys[ $index ] = $cache_key;
+		if ( empty( $units ) ) {
+			return [];
 		}
 
-		if ( empty( $uncached ) ) {
-			return $progress;
+		$generation = (string) get_option( self::CACHE_GENERATION_OPTION, '1' );
+		$cache_key  = 'rondo_vobligation_set_' . md5( wp_json_encode( [ $units, $season, $generation ] ) );
+		$cached     = get_transient( $cache_key );
+		if ( is_array( $cached ) ) {
+			return $cached;
 		}
 
 		$person_ids = [];
-		foreach ( $uncached as $unit ) {
+		foreach ( $units as $unit ) {
 			$person_ids = array_merge( $person_ids, array_map( 'intval', $unit['person_ids'] ?? [] ) );
 		}
 		$person_ids = array_values( array_unique( array_filter( $person_ids ) ) );
@@ -187,11 +178,11 @@ class VolunteerObligationCalculator {
 			$tallies = [];
 		}
 
-		foreach ( $uncached as $index => $unit ) {
-			$result             = $this->progress_from_tallies( $unit, $tallies );
-			$progress[ $index ] = $result;
-			set_transient( $cache_keys[ $index ], $result, self::CACHE_TTL_SECONDS );
+		$progress = [];
+		foreach ( $units as $index => $unit ) {
+			$progress[ $index ] = $this->progress_from_tallies( $unit, $tallies );
 		}
+		set_transient( $cache_key, $progress, self::CACHE_TTL_SECONDS );
 
 		return $progress;
 	}
