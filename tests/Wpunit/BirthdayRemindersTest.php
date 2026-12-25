@@ -313,4 +313,74 @@ class BirthdayRemindersTest extends RondoTestCase {
 		$this->assertContains( $tomorrow_id, $this->idsIn( $digest['tomorrow'] ) );
 		$this->assertNotContains( $tomorrow_id, $this->idsIn( $digest['today'] ) );
 	}
+
+	/**
+	 * People without a birthday this week must not cost the digest a query each.
+	 */
+	public function test_weekly_digest_queries_do_not_grow_with_the_club(): void {
+		global $wpdb;
+		$count = function () use ( $wpdb ): int {
+			wp_cache_flush();
+			$before = (int) $wpdb->num_queries;
+			$this->assertCount( 1, $this->reminders->get_weekly_digest( $this->user_id )['today'] );
+			return (int) $wpdb->num_queries - $before;
+		};
+
+		$this->createPersonWithRawBirthdate( 'Today', $this->birthdateFor( 0, 'Ymd' ) );
+		$small = $count();
+		for ( $i = 0; $i < 25; $i++ ) {
+			$this->createPersonWithRawBirthdate( "Later {$i}", $this->birthdateFor( 60 + $i, 'Ymd' ) );
+		}
+
+		$this->assertSame( $small, $count(), 'Birthdays outside the week must be dropped before any person is loaded' );
+	}
+
+	/**
+	 * The digest is mailed to its user, so it only names people that user may see.
+	 */
+	public function test_weekly_digest_is_scoped_to_what_the_user_may_see(): void {
+		$own_id    = $this->createPersonWithRawBirthdate( 'Own Record', $this->birthdateFor( 0, 'Ymd' ) );
+		$other_id  = $this->createPersonWithRawBirthdate( 'Someone Else', $this->birthdateFor( 0, 'Ymd' ) );
+		$group_id  = $this->createPersonWithRawBirthdate( 'Coached Child', $this->birthdateFor( 2, 'Ymd' ) );
+		$former_id = $this->createPersonWithRawBirthdate( 'Former Member', $this->birthdateFor( 0, 'Ymd' ) );
+		update_post_meta( $group_id, 'leeftijdsgroep', 'Onder 11' );
+		update_post_meta( $former_id, 'former_member', '1' );
+
+		$member = $this->createRondoUser();
+		update_user_meta( $member, 'rondo_linked_person_id', $own_id );
+		$role        = \Rondo\Core\UserRoles::add_custom_role( 'Digest test coordinator' );
+		$coordinator = $this->createRondoUser( [ 'role' => $role ] );
+		update_option( 'rondo_age_group_access', [ $role => [ 'Onder 11' ] ] );
+
+		// Cron runs without a logged-in user; the digest must follow its argument instead.
+		wp_set_current_user( 0 );
+		$ids = function ( int $user_id ): array {
+			$digest = $this->reminders->get_weekly_digest( $user_id );
+			return $this->idsIn( array_merge( $digest['today'], $digest['tomorrow'], $digest['rest_of_week'] ) );
+		};
+		$seen = [
+			'admin'       => $ids( $this->user_id ),
+			'member'      => $ids( $member ),
+			'coordinator' => $ids( $coordinator ),
+		];
+		\Rondo\Core\UserRoles::remove_custom_role( $role );
+		delete_option( 'rondo_age_group_access' );
+
+		$this->assertEqualsCanonicalizing( [ $own_id, $other_id, $group_id ], $seen['admin'] );
+		$this->assertSame( [ $own_id ], $seen['member'] );
+		$this->assertSame( [ $group_id ], $seen['coordinator'] );
+	}
+
+	/**
+	 * Values that are not a date never become a birthday in the digest.
+	 */
+	public function test_weekly_digest_ignores_unparseable_birthdates(): void {
+		foreach ( [ 'not-a-date', '0', '28-12-1980', $this->birthdateFor( 0, 'Y-m-d' ) . ' 00:00:00' ] as $value ) {
+			$this->createPersonWithRawBirthdate( $value, $value );
+		}
+
+		$digest = $this->reminders->get_weekly_digest( $this->user_id );
+
+		$this->assertSame( [], array_merge( $digest['today'], $digest['tomorrow'], $digest['rest_of_week'] ) );
+	}
 }
