@@ -236,27 +236,25 @@ export default function RelationshipTypes() {
   });
 
   // Restore defaults button component
-  function RestoreDefaultsButton() {
-    return (
-      <button
-        onClick={() => {
-          if (window.confirm('Dit zal alle standaard omgekeerde koppelingen en geslachtsafhankelijke instellingen herstellen. Doorgaan?')) {
-            restoreDefaultsMutation.mutate();
-          }
-        }}
-        disabled={restoreDefaultsMutation.isPending}
-        className="btn-secondary gap-2"
-        title="Standaard omgekeerde koppelingen en geslachtsafhankelijke instellingen herstellen"
-      >
-        {restoreDefaultsMutation.isPending ? (
-          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-600"></div>
-        ) : (
-          <RotateCcw className="w-4 h-4" />
-        )}
-        <span className="hidden md:inline">Standaardwaarden herstellen</span>
-      </button>
-    );
-  }
+  const restoreDefaultsButton = (
+    <button
+      onClick={() => {
+        if (window.confirm('Dit zal alle standaard omgekeerde koppelingen en geslachtsafhankelijke instellingen herstellen. Doorgaan?')) {
+          restoreDefaultsMutation.mutate();
+        }
+      }}
+      disabled={restoreDefaultsMutation.isPending}
+      className="btn-secondary gap-2"
+      title="Standaard omgekeerde koppelingen en geslachtsafhankelijke instellingen herstellen"
+    >
+      {restoreDefaultsMutation.isPending ? (
+        <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-600"></div>
+      ) : (
+        <RotateCcw className="w-4 h-4" />
+      )}
+      <span className="hidden md:inline">Standaardwaarden herstellen</span>
+    </button>
+  );
 
   const handleEdit = (type) => {
     setEditingId(type.id);
@@ -343,7 +341,7 @@ export default function RelationshipTypes() {
           <div className="flex gap-2">
             {!isAdding && (
               <>
-                <RestoreDefaultsButton />
+                {restoreDefaultsButton}
                 <button
                   onClick={() => setIsAdding(true)}
                   className="btn-primary gap-2"

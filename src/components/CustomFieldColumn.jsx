@@ -101,12 +101,15 @@ export default function CustomFieldColumn({ field, value }) {
       );
     }
 
-    case 'date':
+    case 'date': {
+      let label;
       try {
-        return <span>{format(new Date(value), 'yyyy-MM-dd')}</span>;
+        label = format(new Date(value), 'yyyy-MM-dd');
       } catch {
-        return <span>{value}</span>;
+        label = value;
       }
+      return <span>{label}</span>;
+    }
 
     case 'select':
       return <span className="truncate block max-w-32" title={value}>{value}</span>;

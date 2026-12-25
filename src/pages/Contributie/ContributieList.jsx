@@ -360,7 +360,7 @@ export function ContributieList({ onlyMismatch = false }) {
     });
 
     return [...filteredMembers].sort((a, b) => {
-      let cmp = 0;
+      let cmp;
 
       switch (sortField) {
         case 'last_name':

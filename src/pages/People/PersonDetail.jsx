@@ -40,7 +40,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { wpApi, prmApi } from '@/api/client';
 import { decodeHtml, formatPersonName, getTeamName, sanitizePersonFields, isValidDate, parseFieldDate, getGenderSymbol, formatPhoneForTel, formatPhoneForDisplay, hasSponsorRole } from '@/utils/formatters';
 import { downloadVCard } from '@/utils/vcard';
-import { getSocialIcon, getSocialIconColor, sortSocialLinks } from '@/utils/socialIcons';
+import { SOCIAL_CONFIG, getSocialIconColor, sortSocialLinks } from '@/utils/socialIcons';
 import TodoItem from '@/components/TodoItem.jsx';
 import TabButton from '@/components/TabButton.jsx';
 import { useClothingPersonProfile } from '@/hooks/useClothing';
@@ -1339,7 +1339,7 @@ export default function PersonDetail() {
                     }
 
                     // WhatsApp icon
-                    const SocialIcon = getSocialIcon(contact.contact_type);
+                    const SocialIcon = SOCIAL_CONFIG[contact.contact_type]?.icon;
                     const iconColor = getSocialIconColor(contact.contact_type);
 
                     if (!SocialIcon) return null;

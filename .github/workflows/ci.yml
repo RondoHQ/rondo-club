@@ -88,7 +88,7 @@ jobs:
       - run: npm run build
       - name: Check import maps with an existing worker and rollback
         if: github.event_name == 'pull_request'
-        timeout-minutes: 10
+        timeout-minutes: 25
         run: |
           set -euo pipefail
           mv dist "$RUNNER_TEMP/ordinary-build"

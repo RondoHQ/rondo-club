@@ -25,6 +25,7 @@ export default function RowSpacer({ rendered, hidden, setLimit }) {
       }
     };
     // Synchronous, so no empty area is painted and printing sees every row.
+    // eslint-disable-next-line @eslint-react/dom-no-flush-sync -- beforeprint and native find read the DOM before React's next paint.
     const setLimitNow = (limit) => flushSync(() => setLimit(limit));
     const handleScroll = () => fill(setLimitNow);
     const showAll = () => setLimitNow(Infinity);

@@ -189,7 +189,7 @@ export default function MeetingDetailModal({ isOpen, onClose, meeting }) {
   const durationHours = Math.floor(durationMinutes / 60);
   const durationMins = durationMinutes % 60;
 
-  let durationText = '';
+  let durationText;
   if (durationHours > 0 && durationMins > 0) {
     durationText = `${durationHours}h ${durationMins}m`;
   } else if (durationHours > 0) {
