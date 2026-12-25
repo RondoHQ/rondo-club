@@ -172,7 +172,7 @@ export default defineConfig({
             // static imports so the shell doesn't wait on individual helper files.
             {
               name: 'vendor',
-              test: /[\\/]node_modules[\\/](?:react|react-dom|react-router|react-router-dom|@tanstack[\\/]react-query|lucide-react|@icons-pack|date-fns|axios|react-hook-form)[\\/]/,
+              test: /[\\/]node_modules[\\/](?:react|react-dom|react-router|react-router-dom|@tanstack[\\/](?:react-query|query-core)|lucide-react|@icons-pack|date-fns|axios|react-hook-form|@sentry|web-vitals|react-simple-pull-to-refresh)[\\/]/,
             },
             { name: appChunk() },
           ],
