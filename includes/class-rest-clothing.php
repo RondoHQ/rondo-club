@@ -475,6 +475,15 @@ class Clothing extends Base {
 		}
 
 		$rows = get_posts( $args );
+
+		// Load all people and items (with meta) in one go instead of one by one per row.
+		$related_ids = [];
+		foreach ( $rows as $row ) {
+			$related_ids[] = (int) get_post_meta( $row->ID, '_clothing_person_id', true );
+			$related_ids[] = (int) get_post_meta( $row->ID, '_clothing_item_id', true );
+		}
+		_prime_post_caches( array_unique( array_filter( $related_ids ) ), false );
+
 		$data = array_map(
 			function ( $row ) {
 				return $this->format_assignment( $row->ID );

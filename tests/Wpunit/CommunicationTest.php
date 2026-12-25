@@ -83,6 +83,83 @@ class CommunicationTest extends RondoTestCase {
 		$this->assertCount( 3, array_unique( array_column( $again, 'planned_date' ) ) );
 	}
 
+	/** Create a monthly series that began the given number of months ago; returns its ID. */
+	private function create_running_series( int $months ): int {
+		$start    = wp_date( 'Y-m-15', strtotime( wp_date( 'Y-m-15' ) . " -{$months} months" ) );
+		$response = $this->request(
+			'/rondo/v1/communications',
+			'POST',
+			[
+				'title'        => "Reeks {$months}",
+				'channel'      => 'newsletter',
+				'status'       => 'concept',
+				'recurrence'   => 'monthly',
+				'start_date'   => $start,
+				'planned_date' => $start,
+			]
+		);
+		$this->assertSame( 201, $response->get_status() );
+		return (int) $response->get_data()['series_id'];
+	}
+
+	/** Item IDs per occurrence key, straight from the database. */
+	private function occurrences( int $series_id ): array {
+		global $wpdb;
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT post_id, meta_value FROM {$wpdb->postmeta} WHERE meta_key = 'occurrence_key' AND meta_value LIKE %s ORDER BY post_id", $series_id . ':%' ) );
+		$map  = [];
+		foreach ( $rows as $row ) {
+			$map[ $row->meta_value ][] = (int) $row->post_id;
+		}
+		return $map;
+	}
+
+	/** Queries needed by a list request on a cold cache. */
+	private function count_list_queries(): int {
+		global $wpdb;
+		wp_cache_flush();
+		$before = $wpdb->num_queries;
+		$this->assertSame( 200, $this->request( '/rondo/v1/communications' )->get_status() );
+		return $wpdb->num_queries - $before;
+	}
+
+	public function test_list_does_not_look_up_every_series_date(): void {
+		$this->grant_access();
+		$short        = $this->create_running_series( 2 );
+		$short_items  = $this->occurrences( $short );
+		$short_count  = $this->count_list_queries();
+		$short_repeat = $this->count_list_queries();
+		$this->assertSame( $short_items, $this->occurrences( $short ), 'Listing again must not create items.' );
+		$this->assertSame( $short_count, $short_repeat );
+
+		// Replace the short series by a much longer one, so only the number of dates differs.
+		update_post_meta( $short, 'series_status', 'ended' );
+		$long       = $this->create_running_series( 40 );
+		$long_items = $this->occurrences( $long );
+		$this->assertGreaterThan( count( $short_items ) + 30, count( $long_items ) );
+		$long_count = $this->count_list_queries();
+		$this->assertSame( $long_items, $this->occurrences( $long ), 'Listing again must not create items.' );
+		$this->assertLessThanOrEqual( $short_count + 2, $long_count, 'Queries must not grow with the number of dates.' );
+	}
+
+	public function test_missing_series_date_is_created_exactly_once(): void {
+		$this->grant_access();
+		$series = $this->create_running_series( 6 );
+		$before = $this->occurrences( $series );
+		$key    = array_keys( $before )[3];
+		wp_delete_post( $before[ $key ][0], true );
+		delete_option( 'rondo_comm_occ_' . md5( $key ) );
+		$this->assertArrayNotHasKey( $key, $this->occurrences( $series ) );
+
+		$this->request( '/rondo/v1/communications' );
+		$this->request( '/rondo/v1/communications' );
+
+		$after = $this->occurrences( $series );
+		$this->assertCount( 1, $after[ $key ] );
+		$this->assertCount( count( $before ), $after );
+		unset( $before[ $key ], $after[ $key ] );
+		$this->assertSame( $before, $after );
+	}
+
 	public function test_completion_requires_preparation_fields_and_can_be_reopened(): void {
 		$this->grant_access();
 		$created = $this->request(

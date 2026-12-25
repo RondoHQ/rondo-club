@@ -20,14 +20,6 @@ class Api extends Base {
 	 */
 	private const DASHBOARD_CACHE_GENERATION_OPTION = 'rondo_dashboard_cache_generation';
 
-	/**
-	 * Option containing the current Kaderlijst cache generation.
-	 *
-	 * A generation key keeps invalidation compatible with both database-backed
-	 * transients and persistent object caches. Old entries expire naturally.
-	 */
-	private const KADERLIJST_CACHE_GENERATION_OPTION = 'rondo_kaderlijst_cache_generation';
-
 	/** Kaderlijst responses are stable until data invalidation or the next day. */
 	private const KADERLIJST_CACHE_TTL = DAY_IN_SECONDS;
 
@@ -151,11 +143,10 @@ class Api extends Base {
 	 * @return \WP_REST_Response
 	 */
 	private function cached_kaderlijst_response( array $scope, callable $build_people, bool $refresh = false ) {
-		$generation       = (string) get_option( self::KADERLIJST_CACHE_GENERATION_OPTION, '1' );
 		$player_roles     = \Rondo\Core\VolunteerStatus::get_player_roles();
 		$cache_dimensions = [
 			'status_rule'  => 2,
-			'generation'   => $generation,
+			'generation'   => \Rondo\Teams\KaderlijstCache::generation(),
 			'date'         => current_time( 'Ymd' ),
 			'player_roles' => array_values( $player_roles ),
 			'scope'        => $scope,
@@ -490,29 +481,6 @@ class Api extends Base {
 		}
 		add_action( 'wp_insert_comment', [ $this, 'maybe_invalidate_dashboard_on_comment' ], 10, 2 );
 		add_action( 'edit_comment', [ $this, 'maybe_invalidate_dashboard_on_comment' ], 10, 2 );
-
-		// Kaderlijst cache invalidation. The native field hook covers sync and
-		// service writes that update metadata without saving the parent post.
-		add_action( 'save_post_person', [ $this, 'invalidate_kaderlijst_cache' ] );
-		add_action( 'save_post_team', [ $this, 'invalidate_kaderlijst_cache' ] );
-		add_action( 'rondo_fields_saved_post', [ $this, 'maybe_invalidate_kaderlijst_cache_for_post' ], 10, 1 );
-		add_action( 'before_delete_post', [ $this, 'maybe_invalidate_kaderlijst_cache_for_post' ], 10, 1 );
-	}
-
-	/** Invalidate every scope-specific Kaderlijst transient. */
-	public function invalidate_kaderlijst_cache(): void {
-		update_option( self::KADERLIJST_CACHE_GENERATION_OPTION, wp_generate_uuid4(), false );
-	}
-
-	/**
-	 * Invalidate Kaderlijst caches when a person or team changes outside save_post.
-	 *
-	 * @param int $post_id Updated or deleted post ID.
-	 */
-	public function maybe_invalidate_kaderlijst_cache_for_post( $post_id ): void {
-		if ( in_array( get_post_type( $post_id ), [ 'person', 'team' ], true ) ) {
-			$this->invalidate_kaderlijst_cache();
-		}
 	}
 
 	/**

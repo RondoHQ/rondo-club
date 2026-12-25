@@ -37,7 +37,13 @@
         "lucatume/wp-browser": "^4.5",
         "wp-coding-standards/wpcs": "^3.3"
     },
+    "extra": {
+        "google/apiclient-services": [
+            "Walletobjects"
+        ]
+    },
     "scripts": {
+        "pre-autoload-dump": "Google\\Task\\Composer::cleanup",
         "test": "vendor/bin/codecept run Wpunit",
         "test:coverage": "vendor/bin/codecept run Wpunit --coverage --coverage-html",
         "lint": "vendor/bin/phpcs",

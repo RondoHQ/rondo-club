@@ -19,6 +19,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class NativeFieldStorage {
 
+	private const SNAPSHOT_BATCH = 1000;
+
 	/**
 	 * Read a REST payload from one WordPress metadata snapshot. Plugins can
 	 * override individual keys, so keep keyed reads when those hooks are active.
@@ -78,23 +80,26 @@ final class NativeFieldStorage {
 			return [];
 		}
 		$meta      = [];
-		$id_slots  = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
 		$key_slots = implode( ',', array_fill( 0, count( $keys ), '%s' ) );
-		// Match WordPress's first value when duplicate keys exist.
-		// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$rows = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT post_id, meta_key, meta_value FROM {$wpdb->postmeta}
-				WHERE post_id IN ($id_slots) AND meta_key IN ($key_slots) ORDER BY meta_id",
-				array_merge( $ids, $keys )
-			)
-		);
-		// phpcs:enable
-		if ( $wpdb->last_error || ! is_array( $rows ) ) {
-			return null;
-		}
-		foreach ( $rows as $row ) {
-			$meta[ $row->post_id ][ $row->meta_key ][] = $row->meta_value;
+		// A result row takes far more memory than the value it carries, so never hold those of everyone.
+		foreach ( array_chunk( $ids, self::SNAPSHOT_BATCH ) as $batch ) {
+			$id_slots = implode( ',', array_fill( 0, count( $batch ), '%d' ) );
+			// Match WordPress's first value when duplicate keys exist.
+			// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$rows = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT post_id, meta_key, meta_value FROM {$wpdb->postmeta}
+					WHERE post_id IN ($id_slots) AND meta_key IN ($key_slots) ORDER BY meta_id",
+					array_merge( $batch, $keys )
+				)
+			);
+			// phpcs:enable
+			if ( $wpdb->last_error || ! is_array( $rows ) ) {
+				return null;
+			}
+			foreach ( $rows as $row ) {
+				$meta[ $row->post_id ][ $row->meta_key ][] = $row->meta_value;
+			}
 		}
 		return $meta;
 	}
@@ -293,6 +298,9 @@ final class NativeFieldStorage {
 			return true;
 		}
 
+		// Compare with what is stored now, not with what this request read earlier. Otherwise a row
+		// that another request changed in the meantime looks unchanged and keeps the other value.
+		wp_cache_delete( $object_id, $kind . '_meta' );
 		$rows      = is_array( $value ) ? array_values( $value ) : [];
 		$old_count = max( 0, (int) self::get( $kind, $object_id, $name ) );
 		foreach ( $rows as $index => $row ) {
@@ -307,7 +315,8 @@ final class NativeFieldStorage {
 				$child_value = array_key_exists( $child['storage_name'], $row )
 					? $row[ $child['storage_name'] ]
 					: self::default_value( $child );
-				self::set( $kind, $object_id, $child_name, $child_value );
+				// WordPress only skips an unchanged value of the same type, and the database returns text.
+				self::set( $kind, $object_id, $child_name, is_scalar( $child_value ) ? (string) $child_value : $child_value );
 				self::write_reference( $kind, $object_id, $child_name, $child );
 			}
 		}
@@ -328,7 +337,7 @@ final class NativeFieldStorage {
 			self::remove( $kind, $object_id, $name );
 			self::remove( $kind, $object_id, '_' . $name );
 		} else {
-			self::set( $kind, $object_id, $name, count( $rows ) );
+			self::set( $kind, $object_id, $name, (string) count( $rows ) );
 			self::write_reference( $kind, $object_id, $name, $definition );
 		}
 		return true;

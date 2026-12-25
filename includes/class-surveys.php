@@ -93,6 +93,8 @@ final class Surveys {
 
 	public static function write( string $type, array $data, int $id = 0, int $parent = 0 ) {
 		unset( $data['id'] );
+		// A new record gets a random name. Most share one title, and WordPress would otherwise
+		// try enquete-2, enquete-3, ... with one query each until it finds a free name.
 		return wp_insert_post(
 			wp_slash(
 			[
@@ -102,7 +104,7 @@ final class Surveys {
 				'post_status'  => 'private',
 				'post_title'   => $data['title'] ?? 'Enquête',
 				'post_content' => wp_json_encode( $data, JSON_UNESCAPED_UNICODE ),
-			]
+			] + ( $id ? [] : [ 'post_name' => wp_generate_uuid4() ] )
 			),
 			true
 			);

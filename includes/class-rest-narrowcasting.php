@@ -30,8 +30,9 @@ class Narrowcasting extends Base {
 	private const POST_TYPE                    = 'rondo_display';
 	private const REGISTRATION_TTL             = 900;
 	private const CLAIM_REPLAY_TTL             = 300;
-	private const ONLINE_TTL                   = 180;
-	private const DURABLE_HEARTBEAT_INTERVAL   = 300;
+	private const ONLINE_WINDOW                = 180;
+	private const LAST_SEEN_TTL                = WEEK_IN_SECONDS;
+	private const DURABLE_HEARTBEAT_INTERVAL   = HOUR_IN_SECONDS;
 	private const COMMAND_TTL                  = 600;
 	private const PRESENTATION_CODE_TTL        = 600;
 	private const PRESENTATION_SESSION_TTL     = 7200;
@@ -902,6 +903,8 @@ class Narrowcasting extends Base {
 			'last_error'          => substr( sanitize_text_field( (string) $request->get_param( 'error' ) ), 0, 300 ),
 		];
 
+		// The transient below holds the exact time. Post meta is only the durable copy: every
+		// write to it empties the site-wide query caches, so it is refreshed sparingly.
 		$last_seen = Fields::get_for_post( $display_id, 'last_seen_at' );
 		$last_ts   = $last_seen ? $this->field_timestamp( (string) $last_seen ) : 0;
 		if ( $last_ts === 0 || ( time() - $last_ts ) >= self::DURABLE_HEARTBEAT_INTERVAL ) {
@@ -912,7 +915,7 @@ class Narrowcasting extends Base {
 		if ( is_wp_error( $stored ) ) {
 			return $stored;
 		}
-		set_transient( $this->online_key( $display_id ), time(), self::ONLINE_TTL );
+		set_transient( $this->last_seen_key( $display_id ), time(), self::LAST_SEEN_TTL );
 
 		return rest_ensure_response(
 			[
@@ -1172,20 +1175,24 @@ class Narrowcasting extends Base {
 			return new \WP_Error( 'rondo_display_not_found', __( 'Scherm niet gevonden.', 'rondo' ), [ 'status' => 404 ] );
 		}
 
-		$stored = Fields::update_many_for_post(
-			$display_id,
-			[
-				'device_secret_hash'        => '',
-				'pairing_status'            => 'revoked',
-				'pending_command'           => '',
-				'pending_command_id'        => '',
-				'pending_command_issued_at' => '',
-			]
-		);
+		$changes = [
+			'device_secret_hash'        => '',
+			'pairing_status'            => 'revoked',
+			'pending_command'           => '',
+			'pending_command_id'        => '',
+			'pending_command_issued_at' => '',
+		];
+		// Keep the exact last contact, because the transient is removed below.
+		$last_seen = (int) get_transient( $this->last_seen_key( $display_id ) );
+		if ( $last_seen > 0 ) {
+			$changes['last_seen_at'] = wp_date( 'Y-m-d H:i:s', $last_seen );
+		}
+
+		$stored = Fields::update_many_for_post( $display_id, $changes );
 		if ( is_wp_error( $stored ) ) {
 			return $stored;
 		}
-		delete_transient( $this->online_key( $display_id ) );
+		delete_transient( $this->last_seen_key( $display_id ) );
 
 		return rest_ensure_response( $this->format_display( $display_id ) );
 	}
@@ -1296,11 +1303,16 @@ class Narrowcasting extends Base {
 			]
 		);
 
+		$last_seen = (int) get_transient( $this->last_seen_key( $display_id ) );
+		if ( $last_seen > 0 ) {
+			$fields['last_seen_at'] = wp_date( 'Y-m-d\TH:i:sP', $last_seen );
+		}
+
 		$display                          = array_merge(
 			[
 				'id'      => $display_id,
 				'name'    => get_the_title( $display_id ),
-				'online'  => get_transient( $this->online_key( $display_id ) ) !== false,
+				'online'  => $last_seen > time() - self::ONLINE_WINDOW,
 				'command' => $this->pending_command( $display_id ),
 			],
 			$fields
@@ -1744,8 +1756,8 @@ class Narrowcasting extends Base {
 		return 'rondo_nc_claim_' . substr( hash( 'sha256', $device_id . '|' . $code ), 0, 32 );
 	}
 
-	private function online_key( int $display_id ): string {
-		return 'rondo_nc_online_' . $display_id;
+	private function last_seen_key( int $display_id ): string {
+		return 'rondo_nc_last_seen_' . $display_id;
 	}
 
 	/** Parse a native datetime field using the WordPress site timezone. */

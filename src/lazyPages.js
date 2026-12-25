@@ -1,15 +1,19 @@
-import { createElement, lazy, useEffect, useState } from 'react';
+import { createElement, useEffect, useState } from 'react';
 import { ContentLoadingSpinner } from '@/components/LoadingSpinner';
 
-// Render preloaded modules synchronously. Passing an already resolved import
-// through React.lazy can still suspend and throttle the first page commit.
+// A stalled chunk stays pending under its URL, so importing it again cannot
+// help. While a page waits for its chunk, functions.php watches for a stall and
+// reloads once.
+const watchLoad = () => window.rondoWatchLoad?.();
+
+// Render loaded modules synchronously. React.lazy suspends, also for an already
+// resolved import, and React then holds the first page back for up to 300 ms.
 const loaders = new Map();
 function page(path, load) {
   let loaded;
   let pending;
   function start() {
     pending ??= load().then(module => {
-      if (path === '/people/:id') window.dispatchEvent(new Event('rondo:profile-ready'));
       loaded = module;
       return module;
     }).catch(error => {
@@ -18,7 +22,7 @@ function page(path, load) {
     });
     return pending;
   }
-  loaders.set(path, start);
+  if (path) loaders.set(path, start);
 
   return function Page(props) {
     const [module, setModule] = useState(() => loaded);
@@ -26,17 +30,21 @@ function page(path, load) {
     useEffect(() => {
       if (module) return;
       let active = true;
+      const stopWatching = watchLoad();
       start().then(
         result => { if (active) setModule(result); },
         reason => { if (active) setError(reason); },
       );
-      return () => { active = false; };
+      return () => { active = false; stopWatching?.(); };
     }, [module]);
 
     if (error) throw error;
     return module ? createElement(module.default, props) : createElement(ContentLoadingSpinner);
   };
 }
+
+// The same for pages that are not preloaded.
+const lazy = load => page(null, load);
 
 export function preloadPage(path) {
   const load = loaders.get(/^\/people\/\d+\/?$/.test(path) ? '/people/:id' : path);

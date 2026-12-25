@@ -12,6 +12,12 @@ export const teamsListQuery = {
   })).data,
 };
 
+// WordPress returns at most 100 teams per request, so a full answer may be incomplete.
+export const teamNamesQuery = {
+  queryKey: ['teams', 'names'],
+  queryFn: async () => (await wpApi.getTeams({ per_page: 100, _fields: 'id,title' })).data,
+};
+
 export const preferencesQuery = {
   queryKey: ['user', 'list-preferences'],
   queryFn: async () => (await api.get('/rondo/v1/user/list-preferences')).data,
@@ -31,7 +37,7 @@ export function personShiftsQuery(id) {
   };
 }
 
-export function preloadPerson(client, path, user, snapshot) {
+function preloadPerson(client, path, user, snapshot) {
   const match = /^\/people\/([1-9]\d*)\/?$/.exec(path);
   if (!match || !user?.is_kader) return;
   const id = match[1];
@@ -52,8 +58,14 @@ export function preloadPerson(client, path, user, snapshot) {
   if (user.can_access_financieel) preloadPersonFinance(client, Number(id), season);
 }
 
-export function preloadPageData(client, path, user, rawStatus = null) {
-  preloadPerson(client, path, user);
+// The people list waits for these, so that saved columns reach its request.
+function preloadPeopleList(client, path, user) {
+  if (/^\/people\/?$/.test(path) && user?.is_kader) void client.prefetchQuery(preferencesQuery);
+}
+
+// main.jsx calls this before the app renders, with the profile embedded in the page as snapshot.
+export function preloadPageData(client, path, user, rawStatus = null, snapshot) {
+  preloadPerson(client, path, user, snapshot);
   const finance = path === '/financien' && user?.can_access_financieel;
   const fairplay = path === '/tuchtzaken' && user?.can_access_fairplay;
   if (fairplay && user.can_edit_financieel) {
@@ -76,5 +88,5 @@ export function preloadPageData(client, path, user, rawStatus = null) {
     void client.prefetchQuery(contributionInvoices);
   }
   if (path === '/teams' && user?.can_access_teams) void client.prefetchQuery(teamsListQuery);
-  if (path === '/people' && user?.is_kader) void client.prefetchQuery(preferencesQuery);
+  preloadPeopleList(client, path, user);
 }

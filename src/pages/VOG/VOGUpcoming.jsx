@@ -7,6 +7,7 @@ import PullToRefreshWrapper from '@/components/PullToRefreshWrapper';
 import { format } from '@/utils/dateFormat';
 import SortableHeader from '@/components/SortableHeader';
 import { formatPersonSurname } from '@/utils/formatters';
+import { VOG_UPCOMING_COLUMNS } from '@/utils/personListColumns';
 
 // Helper function to get first email from fixed fields
 function getFirstEmail(person) {
@@ -107,6 +108,7 @@ export default function VOGUpcoming() {
 
   // Fetch current volunteers whose VOG expires within the next 30 days
   const { data, isLoading, error } = useFilteredPeople({
+    listColumns: VOG_UPCOMING_COLUMNS,
     page: 1,
     perPage: 100,
     huidigeVrijwilliger: '1',

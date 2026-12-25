@@ -4,6 +4,8 @@ namespace Tests\Wpunit;
 
 use Rondo\Collaboration\CommentTypes;
 use Rondo\Core\UserRoles;
+use Rondo\Fields\Fields;
+use Rondo\REST\Volunteer;
 use Rondo\Users\UserProvisioning;
 use Rondo\Volunteer\IvaReviewNotificationEmailSender;
 use Tests\Support\RondoTestCase;
@@ -136,6 +138,151 @@ class IvaReviewNotificationTest extends RondoTestCase {
 		);
 
 		$this->assertSame( 'sent', ( new IvaReviewNotificationEmailSender() )->send( $person_id )['status'] );
+	}
+
+	public function test_an_upload_queues_one_event_and_mails_nobody_yet(): void {
+		$person_id = $this->person_with_certificate();
+		$this->create_approver( 'approver-queue@example.invalid', 'queue@example.com' );
+
+		$sender = new IvaReviewNotificationEmailSender();
+		$this->assertSame( 'queued', $sender->queue( $person_id )['status'] );
+		$this->assertSame( 'queued', $sender->queue( $person_id )['status'] );
+
+		$this->assertCount( 0, $this->sent_mail );
+		$this->assertSame( 1, $this->waiting_events( $person_id ) );
+	}
+
+	public function test_cron_mails_a_pending_certificate_once_and_logs_the_uploader(): void {
+		$uploader = $this->createRondoUser();
+		wp_set_current_user( $uploader );
+		$person_id = $this->person_with_certificate();
+		$this->create_approver( 'approver-cron@example.invalid', 'cron@example.com' );
+		( new IvaReviewNotificationEmailSender() )->queue( $person_id );
+
+		wp_set_current_user( 0 );
+		$this->run_cron( $person_id );
+		$this->run_cron( $person_id );
+
+		$this->assertSame( 1, $this->messages_to( 'cron@example.com' ) );
+		$logs = get_comments(
+			[
+				'post_id' => $person_id,
+				'type'    => CommentTypes::TYPE_EMAIL,
+			]
+		);
+		$this->assertNotEmpty( $logs );
+		foreach ( $logs as $log ) {
+			$this->assertSame( $uploader, (int) $log->user_id );
+		}
+	}
+
+	public function test_an_upload_after_the_mail_follows_the_throttle_at_upload_time(): void {
+		$person_id = $this->person_with_certificate();
+		$this->create_approver( 'approver-again@example.invalid', 'again@example.com' );
+		$sender = new IvaReviewNotificationEmailSender();
+		$sender->queue( $person_id );
+		$this->run_cron( $person_id );
+
+		$this->assertSame( 'throttled', $sender->queue( $person_id )['status'] );
+		$this->assertSame( 0, $this->waiting_events( $person_id ), 'A resubmit must not be mailed by a later cron run.' );
+
+		update_post_meta( $person_id, IvaReviewNotificationEmailSender::META_NOTIFIED_AT, time() - IvaReviewNotificationEmailSender::THROTTLE_SECONDS - 60 );
+		$this->assertSame( 'queued', $sender->queue( $person_id )['status'] );
+		$this->run_cron( $person_id );
+		$this->assertSame( 2, $this->messages_to( 'again@example.com' ) );
+	}
+
+	/** @dataProvider changes_before_cron */
+	public function test_cron_mails_nobody_when_there_is_nothing_left_to_review( callable $change ): void {
+		$person_id = $this->person_with_certificate();
+		$this->create_approver( 'approver-stale@example.invalid', 'stale@example.com' );
+		( new IvaReviewNotificationEmailSender() )->queue( $person_id );
+
+		$change( $person_id );
+		$this->sent_mail = [];
+		$this->run_cron( $person_id );
+
+		$this->assertCount( 0, $this->sent_mail );
+	}
+
+	public static function changes_before_cron(): array {
+		return [
+			'approved'            => [ static fn( int $id ) => Fields::update_for_post( $id, 'iva_approved', 1 ) ],
+			'certificate cleared' => [ static fn( int $id ) => Fields::update_for_post( $id, 'iva_certificaat', null ) ],
+			'certificate deleted' => [ static fn( int $id ) => wp_delete_attachment( (int) get_post_meta( $id, 'iva-certificaat', true ), true ) ],
+			'person trashed'      => [ static fn( int $id ) => wp_trash_post( $id ) ],
+			'person deleted'      => [ static fn( int $id ) => wp_delete_post( $id, true ) ],
+		];
+	}
+
+	public function test_a_decision_by_an_approver_cancels_the_waiting_mail(): void {
+		$person_id = $this->person_with_certificate();
+		$this->create_approver( 'approver-decided@example.invalid', 'decided@example.com' );
+
+		// Withdrawing leaves the certificate pending, so the status alone cannot stop the mail.
+		foreach ( [ true, false ] as $approve ) {
+			( new IvaReviewNotificationEmailSender() )->queue( $person_id );
+			$request = new \WP_REST_Request( 'POST', '/rondo/v1/iva/' . $person_id . '/approve' );
+			$request->set_param( 'person_id', $person_id );
+			$request->set_param( 'approve', $approve );
+			( new Volunteer() )->approve_iva( $request );
+			$this->assertSame( 0, $this->waiting_events( $person_id ) );
+		}
+		$this->run_cron( $person_id );
+
+		$this->assertSame( 0, $this->messages_to( 'decided@example.com' ) );
+	}
+
+	public function test_a_failed_schedule_mails_directly(): void {
+		$person_id = $this->person_with_certificate();
+		$this->create_approver( 'approver-direct@example.invalid', 'direct@example.com' );
+
+		add_filter( 'pre_schedule_event', '__return_false' );
+		$result = ( new IvaReviewNotificationEmailSender() )->queue( $person_id );
+		remove_filter( 'pre_schedule_event', '__return_false' );
+
+		$this->assertSame( 'sent', $result['status'] );
+		$this->assertSame( 1, $this->messages_to( 'direct@example.com' ) );
+	}
+
+	private function person_with_certificate(): int {
+		$person_id = $this->createPerson();
+		$file_id   = wp_insert_attachment(
+			[
+				'post_mime_type' => 'image/png',
+				'post_title'     => 'Bewijs',
+				'post_status'    => 'private',
+				'post_parent'    => $person_id,
+			]
+		);
+		Fields::update_for_post( $person_id, 'iva_certificaat', $file_id );
+		Fields::update_for_post( $person_id, 'datum_iva', gmdate( 'Y-m-d' ) );
+		Fields::update_for_post( $person_id, 'iva_approved', 0 );
+
+		return $person_id;
+	}
+
+	/** Run every waiting event for this person the way wp-cron.php does. */
+	private function run_cron( int $person_id ): void {
+		foreach ( _get_cron_array() as $timestamp => $hooks ) {
+			foreach ( $hooks[ IvaReviewNotificationEmailSender::HOOK ] ?? [] as $event ) {
+				if ( $event['args'] === [ $person_id ] ) {
+					wp_unschedule_event( $timestamp, IvaReviewNotificationEmailSender::HOOK, $event['args'] );
+					// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound
+					do_action_ref_array( IvaReviewNotificationEmailSender::HOOK, $event['args'] );
+				}
+			}
+		}
+	}
+
+	private function waiting_events( int $person_id ): int {
+		$count = 0;
+		foreach ( _get_cron_array() as $hooks ) {
+			foreach ( $hooks[ IvaReviewNotificationEmailSender::HOOK ] ?? [] as $event ) {
+				$count += (int) ( $event['args'] === [ $person_id ] );
+			}
+		}
+		return $count;
 	}
 
 	private function messages_to( string $email ): int {

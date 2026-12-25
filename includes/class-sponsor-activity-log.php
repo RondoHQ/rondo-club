@@ -108,6 +108,7 @@ final class ActivityLog {
 				'post_status' => 'private',
 				'post_author' => $user_id,
 				'post_title'  => sprintf( '%s: %s', self::event_label( $event_type, $details ), $actor_name ),
+				'post_name'   => wp_generate_uuid4(),
 			],
 			true
 		);

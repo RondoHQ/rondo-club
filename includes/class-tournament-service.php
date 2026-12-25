@@ -882,8 +882,10 @@ final class TournamentService {
 				'post_parent'      => 0,
 				'posts_per_page'   => -1,
 				'fields'           => 'ids',
-				'orderby'          => 'date',
-				'order'            => 'DESC',
+				'orderby'          => [
+					'date' => 'DESC',
+					'ID'   => 'ASC',
+				],
 				'suppress_filters' => true,
 				'meta_query'       => TournamentAccess::assignment_query( $user_id ),
 			]

@@ -29,6 +29,15 @@ class MetadataPrimingPerformanceTest extends RondoTestCase {
 		return $shift_id;
 	}
 
+	/**
+	 * One registered 'default' makes core scan every registered key on each read of an empty value.
+	 */
+	public function test_no_post_meta_registration_enables_the_core_default_scan(): void {
+		( new \Rondo\Core\PostTypes() )->register_post_types();
+
+		$this->assertFalse( has_filter( 'default_post_metadata', 'filter_default_metadata' ) );
+	}
+
 	private function count_cold_queries( callable $callback ): int {
 		global $wpdb;
 
@@ -186,6 +195,49 @@ class MetadataPrimingPerformanceTest extends RondoTestCase {
 		$this->assertSame( $cold_shift_queries, $shift_queries, 'Warm unit caches should not scan shifts again.' );
 	}
 
+	public function test_unit_progress_is_cached_as_one_set(): void {
+		$units = [];
+		for ( $index = 1; $index <= 8; ++$index ) {
+			$person_id = $this->createPerson( [ 'post_title' => 'Speler ' . $index ] );
+			for ( $shift = 0; $shift < $index; ++$shift ) {
+				$this->create_shift( [ $person_id ] );
+			}
+			$units[] = [
+				'unit_id'        => 'speler_' . $person_id,
+				'kind'           => VolunteerEligibilityService::UNIT_KIND_SPELER,
+				'person_ids'     => [ $person_id ],
+				'required_count' => 2,
+			];
+		}
+
+		$calculator = new VolunteerObligationCalculator();
+		$individual = array_map( fn( array $unit ): array => $calculator->progress_for_unit( $unit, '2026-2027' ), $units );
+
+		$reads  = 0;
+		$writes = 0;
+		// The read filter carries the transient name in its own name, so watch every hook.
+		$watch = static function ( string $hook, $name = null ) use ( &$reads, &$writes ): void {
+			$reads  += (int) str_starts_with( $hook, 'pre_transient_rondo_vobligation_' );
+			$writes += (int) ( $hook === 'set_transient' && str_starts_with( (string) $name, 'rondo_vobligation_' ) );
+		};
+		add_action( 'all', $watch, 10, 2 );
+
+		try {
+			$cold = $calculator->decorate_units( $units, '2026-2027' );
+			$this->assertSame( [ 1, 1 ], [ $reads, $writes ], 'A cold set should read and write one transient.' );
+
+			$warm = $calculator->decorate_units( $units, '2026-2027' );
+			$this->assertSame( [ 2, 1 ], [ $reads, $writes ], 'A warm set should read one transient and write none.' );
+		} finally {
+			remove_action( 'all', $watch, 10 );
+		}
+
+		$this->assertSame( $cold, $warm );
+		foreach ( $individual as $index => $progress ) {
+			$this->assertSame( $progress, array_intersect_key( $cold[ $index ], $progress ) );
+		}
+	}
+
 	/** Compare the cold query count for one record with the count for eight. */
 	private function assert_does_not_scale( callable $add_record, callable $callback, string $context ): void {
 		$add_record( 1 );
@@ -215,6 +267,51 @@ class MetadataPrimingPerformanceTest extends RondoTestCase {
 		);
 	}
 
+	public function test_expanded_eligibility_reads_people_in_one_batch_when_the_units_are_cached(): void {
+		$ids = [];
+		for ( $index = 1; $index <= 8; ++$index ) {
+			$ids[] = $this->createPerson(
+				[ 'post_title' => 'Speler ' . $index ],
+				[
+					'leeftijdsgroep' => 'Senioren',
+					'first_name'     => 'Speler',
+					'last_name'      => (string) $index,
+				]
+			);
+		}
+		$request = new \WP_REST_Request( 'GET', '/rondo/v1/volunteer-eligibility' );
+		$request->set_param( 'season', '2026-2027' );
+		$request->set_param( 'with_persons', '1' );
+		$volunteer = new Volunteer();
+		$run       = static fn(): array => $volunteer->get_eligibility( $request )->get_data();
+		$run();
+		$expected  = $run();
+
+		// Keep the derived caches, but forget the people: a new request that finds the units ready-made.
+		foreach ( $ids as $id ) {
+			wp_cache_delete( $id, 'posts' );
+			wp_cache_delete( $id, 'post_meta' );
+		}
+		$person_queries = [];
+		$log            = static function ( string $query ) use ( &$person_queries, $ids ): string {
+			if ( preg_match( '/FROM \S+(posts|postmeta) WHERE (ID|post_id) (=|IN)/i', $query ) && preg_match( '/\b(' . implode( '|', $ids ) . ')\b/', $query ) ) {
+				$person_queries[] = $query;
+			}
+			return $query;
+		};
+		add_filter( 'query', $log );
+		try {
+			$actual = $run();
+		} finally {
+			remove_filter( 'query', $log );
+		}
+
+		$this->assertSame( $expected, $actual );
+		$people = array_merge( [], ...array_column( $actual['units'], 'persons' ) );
+		$this->assertEqualsCanonicalizing( $ids, array_column( $people, 'id' ) );
+		$this->assertLessThanOrEqual( 2, count( $person_queries ), 'At most two person queries: ' . implode( "\n", $person_queries ) );
+	}
+
 	public function test_admission_stats_query_count_does_not_scale_with_admission_count(): void {
 		$expected = 0;
 		$this->assert_does_not_scale(
@@ -233,6 +330,35 @@ class MetadataPrimingPerformanceTest extends RondoTestCase {
 				$this->assertSame( $expected, ( new \Rondo\Access\AdmissionService() )->get_stats( 77 )['counts']['guest'] );
 			},
 			'Admission statistics'
+		);
+	}
+
+	public function test_clothing_assignment_query_count_does_not_scale_with_person_count(): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$expected = [];
+		$this->assert_does_not_scale(
+			function ( int $index ) use ( &$expected ): void {
+				$person_id = $this->createPerson( [ 'post_title' => 'Drager ' . $index ], [ 'first_name' => 'Drager' . $index ] );
+				$item_id   = self::factory()->post->create(
+					[
+						'post_type'  => 'rondo_clothing_item',
+						'post_title' => 'Shirt ' . $index,
+					]
+				);
+				$id        = self::factory()->post->create( [ 'post_type' => 'rondo_clothing_txn' ] );
+				update_post_meta( $id, '_clothing_person_id', $person_id );
+				update_post_meta( $id, '_clothing_item_id', $item_id );
+				$expected[ $id ] = [ $person_id, 'Drager ' . $index, 'Drager' . $index, $item_id, 'Shirt ' . $index ];
+			},
+			function () use ( &$expected ): void {
+				$actual = [];
+				foreach ( ( new \Rondo\REST\Clothing() )->get_assignments( new \WP_REST_Request() )->get_data() as $row ) {
+					$actual[ $row['id'] ] = [ $row['person_id'], $row['person_name'], $row['first_name'], $row['item_id'], $row['item_name'] ];
+				}
+				ksort( $actual );
+				$this->assertSame( $expected, $actual );
+			},
+			'Clothing assignments'
 		);
 	}
 

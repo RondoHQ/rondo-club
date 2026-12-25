@@ -7,10 +7,12 @@
 
 namespace Rondo\Volunteer;
 
+use Rondo\Core\PersonDerivedCache;
 use Rondo\Core\PostTitle;
 use Rondo\Core\WorkHistory;
 use Rondo\Fees\SeasonKey;
 use Rondo\Fields\Fields;
+use Rondo\People\PersonColumns;
 use Rondo\Users\UserProvisioning;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -510,7 +512,39 @@ final class VolunteerStatistics {
 				'assignment_count' => 0,
 			];
 		}
-		$people = get_posts(
+		$team_ids      = array_keys( $teams );
+		$members       = PersonDerivedCache::remember( 'team_members', $team_ids, fn(): array => $this->team_members( $team_ids ) );
+		$count_members = static function () use ( &$teams, $members, $required, $assigned, $assignments_by_person, $users, $account_people ): void {
+			foreach ( $members as $team_id => $team ) {
+				$accounts = [];
+				foreach ( $team['people'] as $person_id ) {
+					$accounts += $account_people[ $person_id ] ?? [];
+					$user_id   = (int) PersonColumns::meta( $person_id, UserProvisioning::META_USER_ID );
+					if ( isset( $users[ $user_id ] ) ) {
+						$accounts[ $user_id ] = true;
+					}
+				}
+				foreach ( $team['members'] as $person_id ) {
+					$teams[ $team_id ]['required_count']   += $required[ $person_id ] ?? 0;
+					$teams[ $team_id ]['assignment_count'] += $assigned[ $person_id ] ?? $assignments_by_person[ $person_id ] ?? 0;
+				}
+				$teams[ $team_id ]['people_count']  = count( $team['people'] );
+				$teams[ $team_id ]['account_count'] = count( $accounts );
+			}
+		};
+		PersonColumns::with( array_merge( [], ...array_column( $members, 'people' ) ), [ UserProvisioning::META_USER_ID ], $count_members );
+		usort( $teams, static fn( array $a, array $b ): int => strnatcasecmp( $a['name'], $b['name'] ) );
+		return $teams;
+	}
+
+	/**
+	 * Current members per team, and those members together with their parents.
+	 *
+	 * @param int[] $team_ids Published teams.
+	 * @return array<int, array{members: int[], people: int[]}> Keyed by team ID.
+	 */
+	private function team_members( array $team_ids ): array {
+		$people  = get_posts(
 			[
 				'post_type'        => 'person',
 				'post_status'      => 'publish',
@@ -527,52 +561,51 @@ final class VolunteerStatistics {
 				],
 			]
 		);
-		_prime_post_caches( $people, false );
-		$eligibility = new VolunteerEligibilityService();
-		$today       = current_datetime()->format( 'Ymd' );
-		$team_people = [];
-		foreach ( $people as $person_id ) {
-			if ( ! VolunteerEligibilityService::is_active_member( $person_id ) ) {
-				continue;
+		$people  = array_map( 'intval', $people );
+		$collect = function () use ( $people, $team_ids ): array {
+			$eligibility = new VolunteerEligibilityService();
+			$known_teams = array_fill_keys( $team_ids, true );
+			$today       = current_datetime()->format( 'Ymd' );
+			$parents     = [];
+			$teams       = [];
+			foreach ( $people as $person_id ) {
+				$parents[ $person_id ] = $eligibility->find_parents( $person_id );
 			}
-			$member_teams = [];
-			foreach ( Fields::get_for_post( $person_id, 'work_history' ) ?: [] as $position ) {
-				$team_id = (int) ( $position['team'] ?? 0 );
-				$start   = str_replace( '-', '', (string) ( $position['start_date'] ?? '' ) );
-				$end     = str_replace( '-', '', (string) ( $position['end_date'] ?? '' ) );
-				if ( ! isset( $teams[ $team_id ] ) || WorkHistory::is_inactive_without_end_date( $position )
-					|| ( $start !== '' && $start > $today ) || ( $end !== '' && $end < $today ) ) {
+			_prime_post_caches( array_unique( array_merge( [], ...array_values( $parents ) ) ), false, false );
+			foreach ( $people as $person_id ) {
+				if ( ! VolunteerEligibilityService::is_active_member( $person_id ) ) {
 					continue;
 				}
-				$member_teams[ $team_id ] = true;
-			}
-			if ( empty( $member_teams ) ) {
-				continue;
-			}
+				$member_teams = [];
+				foreach ( PersonColumns::field( $person_id, 'work_history' ) ?: [] as $position ) {
+					$team_id = (int) ( $position['team'] ?? 0 );
+					$start   = str_replace( '-', '', (string) ( $position['start_date'] ?? '' ) );
+					$end     = str_replace( '-', '', (string) ( $position['end_date'] ?? '' ) );
+					if ( ! isset( $known_teams[ $team_id ] ) || WorkHistory::is_inactive_without_end_date( $position )
+						|| ( $start !== '' && $start > $today ) || ( $end !== '' && $end < $today ) ) {
+						continue;
+					}
+					$member_teams[ $team_id ] = true;
+				}
+				if ( empty( $member_teams ) ) {
+					continue;
+				}
 
-			$family_ids = $this->valid_person_ids( array_merge( [ $person_id ], $eligibility->find_parents( $person_id ) ) );
-			foreach ( $member_teams as $team_id => $_ ) {
-				foreach ( $family_ids as $family_id ) {
-					$team_people[ $team_id ][ $family_id ] = true;
-				}
-				$teams[ $team_id ]['required_count']   += $required[ $person_id ] ?? 0;
-				$teams[ $team_id ]['assignment_count'] += $assigned[ $person_id ] ?? $assignments_by_person[ $person_id ] ?? 0;
-			}
-		}
-		foreach ( $team_people as $team_id => $members ) {
-			$team_accounts = [];
-			foreach ( $members as $person_id => $_ ) {
-				$team_accounts += $account_people[ $person_id ] ?? [];
-				$user_id        = (int) get_post_meta( $person_id, UserProvisioning::META_USER_ID, true );
-				if ( isset( $users[ $user_id ] ) ) {
-					$team_accounts[ $user_id ] = true;
+				$family_ids = array_fill_keys( $this->valid_person_ids( array_merge( [ $person_id ], $parents[ $person_id ] ) ), true );
+				foreach ( array_keys( $member_teams ) as $team_id ) {
+					$teams[ $team_id ]['members'][] = $person_id;
+					$teams[ $team_id ]['people']    = ( $teams[ $team_id ]['people'] ?? [] ) + $family_ids;
 				}
 			}
-			$teams[ $team_id ]['people_count']  = count( $members );
-			$teams[ $team_id ]['account_count'] = count( $team_accounts );
-		}
-		usort( $teams, static fn( array $a, array $b ): int => strnatcasecmp( $a['name'], $b['name'] ) );
-		return $teams;
+			return array_map(
+				static fn( array $team ): array => [
+					'members' => $team['members'],
+					'people'  => array_keys( $team['people'] ),
+				],
+				$teams
+			);
+		};
+		return PersonColumns::with( $people, [ 'former_member', 'datum_overlijden', 'work_history', 'relationships' ], $collect );
 	}
 
 	/**

@@ -11,6 +11,9 @@ final class RosterIndex {
 	private const KEY = '_rondo_roster_v1';
 	private const JOB = 'rondo_fill_roster_index';
 
+	/** Cache group for member counts. Its last-changed time only moves when a count can change. */
+	public const COUNTS = 'rondo_roster_counts';
+
 	/** Sportlink player titles. All other roles count as staff. */
 	private const PLAYERS = [ 'Teamspeler', 'Keeper', 'Verdediger', 'Middenvelder', 'Aanvaller' ];
 
@@ -19,12 +22,47 @@ final class RosterIndex {
 			add_action( $hook, [ self::class, 'invalidate' ], 10, 3 );
 		}
 		add_action( self::JOB, [ self::class, 'fill' ] );
+		add_action( 'transition_post_status', [ self::class, 'on_status_change' ], 10, 3 );
+		add_action( 'post_updated', [ self::class, 'on_type_change' ], 10, 3 );
+		add_action( 'after_delete_post', [ self::class, 'on_delete' ], 10, 2 );
+	}
+
+	/** Only published people are listed and counted. */
+	public static function on_status_change( $new_status, $old_status, $post ): void {
+		if ( $post->post_type === 'person' && $new_status !== $old_status && in_array( 'publish', [ $new_status, $old_status ], true ) ) {
+			self::invalidate_people();
+		}
+	}
+
+	public static function on_type_change( $id, $after, $before ): void {
+		if ( $after->post_type !== $before->post_type && in_array( 'person', [ $after->post_type, $before->post_type ], true ) ) {
+			self::invalidate_people();
+		}
+	}
+
+	public static function on_delete( $id, $post ): void {
+		if ( $post->post_type === 'person' ) {
+			self::invalidate_people();
+		}
+	}
+
+	private static function invalidate_people(): void {
+		wp_cache_set_last_changed( self::COUNTS );
+		KaderlijstCache::invalidate();
+	}
+
+	/** Drop the index before the counts, so that new counts never read the old index. */
+	private static function drop( int $id ): void {
+		delete_post_meta( $id, self::KEY );
+		wp_cache_set_last_changed( self::COUNTS );
 	}
 
 	/** Also cover direct changes to an individual numbered field, outside Fields. */
 	public static function invalidate( $meta_id, int $id, string $key ): void {
 		if ( $key === 'work_history' || ( str_starts_with( $key, 'work_history_' ) && preg_match( '/^work_history_[0-9]+_(team|is_current|end_date|job_title)$/D', $key ) ) ) {
-			delete_post_meta( $id, self::KEY );
+			self::drop( $id );
+		} elseif ( $key === 'former_member' ) {
+			wp_cache_set_last_changed( self::COUNTS );
 		}
 	}
 
@@ -65,7 +103,7 @@ final class RosterIndex {
 				update_meta_cache( 'post', array_keys( $added ) );
 				foreach ( $added as $id => $rows ) {
 					if ( self::memberships( Fields::get_for_post( $id, 'work_history' ) ?: [] ) !== $rows ) {
-						delete_post_meta( $id, self::KEY );
+						self::drop( $id );
 					}
 				}
 			}
