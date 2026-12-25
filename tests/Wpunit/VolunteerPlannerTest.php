@@ -198,6 +198,47 @@ class VolunteerPlannerTest extends RondoTestCase {
 		$this->assertSame( [ $parent ], ShiftAssignments::person_ids( $shift ) );
 	}
 
+	public function test_candidate_facts_are_read_once_and_still_skip_excluded_and_assigned_people(): void {
+		$excluded = $this->family( 'Anne' );
+		$assigned = $this->family( 'Bea' );
+		$free     = $this->family( 'Carla' );
+		Fields::update_for_post( $excluded, 'planner_excluded', true );
+		// A cancelled duty does not use up the quota, so only the assignment itself can skip Bea.
+		$first = $this->shift( 25, null, [ $assigned ], 2 );
+		update_post_meta( $first, 'status', 'geannuleerd' );
+		$second  = $this->shift( 26 );
+		$context = new PlannerContext( current_datetime() );
+		$reads   = [];
+		$count   = static function ( $value, $id, $key ) use ( &$reads ) {
+			if ( in_array( $key, [ 'planner_excluded', 'assigned_persons' ], true ) ) {
+				$reads[ $key ][ $id ] = ( $reads[ $key ][ $id ] ?? 0 ) + 1;
+			}
+			return $value;
+		};
+		add_filter( 'get_post_metadata', $count, 10, 3 );
+		$options        = [ $context->candidates( $first ) ];
+		$excluded_reads = $reads['planner_excluded'];
+		$options[]      = $context->candidates( $second );
+		remove_filter( 'get_post_metadata', $count, 10 );
+
+		$this->assertSame( [ $free ], array_column( $options[0], 'person_id' ) );
+		$this->assertEqualsCanonicalizing( [ $assigned, $free ], array_column( $options[1], 'person_id' ) );
+		$this->assertSame( 1, $context->reasons['Op de uitsluitlijst voor automatische indeling'] );
+		$this->assertEqualsCanonicalizing( [ $excluded, $assigned, $free ], array_keys( $excluded_reads ) );
+		$this->assertSame( $excluded_reads, $reads['planner_excluded'], 'The second shift must not read the exclusion list again.' );
+		$this->assertSame(
+			[
+				$first  => 1,
+				$second => 1,
+			],
+			$reads['assigned_persons']
+			);
+
+		// The answer is remembered per planning run only.
+		Fields::update_for_post( $excluded, 'planner_excluded', false );
+		$this->assertContains( $excluded, array_column( ( new PlannerContext( current_datetime() ) )->candidates( $second ), 'person_id' ) );
+	}
+
 	/** A player with a complete schedule and no evening conflicts. */
 	private function evening_player(): array {
 		$shift = $this->shift();
