@@ -5,17 +5,6 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Changed
-
-- Rebuild all membership fees in batches after a new season or "Herberekenen". The contributie overview, its sidebar badge, the bulk invoice check and the recalculation read household addresses and fee fields once and store fees together, instead of searching the whole club for every youth member. Amounts are unchanged.
-
-### Fixed
-
-- The background job that recalculates all membership fees now covers every member. It runs without a signed-in user, so access control hid everyone and it calculated no fees at all.
-- "Herberekenen" by a user who only sees part of the members now also replaces the fees of the others, whose family positions it already recalculated.
-
 ## [35.194.4] - 2026-12-24
 
 ### Changed
