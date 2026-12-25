@@ -425,6 +425,145 @@ class NarrowcastingTest extends RondoTestCase {
 		$this->assertSame( 401, $wrong_token->get_status() );
 	}
 
+	public function test_routine_heartbeat_keeps_site_wide_query_caches(): void {
+		[ $display_id, $token ] = $this->paired_display();
+		$this->beat( $token );
+		$this->rewind_last_seen( $display_id, 600 );
+		$stored       = Fields::get_for_post( $display_id, 'last_seen_at' );
+		$last_changed = wp_cache_get_last_changed( 'posts' );
+
+		$before = time();
+		$this->beat( $token );
+
+		$this->assertSame( $last_changed, wp_cache_get_last_changed( 'posts' ) );
+		$this->assertSame( $stored, Fields::get_for_post( $display_id, 'last_seen_at' ) );
+
+		$display = $this->listed_display();
+		$this->assertTrue( $display['online'] );
+		$this->assertGreaterThanOrEqual( $before, strtotime( $display['last_seen_at'] ) );
+		$this->assertLessThanOrEqual( time(), strtotime( $display['last_seen_at'] ) );
+	}
+
+	public function test_heartbeat_still_writes_hourly_and_on_state_changes(): void {
+		[ $display_id, $token ] = $this->paired_display();
+		$this->beat( $token );
+
+		$this->rewind_last_seen( $display_id, HOUR_IN_SECONDS );
+		$before = time();
+		$this->beat( $token );
+		$stored = new \DateTimeImmutable( Fields::get_for_post( $display_id, 'last_seen_at' ), wp_timezone() );
+		$this->assertGreaterThanOrEqual( $before, $stored->getTimestamp() );
+
+		$this->beat(
+			$token,
+			[
+				'state'   => 'error',
+				'version' => '0.2.0',
+				'error'   => 'Geen beeld',
+			]
+		);
+		$this->assertSame( 'error', Fields::get_for_post( $display_id, 'last_playback_state' ) );
+		$this->assertSame( '0.2.0', Fields::get_for_post( $display_id, 'player_version' ) );
+		$this->assertSame( 'Geen beeld', Fields::get_for_post( $display_id, 'last_error' ) );
+	}
+
+	public function test_display_is_offline_once_the_last_heartbeat_is_too_old(): void {
+		[ $display_id, $token ] = $this->paired_display();
+		$this->beat( $token );
+
+		$this->rewind_last_seen( $display_id, 170 );
+		$this->assertTrue( $this->listed_display()['online'] );
+
+		$seen    = $this->rewind_last_seen( $display_id, 181 );
+		$display = $this->listed_display();
+		$this->assertFalse( $display['online'] );
+		$this->assertSame( $seen, strtotime( $display['last_seen_at'] ) );
+	}
+
+	public function test_last_seen_falls_back_to_post_meta(): void {
+		[ $display_id, $token ] = $this->paired_display();
+		$this->beat( $token );
+		$seen      = $this->rewind_last_seen( $display_id, 60 );
+		$transient = $this->listed_display()['last_seen_at'];
+		delete_transient( 'rondo_nc_last_seen_' . $display_id );
+
+		$display = $this->listed_display();
+		$this->assertFalse( $display['online'] );
+		$this->assertSame( $transient, $display['last_seen_at'], 'Both sources use the same format.' );
+		$this->assertSame( $seen, strtotime( $display['last_seen_at'] ) );
+	}
+
+	public function test_revoking_keeps_the_exact_last_seen_time(): void {
+		[ $display_id, $token ] = $this->paired_display();
+		$this->beat( $token );
+		$this->rewind_last_seen( $display_id, 1800 );
+		$seen = time() - 30;
+		set_transient( 'rondo_nc_last_seen_' . $display_id, $seen, WEEK_IN_SECONDS );
+
+		$revoked = $this->dispatch( 'POST', "/rondo/v1/narrowcasting/displays/{$display_id}/revoke" );
+
+		$this->assertSame( 200, $revoked->get_status() );
+		$this->assertFalse( $revoked->get_data()['online'] );
+		$this->assertSame( $seen, strtotime( $revoked->get_data()['last_seen_at'] ) );
+	}
+
+	/** Create a paired display and sign in as administrator. */
+	private function paired_display(): array {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$device_id = 'rondo-pi-heartbeat-001';
+		$code      = $this->dispatch( 'POST', '/rondo/v1/narrowcasting/devices/register', [ 'device_id' => $device_id ] )->get_data()['code'];
+		$approved  = $this->dispatch(
+			'POST',
+			'/rondo/v1/narrowcasting/displays/claim',
+			[
+				'code'           => $code,
+				'title'          => 'Scherm kantine',
+				'location'       => 'Kantine',
+				'wake_time'      => '07:30',
+				'sleep_time'     => '23:15',
+				'timezone'       => 'Europe/Amsterdam',
+				'update_channel' => 'stable',
+			]
+		);
+		$claim     = $this->dispatch(
+			'POST',
+			'/rondo/v1/narrowcasting/devices/claim',
+			[
+				'device_id' => $device_id,
+				'code'      => $code,
+			]
+		);
+		return [ $approved->get_data()['id'], $claim->get_data()['token'] ];
+	}
+
+	private function beat( string $token, array $params = [] ): void {
+		$response = $this->dispatch(
+			'POST',
+			'/rondo/v1/narrowcasting/devices/me/heartbeat',
+			array_merge(
+				[
+					'state'   => 'playing',
+					'version' => '0.1.0',
+				],
+				$params
+			),
+			[ 'X-Rondo-Device-Token' => $token ]
+		);
+		$this->assertSame( 200, $response->get_status() );
+	}
+
+	/** Pretend the last heartbeat came in the given number of seconds ago. */
+	private function rewind_last_seen( int $display_id, int $seconds ): int {
+		$seen = time() - $seconds;
+		Fields::update_many_for_post( $display_id, [ 'last_seen_at' => wp_date( 'Y-m-d H:i:s', $seen ) ] );
+		set_transient( 'rondo_nc_last_seen_' . $display_id, $seen, WEEK_IN_SECONDS );
+		return $seen;
+	}
+
+	private function listed_display(): array {
+		return $this->dispatch( 'GET', '/rondo/v1/narrowcasting/displays' )->get_data()[0];
+	}
+
 	private function dispatch( string $method, string $route, array $params = [], array $headers = [] ): \WP_REST_Response {
 		$request = new WP_REST_Request( $method, $route );
 		$request->set_body_params( $params );
