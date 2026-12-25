@@ -258,6 +258,51 @@ class MetadataPrimingPerformanceTest extends RondoTestCase {
 		);
 	}
 
+	public function test_expanded_eligibility_reads_people_in_one_batch_when_the_units_are_cached(): void {
+		$ids = [];
+		for ( $index = 1; $index <= 8; ++$index ) {
+			$ids[] = $this->createPerson(
+				[ 'post_title' => 'Speler ' . $index ],
+				[
+					'leeftijdsgroep' => 'Senioren',
+					'first_name'     => 'Speler',
+					'last_name'      => (string) $index,
+				]
+			);
+		}
+		$request = new \WP_REST_Request( 'GET', '/rondo/v1/volunteer-eligibility' );
+		$request->set_param( 'season', '2026-2027' );
+		$request->set_param( 'with_persons', '1' );
+		$volunteer = new Volunteer();
+		$run       = static fn(): array => $volunteer->get_eligibility( $request )->get_data();
+		$run();
+		$expected  = $run();
+
+		// Keep the derived caches, but forget the people: a new request that finds the units ready-made.
+		foreach ( $ids as $id ) {
+			wp_cache_delete( $id, 'posts' );
+			wp_cache_delete( $id, 'post_meta' );
+		}
+		$person_queries = [];
+		$log            = static function ( string $query ) use ( &$person_queries, $ids ): string {
+			if ( preg_match( '/FROM \S+(posts|postmeta) WHERE (ID|post_id) (=|IN)/i', $query ) && preg_match( '/\b(' . implode( '|', $ids ) . ')\b/', $query ) ) {
+				$person_queries[] = $query;
+			}
+			return $query;
+		};
+		add_filter( 'query', $log );
+		try {
+			$actual = $run();
+		} finally {
+			remove_filter( 'query', $log );
+		}
+
+		$this->assertSame( $expected, $actual );
+		$people = array_merge( [], ...array_column( $actual['units'], 'persons' ) );
+		$this->assertEqualsCanonicalizing( $ids, array_column( $people, 'id' ) );
+		$this->assertLessThanOrEqual( 2, count( $person_queries ), 'At most two person queries: ' . implode( "\n", $person_queries ) );
+	}
+
 	public function test_admission_stats_query_count_does_not_scale_with_admission_count(): void {
 		$expected = 0;
 		$this->assert_does_not_scale(
