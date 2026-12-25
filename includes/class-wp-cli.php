@@ -2233,11 +2233,19 @@ if ( defined( 'WP_CLI' ) && WP_CLI ) {
 		 * [--clean]
 		 * : Remove all existing Rondo data before importing. Use this to start fresh.
 		 *
+		 * [--member-examples]
+		 * : Plan the separate member examples on demo.rondo.club.
+		 *
+		 * [--apply]
+		 * : Write the member examples after reviewing the plan.
+		 *
 		 * [--refresh]
 		 * : Replace only the current manifest's showcase records on a demo site. Cannot be combined with --clean.
 		 *
 		 * ## EXAMPLES
 		 *
+		 *     wp rondo demo import --member-examples
+		 *     wp rondo demo import --member-examples --apply
 		 *     wp rondo demo import
 		 *     wp rondo demo import --input=/tmp/demo-data.json
 		 *     wp rondo demo import --clean
@@ -2247,6 +2255,24 @@ if ( defined( 'WP_CLI' ) && WP_CLI ) {
 		 * @when after_wp_load
 		 */
 		public function import( $args, $assoc_args ) {
+			if ( isset( $assoc_args['member-examples'] ) ) {
+				$apply = isset( $assoc_args['apply'] );
+				if ( isset( $assoc_args['input'] ) || isset( $assoc_args['clean'] ) || isset( $assoc_args['refresh'] ) || ( $apply && isset( $assoc_args['dry-run'] ) ) ) {
+					WP_CLI::error( 'Use --member-examples alone to preview or with --apply to write.' );
+				}
+				try {
+					$result = ( new \Rondo\Demo\DemoShowcase() )->import_member_examples( $apply );
+					WP_CLI::line( wp_json_encode( $result, JSON_PRETTY_PRINT ) );
+					WP_CLI::success( $apply ? 'Member examples imported.' : 'Plan only. No records changed.' );
+				} catch ( \RuntimeException $exception ) {
+					WP_CLI::error( $exception->getMessage() );
+				}
+				return;
+			}
+			if ( isset( $assoc_args['apply'] ) ) {
+				WP_CLI::error( '--apply requires --member-examples.' );
+			}
+
 			$default_path = RONDO_THEME_DIR . '/fixtures/demo-fixture.json';
 			$input_path   = isset( $assoc_args['input'] ) ? $assoc_args['input'] : $default_path;
 
