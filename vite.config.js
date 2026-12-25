@@ -38,7 +38,9 @@ export default defineConfig({
     ...(process.env.SENTRY_AUTH_TOKEN ? [sentryVitePlugin({
       url: 'https://errors.rondo.club/', org: 'rondo', project: 'rondo-react',
       authToken: process.env.SENTRY_AUTH_TOKEN, telemetry: false,
-      release: { name: release, setCommits: { auto: true } },
+      // The browser reads its release from window.rondoConfig. Compiling it in would
+      // rename nearly every JavaScript file on each version bump.
+      release: { name: release, inject: false, setCommits: { auto: true } },
       sourcemaps: { filesToDeleteAfterUpload: ['dist/**/*.map'] },
     })] : []),
     tailwindcss(),
@@ -143,7 +145,6 @@ export default defineConfig({
 
   // Inject build timestamp for version checking
   define: {
-    __RONDO_RELEASE__: JSON.stringify(release),
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
   },
 

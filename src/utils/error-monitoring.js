@@ -1,4 +1,3 @@
-/* global __RONDO_RELEASE__ */
 import { init, captureException, reactErrorHandler, reactRouterBrowserTracingIntegration } from '@sentry/react';
 import { useEffect } from 'react';
 import { useLocation, useNavigationType, createRoutesFromChildren, matchRoutes } from 'react-router-dom';
@@ -11,7 +10,7 @@ if (config?.dsn) {
   init({
     dsn: config.dsn,
     tunnel: config.tunnel,
-    release: __RONDO_RELEASE__,
+    release: `rondo-club@${window.rondoConfig.version}`,
     environment: config.environment || 'production',
     sendDefaultPii: false,
     dataCollection: { userInfo: false, cookies: false, httpHeaders: false, httpBodies: [], urlQueryParams: false },

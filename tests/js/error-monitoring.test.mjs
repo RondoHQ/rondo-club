@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { build, loadConfigFromFile } from 'vite';
 import { markChunkLoadError, sanitizeErrorEvent } from '../../src/utils/error-event.js';
 
 test('outgoing browser errors retain stack locations but remove personal data and tokens', () => {
@@ -95,4 +98,32 @@ test('a chained React component stack does not override the underlying error cat
   assert.equal(clean.tags.error_code, 'network_request_failed');
   assert.equal(clean.tags.error_source, 'react');
   assert.equal(clean.exception.values.length, 2);
+});
+
+test('the release is read at runtime, so a version bump does not rename JavaScript files', async t => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const { version } = JSON.parse(readFileSync(`${root}package.json`, 'utf8'));
+  const token = process.env.SENTRY_AUTH_TOKEN;
+  t.after(() => {
+    if (token === undefined) delete process.env.SENTRY_AUTH_TOKEN;
+    else process.env.SENTRY_AUTH_TOKEN = token;
+  });
+  // Production builds include the Sentry plugin, which can also compile in the release.
+  process.env.SENTRY_AUTH_TOKEN = 'dummy';
+  const { config } = await loadConfigFromFile({ command: 'build', mode: 'production' }, `${root}vite.config.js`, root);
+  assert.ok(!JSON.stringify(config.define).includes(version));
+
+  const plugins = config.plugins.flat().filter(plugin => plugin?.name?.startsWith('sentry-'));
+  assert.ok(plugins.some(plugin => plugin.name === 'sentry-vite-plugin'));
+  // Only writeBundle contacts the error server. Nothing is written or uploaded here.
+  plugins.forEach(plugin => { delete plugin.writeBundle; });
+  const { output } = await build({
+    root, configFile: false, logLevel: 'silent', plugins, define: config.define,
+    build: { write: false, rollupOptions: { input: `${root}src/utils/error-monitoring.js` } },
+  });
+  const code = output.map(file => file.code ?? '').join('\n');
+  assert.match(code, /sentry-dbid-/);
+  assert.match(code, /rondo-club@\$\{window\.rondoConfig\.version\}/);
+  assert.ok(!code.includes(version));
+  assert.doesNotMatch(code, /__RONDO_RELEASE__/);
 });
