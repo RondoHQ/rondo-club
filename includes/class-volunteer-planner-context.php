@@ -21,13 +21,19 @@ final class PlannerContext {
 	private string $season;
 	private \DateTimeImmutable $now;
 	public array $reasons = [];
-	public function __construct( \DateTimeImmutable $now, int|array $exclude_plan = 0, ?array $exclude_row = null, ?string $season = null ) {
+	/** Facts that no reservation changes, looked up once per person instead of once per place to fill. */
+	private array $excluded      = [];
+	private array $type_reasons  = [];
+	private array $presentations = [];
+	/** @param int|null $only_person Build the ledger for this person's own duties only, instead of the whole club. */
+	public function __construct( \DateTimeImmutable $now, int|array $exclude_plan = 0, ?array $exclude_row = null, ?string $season = null, ?int $only_person = null ) {
 		$this->now          = $now;
 		$this->availability = new PlannerAvailability();
 		$season             = $season ?? SeasonKey::current( $now->format( 'Y-m-d' ) );
 		$this->season       = $season;
 		$eligibility        = new VolunteerEligibilityService();
-		$units              = ( new VolunteerObligationCalculator() )->decorate_units( $eligibility->get_eligible_units( $season ), $season );
+		$units              = $only_person === null ? $eligibility->get_eligible_units( $season ) : $eligibility->get_units_containing( $only_person, $season );
+		$units              = ( new VolunteerObligationCalculator() )->decorate_units( $units, $season );
 		$exemptions         = VolunteerExemptionResolver::resolve_units( $units, $season );
 		$can_view           = AccessControl::person_viewer();
 		foreach ( $units as $index => $unit ) {
@@ -88,12 +94,19 @@ final class PlannerContext {
 			}
 		}
 		foreach ( $shifts as $shift ) {
+			$assigned = ShiftAssignments::person_ids( $shift->ID );
+			if ( $only_person !== null ) {
+				$assigned = array_intersect( $assigned, $people );
+			}
+			if ( ! $assigned ) {
+				continue;
+			}
 			$interval  = PlannerAvailability::interval( $shift->ID );
 			$status    = get_post_meta( $shift->ID, 'status', true );
 			$completed = $status === 'voltooid' || ( $status === 'geannuleerd' && get_post_meta( $shift->ID, ShiftCancellationService::META_CREDIT, true ) );
 			$start     = (string) get_post_meta( $shift->ID, 'start_datetime', true );
 			$pending   = in_array( $status, [ 'open', 'vol', '' ], true ) && $start >= $now->format( 'Y-m-d H:i:s' );
-			foreach ( ShiftAssignments::person_ids( $shift->ID ) as $person ) {
+			foreach ( $assigned as $person ) {
 				$credited = $completed && ! get_post_meta( $shift->ID, '_no_show_' . $person, true );
 				if ( ! $credited && ! $pending ) {
 					continue;
@@ -229,8 +242,12 @@ final class PlannerContext {
 		}
 		return $options[0];
 	}
+	/** Whether this person may still take this shift for this duty. */
+	public function accepts( int $shift, int $type, int $person, string $unit ): bool {
+		return in_array( $unit, array_column( $this->candidates( $shift, $type, $person ), 'unit' ), true );
+	}
 	/** The same candidate rules are enforced on generation, editing and publishing. */
-	public function candidates( int $shift, ?int $type = null ): array {
+	public function candidates( int $shift, ?int $type = null, ?int $only_person = null ): array {
 		$this->reasons = [];
 		$span          = PlannerAvailability::interval( $shift );
 		if ( ! $span || $span[0] <= $this->now ) {
@@ -240,13 +257,19 @@ final class PlannerContext {
 		$requires_iva = ShiftSignupEligibility::requires_iva( $shift, $type );
 		$result       = [];
 		$half         = (int) $span[0]->format( 'n' ) >= 7 ? 0 : 1;
+		$assigned     = array_fill_keys( ShiftAssignments::person_ids( $shift ), true );
+		$shift_meta   = get_post_meta( $shift );
 		foreach ( $this->units as $key => $unit ) {
 			if ( $unit['remaining'] <= 0 ) {
 				continue;
 			}
 			foreach ( $unit['candidates'] as $person ) {
 				$person = (int) $person;
-				if ( \Rondo\Fields\Fields::get_for_post( $person, 'planner_excluded' ) ) {
+				if ( $only_person !== null && $person !== $only_person ) {
+					continue;
+				}
+				$this->excluded[ $person ] = $this->excluded[ $person ] ?? (bool) \Rondo\Fields\Fields::get_for_post( $person, 'planner_excluded' );
+				if ( $this->excluded[ $person ] ) {
 					$reason                   = 'Op de uitsluitlijst voor automatische indeling';
 					$this->reasons[ $reason ] = ( $this->reasons[ $reason ] ?? 0 ) + 1;
 					continue;
@@ -260,24 +283,27 @@ final class PlannerContext {
 				if ( $unit['kind'] === 'gezin' && $own && $this->units[ $own ]['remaining'] > 0 ) {
 					continue;
 				}
-				if ( in_array( $person, ShiftAssignments::person_ids( $shift ), true ) || get_post_meta( $shift, '_shift_declined_' . $person, true ) ) {
+				if ( isset( $assigned[ $person ] ) || ! empty( $shift_meta[ '_shift_declined_' . $person ][0] ) ) {
 					continue;
 				}
-				$this->blocks[ $person ] = $this->blocks[ $person ] ?? ShiftSignupEligibility::signup_blocks( $person );
-				$missing_iva             = $requires_iva && in_array( 'iva', $this->blocks[ $person ], true );
-				$reason                  = ShiftSignupEligibility::block_reason( $shift, $person, array_diff( $this->blocks[ $person ], [ 'iva' ] ), $type );
-				$reason                  = $reason ?: $this->availability->reason( $person, $span, $this->busy );
+				$this->blocks[ $person ]                = $this->blocks[ $person ] ?? ShiftSignupEligibility::signup_blocks( $person );
+				$missing_iva                            = $requires_iva && in_array( 'iva', $this->blocks[ $person ], true );
+				$this->type_reasons[ $type ][ $person ] = $this->type_reasons[ $type ][ $person ] ?? (string) ShiftSignupEligibility::block_reason( $shift, $person, array_diff( $this->blocks[ $person ], [ 'iva' ] ), $type );
+				$reason                                 = $this->type_reasons[ $type ][ $person ] ?: $this->availability->reason( $person, $span, $this->busy );
 				if ( $reason ) {
 					$this->reasons[ $reason ] = ( $this->reasons[ $reason ] ?? 0 ) + 1;
 					continue;
 				}
+				$this->presentations[ $person ] = $this->presentations[ $person ] ?? [ PostTitle::plain( $person ), hash( 'sha256', $this->now->format( 'o-W' ) . '|' . $person ) ];
+				[ $name, $tie_breaker ]         = $this->presentations[ $person ];
+
 				$goal     = $half === 0 ? (int) ceil( $unit['required_count'] / 2 ) : (int) floor( $unit['required_count'] / 2 );
 				$result[] = [
 					'person_id' => $person,
-					'name'      => PostTitle::plain( $person ),
+					'name'      => $name,
 					'unit'      => $key,
 					'remaining' => $unit['remaining'],
-					'score'     => [ $this->load[ $person ] ?? 0, (int) $missing_iva, $unit['half'][ $half ] < $goal ? 0 : 1, ( $unit['required_count'] - $unit['remaining'] ) / max( 1, $unit['required_count'] ), hash( 'sha256', $this->now->format( 'o-W' ) . '|' . $person ) ],
+					'score'     => [ $this->load[ $person ] ?? 0, (int) $missing_iva, $unit['half'][ $half ] < $goal ? 0 : 1, ( $unit['required_count'] - $unit['remaining'] ) / max( 1, $unit['required_count'] ), $tie_breaker ],
 				];
 			}
 		}

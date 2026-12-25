@@ -1082,4 +1082,215 @@ class VolunteerPlannerTest extends RondoTestCase {
 		$this->assertTrue( $this->planner->publish( $id, 1, false ) );
 		$this->assertSame( [ $parent ], ShiftAssignments::person_ids( $shift ) );
 	}
+
+	/** Change a stored value like another request does: this request's own cache is not told. */
+	private function write_from_another_request( int $post_id, string $key, $value ): void {
+		global $wpdb;
+		$wpdb->delete(
+			$wpdb->postmeta,
+			[
+				'post_id'  => $post_id,
+				'meta_key' => $key,
+			]
+		);
+		$wpdb->insert(
+			$wpdb->postmeta,
+			[
+				'post_id'    => $post_id,
+				'meta_key'   => $key,
+				'meta_value' => maybe_serialize( $value ),
+			]
+		);
+	}
+
+	private function after_first_assignment( callable $callback ): void {
+		$done = false;
+		add_action(
+			'rondo_shift_assignee_added',
+			static function () use ( &$done, $callback ) {
+				if ( ! $done ) {
+					$done = true;
+					$callback();
+				}
+			}
+		);
+	}
+
+	public function test_every_row_sees_what_members_changed_after_the_previous_row(): void {
+		update_post_meta( $this->type, 'vog_required', true );
+		foreach ( [ 'Anne', 'Bram', 'Cato', 'Dirk', 'Emma', 'Fleur' ] as $offset => $name ) {
+			Fields::update_for_post( $this->family( $name ), 'datum_vog', current_datetime()->format( 'Y-m-d' ) );
+			$this->shift( 20 + $offset );
+		}
+		$id     = $this->plan();
+		$people = array_column( VolunteerPlanner::data( $id )['rows'], 'person_id' );
+		$this->assertCount( 6, array_unique( array_filter( $people ) ) );
+		$signed_up = $this->shift( 21 );
+		$cancelled = $this->shift( 24, null, [ $people[4] ] );
+		$child     = $this->child_of( $people[3] );
+		$this->after_first_assignment(
+			function () use ( $people, $signed_up, $cancelled, $child ) {
+				$this->write_from_another_request( $signed_up, 'assigned_persons', [ $people[1] ] );
+				$this->write_from_another_request( $people[2], 'datum-vog', '2010-01-01' );
+				$this->write_from_another_request( $child, 'former_member', '1' );
+				$this->write_from_another_request( $cancelled, 'assigned_persons', [] );
+			}
+		);
+
+		$this->assertTrue( $this->planner->publish( $id, 1, false ) );
+
+		$rows = VolunteerPlanner::data( $id )['rows'];
+		$this->assertSame( [ 'published', 'pending', 'pending', 'pending', 'published', 'published' ], array_column( $rows, 'state' ) );
+		foreach ( $rows as $row ) {
+			$this->assertSame( $row['state'] === 'published' ? [ $row['person_id'] ] : [], ShiftAssignments::person_ids( $row['shift_id'] ) );
+			$this->assertSame( $row['state'] === 'pending', $row['issue'] !== '' );
+		}
+	}
+
+	public function test_rows_of_one_request_count_against_each_other(): void {
+		$parent = $this->family( 'Anne' );
+		$this->shift( 20 );
+		$this->shift( 20 );
+		$this->shift( 22 );
+		$this->shift( 23 );
+		$id   = $this->plan();
+		$data = VolunteerPlanner::data( $id );
+		foreach ( $data['rows'] as &$row ) {
+			$row['person_id'] = $parent;
+			$row['unit']      = $data['rows'][0]['unit'];
+			$row['issue']     = '';
+		}
+		unset( $row );
+		update_post_meta( $id, '_planner_data', $data );
+		$this->assertTrue( $this->planner->publish( $id, 1, false ) );
+		$states = array_column( VolunteerPlanner::data( $id )['rows'], 'state' );
+		$this->assertSame( [ 'published', 'pending' ], array_slice( $states, 0, 2 ), 'The second duty overlaps the first.' );
+		$this->assertSame( 'pending', $states[3], 'The family owes two duties.' );
+	}
+
+	public function test_second_publisher_is_refused_between_two_rows(): void {
+		$this->family( 'Anne' );
+		$this->family( 'Bram' );
+		$this->shift( 20 );
+		$this->shift( 21 );
+		$id     = $this->plan();
+		$second = null;
+		$this->after_first_assignment(
+			static function () use ( $id, &$second ) {
+				$second = ( new VolunteerPlanner() )->publish( $id, 1, false );
+			}
+		);
+		$this->assertTrue( $this->planner->publish( $id, 1, false ) );
+		$this->assertWPError( $second );
+		$this->assertSame( 'published', VolunteerPlanner::data( $id )['phase'] );
+	}
+
+	/** Person IDs whose stored value was looked up while the callback ran, one entry per lookup. */
+	private function lookups( string $meta_key, callable $callback ): array {
+		$people = [];
+		$spy    = static function ( $value, $post_id, $key ) use ( &$people, $meta_key ) {
+			if ( $key === $meta_key ) {
+				$people[] = (int) $post_id;
+			}
+			return $value;
+		};
+		add_filter( 'get_post_metadata', $spy, 10, 3 );
+		$callback();
+		remove_filter( 'get_post_metadata', $spy, 10 );
+		return $people;
+	}
+
+	public function test_publication_only_checks_the_chosen_people_and_derives_the_club_once(): void {
+		foreach ( [ 'Anne', 'Bram', 'Cato', 'Dirk', 'Emma', 'Fleur' ] as $name ) {
+			$this->family( $name );
+		}
+		$this->shift( 20 );
+		$this->shift( 21 );
+		$this->shift( 22 );
+		$id     = $this->plan();
+		$chosen = array_column( VolunteerPlanner::data( $id )['rows'], 'person_id' );
+		$passes = 0;
+		$count  = static function ( $size ) use ( &$passes ) {
+			++$passes;
+			return $size;
+		};
+		add_filter( 'rondo_eligibility_person_meta_batch_size', $count );
+		$checked = $this->lookups( 'planner_excluded', fn() => $this->planner->publish( $id, 1, false ) );
+		remove_filter( 'rondo_eligibility_person_meta_batch_size', $count );
+		$this->assertSame( 'published', VolunteerPlanner::data( $id )['phase'] );
+		$this->assertEqualsCanonicalizing( $chosen, array_unique( $checked ) );
+		$this->assertSame( 1, $passes );
+	}
+
+	public function test_generation_looks_up_each_person_once_for_all_places(): void {
+		foreach ( [ 'Anne', 'Bram', 'Cato' ] as $name ) {
+			$this->family( $name );
+		}
+		$this->shift( 20, null, [], 2 );
+		$this->shift( 21 );
+		$generate = fn() => $this->assertIsInt( $this->planner->generate( null, true ) );
+		$first    = $this->lookups( 'planner_excluded', $generate );
+		$this->assertCount( 3, array_unique( $first ) );
+		$single = count( $first );
+		$this->shift( 22 );
+		$this->shift( 23, null, [], 3 );
+		$this->assertCount( $single, $this->lookups( 'planner_excluded', $generate ) );
+	}
+
+	public function test_one_persons_ledger_equals_the_club_ledger(): void {
+		$address  = [
+			[
+				'postal_code'  => '1234AB',
+				'house_number' => '7',
+			],
+		];
+		$playing  = $this->family( 'Anne' );
+		$coparent = $this->family( 'Bram' );
+		Fields::update_for_post( $playing, 'leeftijdsgroep', 'Senioren' );
+		$link   = static fn( int $person, int $type ): array => [
+			'related_person'    => $person,
+			'relationship_type' => $type,
+		];
+		$shared = $this->createPerson( [], [ 'leeftijdsgroep' => 'Onder 12' ] );
+		Fields::update_for_post( $shared, 'relationships', [ $link( $playing, 2 ), $link( $coparent, 2 ) ] );
+		$sibling = $this->createPerson( [], [ 'leeftijdsgroep' => 'Onder 8' ] );
+		Fields::update_for_post( $sibling, 'relationships', [ $link( $coparent, 2 ), $link( $playing, 2 ) ] );
+		Fields::update_for_post( $playing, 'relationships', [ $link( $this->child_of( $playing ), 3 ), $link( $shared, 3 ), $link( $sibling, 3 ) ] );
+		$this->createPerson(
+			[],
+			[
+				'leeftijdsgroep' => 'Onder 9',
+				'addresses'      => $address,
+			]
+		);
+		$this->createPerson(
+			[],
+			[
+				'email_1'   => 'housemate@example.org',
+				'addresses' => $address,
+			]
+		);
+		$this->createPerson( [], [ 'leeftijdsgroep' => 'Onder 7' ] );
+		$busy = $this->shift( 21, null, [ $coparent ] );
+		$this->shift( 22, null, [ $playing ] );
+
+		$service = new VolunteerEligibilityService();
+		$season  = SeasonKey::current( substr( get_post_meta( $busy, 'start_datetime', true ), 0, 10 ) );
+		$units   = $service->get_eligible_units( $season );
+		$kinds   = array_count_values( array_column( $units, 'data_quality' ) );
+		$this->assertSame( [ 3, 1, 1 ], [ $kinds['ok'], $kinds['address_fallback'], $kinds['orphan'] ] );
+		$club   = new PlannerContext( current_datetime(), 0, null, $season );
+		$shifts = [ $busy, $this->shift( 21 ), $this->shift( 25 ) ];
+		foreach ( array_unique( array_merge( ...array_column( $units, 'person_ids' ) ) ) as $person ) {
+			$this->assertEqualsCanonicalizing(
+				array_values( array_filter( $units, static fn( $unit ) => in_array( $person, $unit['person_ids'], true ) ) ),
+				$service->get_units_containing( $person, $season )
+			);
+			$own = new PlannerContext( current_datetime(), 0, null, $season, $person );
+			foreach ( $shifts as $shift ) {
+				$mine = static fn( PlannerContext $context ) => array_column( array_filter( $context->candidates( $shift ), static fn( $option ) => $option['person_id'] === $person ), 'remaining', 'unit' );
+				$this->assertEquals( $mine( $club ), $mine( $own ) );
+			}
+		}
+	}
 }
