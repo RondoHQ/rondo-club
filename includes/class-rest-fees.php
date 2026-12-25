@@ -1191,7 +1191,15 @@ class Fees extends Base {
 	 * @return \WP_REST_Response Response with recalculation status.
 	 */
 	public function recalculate_all_fees( $request ) {
-				$season = $request->get_param( 'season' );
+		try {
+			return \Rondo\Fees\FeeCache::with_rebuild_lock( fn() => $this->rebuild_season( $request ) );
+		} catch ( \RuntimeException $error ) {
+			return new \WP_Error( 'fee_rebuild_failed', 'Herberekenen is niet gelukt. Probeer het later opnieuw.', [ 'status' => 503 ] );
+		}
+	}
+
+	private function rebuild_season( $request ) {
+		$season = $request->get_param( 'season' );
 
 		if ( $season === null ) {
 			$season = SeasonKey::current();
