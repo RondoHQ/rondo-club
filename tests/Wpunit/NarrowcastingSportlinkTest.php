@@ -341,6 +341,80 @@ class NarrowcastingSportlinkTest extends RondoTestCase {
 		$this->assertSame( wp_date( 'Y-m-d' ), $feed['local_date'] );
 	}
 
+	public function test_cron_refreshes_feeds_that_expire_before_its_next_run(): void {
+		$service = $this->service_with_feeds_expiring_in( 60 );
+		$calls   = $this->count_sportlink_calls(
+			static function () use ( $service ): void {
+				$service->run_scheduled_refresh();
+			}
+		);
+		$this->assertSame( 3, $calls );
+
+		// Move past the original expiry: the reader must find the feeds that cron renewed.
+		$this->age_feeds( 61 );
+		$calls = $this->count_sportlink_calls(
+			static function () use ( $service ): void {
+				$service->get_access_candidates();
+			}
+		);
+		$this->assertSame( 0, $calls );
+	}
+
+	public function test_readers_do_not_refresh_a_feed_that_is_still_fresh(): void {
+		$service = $this->service_with_feeds_expiring_in( 60 );
+		$calls   = $this->count_sportlink_calls(
+			static function () use ( $service ): void {
+				$service->get_access_candidates();
+				$service->get_feed();
+			}
+		);
+		$this->assertSame( 0, $calls );
+	}
+
+	/** Return a configured service whose three cached feeds all expire in the given number of seconds. */
+	private function service_with_feeds_expiring_in( int $seconds ): SportlinkMatchday {
+		$service = new SportlinkMatchday( false );
+		$service->update_settings(
+			[
+				'client_id'          => self::CLIENT_ID,
+				'club_relation_code' => self::CLUB_CODE,
+			]
+		);
+		$this->mock_sportlink( [], [], [] );
+		$service->refresh( true );
+
+		$cache = get_option( 'rondo_narrowcasting_matchday_cache' );
+		foreach ( array_keys( $cache['feeds'] ) as $name ) {
+			$cache['feeds'][ $name ]['fresh_until'] = gmdate( DATE_RFC3339, time() + $seconds );
+		}
+		update_option( 'rondo_narrowcasting_matchday_cache', $cache );
+
+		return $service;
+	}
+
+	/** Shift the expiry of every cached feed, as if the given number of seconds had passed. */
+	private function age_feeds( int $seconds ): void {
+		$cache = get_option( 'rondo_narrowcasting_matchday_cache' );
+		foreach ( $cache['feeds'] as $name => $feed ) {
+			$cache['feeds'][ $name ]['fresh_until'] = gmdate( DATE_RFC3339, strtotime( $feed['fresh_until'] ) - $seconds );
+		}
+		update_option( 'rondo_narrowcasting_matchday_cache', $cache );
+	}
+
+	/** Count the outbound Sportlink requests made while the callback runs. */
+	private function count_sportlink_calls( callable $callback ): int {
+		$calls   = 0;
+		$counter = static function ( $preempt ) use ( &$calls ) {
+			++$calls;
+			return $preempt;
+		};
+		add_filter( 'pre_http_request', $counter, 5 );
+		$callback();
+		remove_filter( 'pre_http_request', $counter, 5 );
+
+		return $calls;
+	}
+
 	/** Install a deterministic pre_http_request response for each Club.Data endpoint. */
 	private function mock_sportlink( array $matches, array $cancellations, array $results ): void {
 		$this->http_filter = static function ( $preempt, $arguments, $url ) use ( $matches, $cancellations, $results ) {
