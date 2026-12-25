@@ -3,10 +3,12 @@
 import copy
 import importlib.util
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests/ci"))
 spec = importlib.util.spec_from_file_location("reuse_pr_checks", ROOT / "tests/ci/reuse_pr_checks.py")
 reuse = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(reuse)
@@ -98,6 +100,14 @@ class ReuseChecksTest(unittest.TestCase):
                     self.jobs = jobs
         self.jobs.pop()
         self.assertIsNone(self.plan())
+
+    def test_run_with_another_number_of_test_groups_requires_checks(self):
+        others = [job for job in self.jobs if "(group " not in job["name"]]
+        for count in [reuse.GROUP_COUNT - 1, reuse.GROUP_COUNT, reuse.GROUP_COUNT + 1]:
+            with self.subTest(count=count):
+                groups = [{"name": f"PHP tests (group {group}/{count})", "conclusion": "success"} for group in range(1, count + 1)]
+                self.jobs = others + groups
+                self.assertEqual(12 if count == reuse.GROUP_COUNT else None, self.plan())
 
     def test_duplicate_job_names_are_ambiguous(self):
         self.jobs.append(copy.deepcopy(self.jobs[0]))
