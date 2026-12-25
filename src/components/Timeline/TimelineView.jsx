@@ -64,25 +64,11 @@ export default function TimelineView({
     return people.find(p => p.id.toString() === id.toString());
   };
 
-  const getIconForItem = (item) => {
-    if (item.type === 'todo') {
-      if (item.status === 'completed') return CheckSquare2;
-      if (item.status === 'awaiting') return Clock;
-      return Square;
-    }
-    if (item.type === 'activity' && item.activity_type) {
-      const iconName = getActivityTypeIcon(item.activity_type);
-      return ICON_MAP[iconName] || Circle;
-    }
-    if (item.type === 'note') {
-      return FileText;
-    }
-    if (item.type === 'email') return Mail;
-    return Circle;
-  };
-
   const renderTimelineItem = (item) => {
-    const Icon = getIconForItem(item);
+    const iconName = item.type === 'activity' && item.activity_type
+      ? getActivityTypeIcon(item.activity_type)
+      : item.type === 'email' ? 'Mail' : item.type === 'note' ? 'FileText' : 'Circle';
+    const Icon = ICON_MAP[iconName] || Circle;
     const isTodo = item.type === 'todo';
     const isActivity = item.type === 'activity';
     const isNote = item.type === 'note';
