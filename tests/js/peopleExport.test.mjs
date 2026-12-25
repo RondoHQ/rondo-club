@@ -125,3 +125,22 @@ test('no other first page and no account without staff access requests list pref
   assert.equal(client.getQueryCache().getAll().length, 0);
   assert.deepEqual(requests, []);
 });
+
+test('only teams beyond the first 100 names are looked up', async () => {
+  const { missingTeamIds } = await server.ssrLoadModule('/src/pages/People/peopleListUtils.js');
+  const names = Array.from({ length: 100 }, (_, index) => ({ id: index + 1 }));
+  assert.deepEqual(missingTeamIds([100, 7, 1], names), []);
+  assert.deepEqual(missingTeamIds([120, 7, 101], names), [101, 120]);
+  // A coordinator sees only assigned teams: a hidden team is not requested again.
+  assert.deepEqual(missingTeamIds([120, 7], names.slice(0, 20)), []);
+  assert.deepEqual(missingTeamIds([120, 7], []), []);
+  // The names could not be loaded.
+  assert.deepEqual(missingTeamIds([9, 7], undefined), [7, 9]);
+});
+
+test('team names do not share a query with other team data', async () => {
+  const { teamNamesQuery, teamsListQuery } = await server.ssrLoadModule('/src/api/pageQueries.js');
+  // "Team instellen..." in the people list keeps { id, name } under this key, not posts.
+  assert.notDeepEqual(teamNamesQuery.queryKey, ['teams', 'bulk-organization-options']);
+  assert.notDeepEqual(teamNamesQuery.queryKey, teamsListQuery.queryKey);
+});

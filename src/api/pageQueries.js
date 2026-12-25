@@ -12,6 +12,12 @@ export const teamsListQuery = {
   })).data,
 };
 
+// WordPress returns at most 100 teams per request, so a full answer may be incomplete.
+export const teamNamesQuery = {
+  queryKey: ['teams', 'names'],
+  queryFn: async () => (await wpApi.getTeams({ per_page: 100, _fields: 'id,title' })).data,
+};
+
 export const preferencesQuery = {
   queryKey: ['user', 'list-preferences'],
   queryFn: async () => (await api.get('/rondo/v1/user/list-preferences')).data,
