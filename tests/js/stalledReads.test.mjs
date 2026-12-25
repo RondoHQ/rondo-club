@@ -118,3 +118,46 @@ test('waits for the connection before repeating a read', async () => {
   await wait(10000);
   assert.equal(sent.length, 2);
 });
+
+for (const failed of [0, 1]) {
+  test(`a failed attempt ${failed} leaves the other read alive`, async () => {
+    const { api, sent, wait } = setup();
+    const result = api.get('/people');
+    await wait(10000);
+    sent[failed].fail(new Error('network'));
+    await wait(100);
+    assert.equal(sent[1 - failed].config.signal.aborted, false);
+    sent[1 - failed].answer('ok');
+    assert.equal((await result).data, 'ok');
+    await wait(30000);
+    assert.equal(sent.length, 2);
+  });
+}
+
+test('two failures reject immediately', async () => {
+  const { api, sent, wait } = setup();
+  const result = api.get('/people');
+  await wait(10000);
+  sent[1].fail(new Error('retry'));
+  sent[0].fail(new Error('original'));
+  await assert.rejects(result, /original/);
+});
+
+test('a failed retry does not wait forever for a dead connection', async () => {
+  const { api, sent, wait } = setup();
+  const result = assert.rejects(api.get('/people'), /retry/);
+  await wait(10000);
+  sent[1].fail(new Error('retry'));
+  await wait(10000);
+  await result;
+  assert.equal(sent[0].config.signal.aborted, true);
+});
+
+test('an access denial immediately stops both attempts', async () => {
+  const { api, sent, wait } = setup();
+  const result = api.get('/people');
+  await wait(10000);
+  sent[1].fail(Object.assign(new Error('denied'), { response: { status: 403 } }));
+  await assert.rejects(result, /denied/);
+  assert.equal(sent[0].config.signal.aborted, true);
+});
