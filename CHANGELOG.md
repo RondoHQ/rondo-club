@@ -5,12 +5,6 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Changed
-
-- Load only the needed position columns for the people filter "Spelactiviteit zonder team" and reuse the outcome until a record changes, so the list also opens for very large clubs.
-
 ## [35.194.4] - 2026-12-24
 
 ### Changed
