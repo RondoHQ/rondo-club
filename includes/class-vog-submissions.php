@@ -180,6 +180,7 @@ final class VogSubmissions {
 				'post_parent' => $person_id,
 				'post_author' => $user_id,
 				'post_title'  => 'VOG inzending',
+				'post_name'   => wp_generate_uuid4(),
 			],
 			true
 			);
