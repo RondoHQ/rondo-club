@@ -292,7 +292,7 @@ class VolunteerShiftAttributionTest extends RondoTestCase {
 		$this->assertSame( 0, $completed( [ 'person_ids' => [ $other_id ] ] ), 'Changed members must not reuse the old share' );
 
 		$this->completed_shift( [ $other_id ] );
-		$this->assertSame( 0, $completed( [ 'person_ids' => [ $other_id ] ] ), 'Progress stays cached until it is invalidated' );
+		$this->assertSame( 1, $completed( [ 'person_ids' => [ $other_id ] ] ), 'Saving a shift invalidates cached progress immediately' );
 		VolunteerObligationCalculator::invalidate_cache();
 		$this->assertSame( 1, $completed( [ 'person_ids' => [ $other_id ] ] ) );
 	}
