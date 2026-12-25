@@ -383,7 +383,8 @@ class Feedback extends Base {
 
 		// Execute query
 		$query    = new \WP_Query( $args );
-		$feedback = array_map( [ $this, 'format_feedback' ], $query->posts );
+		$comments = StatusService::revision_comments( wp_list_pluck( $query->posts, 'ID' ) );
+		$feedback = array_map( fn( $post ) => $this->format_feedback( $post, $comments[ $post->ID ] ), $query->posts );
 
 		// Build response with pagination headers
 		$response = rest_ensure_response( $feedback );
@@ -1004,10 +1005,11 @@ class Feedback extends Base {
 	/**
 	 * Format a feedback post for REST response
 	 *
-	 * @param \WP_Post $post The feedback post object.
+	 * @param \WP_Post           $post     The feedback post object.
+	 * @param \WP_Comment[]|null $comments The item's revision comments, when already read for a list.
 	 * @return array Formatted feedback data.
 	 */
-	private function format_feedback( $post ) {
+	private function format_feedback( $post, ?array $comments = null ) {
 		$author    = get_user_by( 'id', $post->post_author );
 		$person_id = $author ? (int) get_user_meta( $author->ID, 'rondo_linked_person_id', true ) : 0;
 		if ( ! $person_id || get_post_type( $person_id ) !== 'person' || get_post_status( $person_id ) !== 'publish' || ! \Rondo\Core\AccessControl::can_view_person( $person_id ) ) {
@@ -1022,7 +1024,7 @@ class Feedback extends Base {
 			'content'            => $this->sanitize_rich_content( $post->post_content ),
 			'has_screenshot'     => (bool) $screenshot,
 			'screenshot_version' => is_array( $screenshot ) ? hash( 'sha256', wp_json_encode( $screenshot ) ) : '',
-			'content_revision'   => StatusService::content_revision( $post->ID ),
+			'content_revision'   => StatusService::content_revision( $post->ID, $comments ),
 			'approved_revision'  => (string) get_post_meta( $post->ID, StatusService::META_APPROVED_REVISION, true ),
 			'author'             => [
 				'id'        => $author ? (int) $author->ID : 0,

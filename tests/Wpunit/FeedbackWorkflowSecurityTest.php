@@ -218,4 +218,106 @@ class FeedbackWorkflowSecurityTest extends RondoTestCase {
 			);
 		$this->assertSame( $before, wp_count_posts( 'rondo_feedback' )->publish );
 	}
+
+	private function add_comment( int $post_id, string $content, array $overrides = [], string $author_type = '' ): int {
+		$comment_id = self::factory()->comment->create(
+			array_merge(
+				[
+					'comment_post_ID'  => $post_id,
+					'comment_content'  => $content,
+					'comment_type'     => 'rondo_fb_comment',
+					'comment_approved' => 1,
+					'user_id'          => $this->author,
+				],
+				$overrides
+			)
+		);
+		if ( $author_type ) {
+			update_comment_meta( $comment_id, '_author_type', $author_type );
+		}
+		return $comment_id;
+	}
+
+	/** List the feedback and count the queries that read comments. */
+	private function list_feedback( array $params = [] ): array {
+		$request = new \WP_REST_Request( 'GET', '/rondo/v1/feedback' );
+		$request->set_query_params( array_merge( [ 'per_page' => 100 ], $params ) );
+		wp_set_current_user( $this->admin );
+		wp_cache_flush();
+		$queries = 0;
+		$counter = static function ( $clauses ) use ( &$queries ) {
+			++$queries;
+			return $clauses;
+		};
+		add_filter( 'comments_clauses', $counter );
+		$response = rest_do_request( $request );
+		remove_filter( 'comments_clauses', $counter );
+		$this->assertSame( 200, $response->get_status() );
+		return [ array_column( $response->get_data(), 'content_revision', 'id' ), $queries ];
+	}
+
+	/** The fingerprint as defined for approvals, computed without the class under test. */
+	private function expected_revision( int $id, array $comments ): string {
+		$data = [
+			'title'   => get_post( $id )->post_title,
+			'content' => get_post( $id )->post_content,
+		];
+		foreach ( [ 'feedback_type', 'browser_info', 'app_version', 'url_context', 'steps_to_reproduce', 'expected_behavior', 'actual_behavior', 'use_case' ] as $field ) {
+			$data[ $field ] = Fields::get_for_post( $id, $field );
+		}
+		foreach ( [ '_feedback_project', '_feedback_agent_plan', \Rondo\Feedback\FeedbackScreenshot::META ] as $key ) {
+			$data[ $key ] = get_post_meta( $id, $key, true );
+		}
+		$data['comments'] = $comments;
+		return hash( 'sha256', wp_json_encode( $data ) );
+	}
+
+	public function test_list_revisions_match_the_approval_fingerprint(): void {
+		$first  = $this->create();
+		$second = $this->create();
+		$none   = $this->create();
+		$hidden = $this->create();
+
+		// Interleave the items, and give the later comment an earlier date: the order is by ID.
+		$a = $this->add_comment( $first, 'One', [ 'comment_date' => '2026-02-02 10:00:00' ], 'user' );
+		$b = $this->add_comment( $second, 'Two', [], 'agent' );
+		$c = $this->add_comment( $first, 'Three', [ 'comment_date' => '2026-01-01 10:00:00' ], 'agent' );
+		$d = $this->add_comment( $second, 'Four' );
+		foreach ( [ $first, $hidden ] as $id ) {
+			$this->add_comment( $id, 'Unapproved', [ 'comment_approved' => 0 ], 'user' );
+			$this->add_comment( $id, 'Other type', [ 'comment_type' => 'comment' ] );
+		}
+
+		$author   = (string) $this->author;
+		$expected = [
+			$first  => $this->expected_revision( $first, [ [ (string) $a, $author, 'One', 'user' ], [ (string) $c, $author, 'Three', 'agent' ] ] ),
+			$second => $this->expected_revision( $second, [ [ (string) $b, $author, 'Two', 'agent' ], [ (string) $d, $author, 'Four', '' ] ] ),
+			$none   => $this->expected_revision( $none, [] ),
+			$hidden => $this->expected_revision( $hidden, [] ),
+		];
+
+		[ $listed ] = $this->list_feedback();
+		foreach ( $expected as $id => $revision ) {
+			$this->assertSame( $revision, $listed[ $id ] );
+			$this->assertSame( $revision, StatusService::content_revision( $id ) );
+		}
+
+		// A list read in the same request must not leave stale comments behind for an approval.
+		$this->add_comment( $first, 'Late', [], 'user' );
+		StatusService::record_approval( $first );
+		$this->assertNotSame( $expected[ $first ], get_post_meta( $first, StatusService::META_APPROVED_REVISION, true ) );
+	}
+
+	public function test_list_reads_all_comments_in_one_query(): void {
+		$this->add_comment( $this->create(), 'One' );
+		$this->assertSame( 1, $this->list_feedback()[1] );
+		for ( $i = 0; $i < 4; $i++ ) {
+			$this->add_comment( $this->create(), "More $i" );
+		}
+		$this->create(); // Without comments: no query of its own either.
+		$this->assertSame( 1, $this->list_feedback()[1] );
+
+		// An empty page must not read the comments of every post.
+		$this->assertSame( [ [], 0 ], $this->list_feedback( [ 'page' => 9 ] ) );
+	}
 }
