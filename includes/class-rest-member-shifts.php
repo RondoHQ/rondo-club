@@ -24,6 +24,7 @@
 
 namespace Rondo\REST;
 
+use Rondo\Core\DatabaseLock;
 use Rondo\Core\PostTitle;
 use Rondo\Core\VolunteerStatus;
 use Rondo\Fees\SeasonKey;
@@ -63,9 +64,6 @@ class MemberShifts extends Base {
 
 	/** Maximum time to wait for another write on the same shift. */
 	const SHIFT_LOCK_TIMEOUT_SECONDS = 10;
-
-	/** Locks older than this are treated as abandoned after a fatal request. */
-	const SHIFT_LOCK_STALE_SECONDS = 15;
 
 	/**
 	 * Refresh one value from the persistent object cache.
@@ -242,9 +240,7 @@ class MemberShifts extends Base {
 	 * Serialize writes to a shift's assigned-persons array.
 	 *
 	 * `assigned_persons` is a serialized WordPress meta value. Concurrent
-	 * read-modify-write requests would otherwise overwrite each other. An
-	 * autoload-disabled option gives us an atomic `add_option()` lock without a
-	 * custom table and works independently of the configured object-cache backend.
+	 * read-modify-write requests would otherwise overwrite each other.
 	 *
 	 * @param int      $shift_id Shift post ID.
 	 * @param callable $callback Mutation to execute while holding the lock.
@@ -252,57 +248,21 @@ class MemberShifts extends Base {
 	 * @return mixed Callback result or WP_Error when the lock stays busy.
 	 */
 	private function with_shift_write_lock( int $shift_id, callable $callback, int $timeout_seconds = self::SHIFT_LOCK_TIMEOUT_SECONDS ) {
-		$lock_key = 'rondo_shift_write_lock_' . $shift_id;
-		$deadline = microtime( true ) + $timeout_seconds;
-		$token    = wp_generate_uuid4();
-
-		do {
-			// A request that already observed this option can retain that value in
-			// its runtime cache after another PHP process releases the lock. Force
-			// this request to consult the shared cache/database on every attempt.
-			$this->refresh_cache_value( $lock_key, 'options' );
-
-			$lock_value = [
-				'token'      => $token,
-				'created_at' => microtime( true ),
-			];
-			if ( add_option( $lock_key, $lock_value, '', false ) ) {
-				try {
-					// The request may have primed this shift's post-meta cache while
-					// loading the available-shifts list before it waited for the lock.
-					// Discard that snapshot so the mutation starts with the latest row.
-					$this->refresh_cache_value( $shift_id, 'post_meta' );
-					return $callback();
-				} finally {
-					$this->refresh_cache_value( $lock_key, 'options' );
-					$current = get_option( $lock_key, [] );
-					if ( is_array( $current ) && ( $current['token'] ?? '' ) === $token ) {
-						delete_option( $lock_key );
-					}
-				}
-			}
-
-			$this->refresh_cache_value( $lock_key, 'options' );
-			$current = get_option( $lock_key, [] );
-			if (
-				is_array( $current )
-				&& isset( $current['created_at'], $current['token'] )
-				&& (float) $current['created_at'] < microtime( true ) - self::SHIFT_LOCK_STALE_SECONDS
-			) {
-				$this->refresh_cache_value( $lock_key, 'options' );
-				$latest = get_option( $lock_key, [] );
-				if ( is_array( $latest ) && ( $latest['token'] ?? '' ) === $current['token'] ) {
-					delete_option( $lock_key );
-				}
-			}
-
-			usleep( 25000 );
-		} while ( microtime( true ) < $deadline );
-
-		return new \WP_Error(
-			'shift_busy',
-			'Deze inschrijftaak wordt op dit moment bijgewerkt. Probeer het opnieuw.',
-			[ 'status' => 503 ]
+		return DatabaseLock::run(
+			'shift-' . $shift_id,
+			$timeout_seconds,
+			function () use ( $shift_id, $callback ) {
+				// The request may have primed this shift's post-meta cache while
+				// loading the available-shifts list before it waited for the lock.
+				// Discard that snapshot so the mutation starts with the latest row.
+				$this->refresh_cache_value( $shift_id, 'post_meta' );
+				return $callback();
+			},
+			static fn() => new \WP_Error(
+				'shift_busy',
+				'Deze inschrijftaak wordt op dit moment bijgewerkt. Probeer het opnieuw.',
+				[ 'status' => 503 ]
+			)
 		);
 	}
 

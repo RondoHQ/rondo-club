@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep a slow read alive if a parallel retry fails and stop waiting after a further timeout.
 - Load the small version of member photos in people lists, team and committee pages, search, tasks and volunteer overviews. Photo addresses were encoded for HTML inside JSON, so browsers dropped the requested size and downloaded every original.
 - Keep all parameters in feedback and website links that contain an ampersand.
+- Let only one request at a time change the same shift or work on volunteer proposals. Simultaneous requests could both pass the lock.
 
 ## [35.194.4] - 2026-12-24
 
