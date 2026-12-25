@@ -44,6 +44,26 @@ class FeeCache {
 	 */
 	private const CACHE_VERSION = 3;
 
+	/** Nested reads during a full rebuild share its lock. */
+	private static bool $rebuilding = false;
+
+	public static function with_rebuild_lock( callable $work ) {
+		if ( self::$rebuilding ) {
+			return $work();
+		}
+		$lock = MolliePaymentLinks::acquire( 'fee-cache' );
+		if ( ! $lock ) {
+			throw new \RuntimeException( 'De contributieberekening is bezet. Probeer het later opnieuw.' );
+		}
+		self::$rebuilding = true;
+		try {
+			return $work();
+		} finally {
+			self::$rebuilding = false;
+			fclose( $lock );
+		}
+	}
+
 	/** People whose records are held in memory, and stored, at the same time. */
 	private const BATCH_SIZE = 1000;
 
@@ -254,6 +274,10 @@ class FeeCache {
 	 * @return array<int,array> Fee data with cache info, keyed by person ID.
 	 */
 	public function get_fees_for_people( array $person_ids, ?string $season = null ): array {
+		return self::with_rebuild_lock( fn() => $this->calculate_batch( $person_ids, $season ) );
+	}
+
+	private function calculate_batch( array $person_ids, ?string $season ): array {
 		if ( ! $person_ids ) {
 			return [];
 		}
@@ -264,9 +288,6 @@ class FeeCache {
 		$context  = FeeServices::person_context();
 		$wanted   = array_flip( $person_ids );
 		$fees     = [];
-		// The page and the sidebar badge ask for a rebuild at the same time. Let the
-		// second use the first one's work; it calculates for itself if waiting fails.
-		$lock = MolliePaymentLinks::acquire( 'fee-cache' );
 
 		try {
 			$batches = array_chunk( $grouping->index_households( $person_ids ), self::BATCH_SIZE );
@@ -300,9 +321,6 @@ class FeeCache {
 		} finally {
 			$context->preload( [] );
 			$grouping->forget_households();
-			if ( $lock ) {
-				fclose( $lock );
-			}
 		}
 
 		return $fees;
