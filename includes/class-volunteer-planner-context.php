@@ -17,6 +17,7 @@ final class PlannerContext {
 	private array $pairing_teams = [];
 	private array $families      = [];
 	private array $companions    = [];
+	private array $excluded      = [];
 	private PlannerAvailability $availability;
 	private string $season;
 	private \DateTimeImmutable $now;
@@ -238,6 +239,7 @@ final class PlannerContext {
 		}
 		$type       ??= (int) get_post_meta( $shift, 'dienst_type_id', true );
 		$requires_iva = ShiftSignupEligibility::requires_iva( $shift, $type );
+		$assigned     = ShiftAssignments::person_ids( $shift );
 		$result       = [];
 		$half         = (int) $span[0]->format( 'n' ) >= 7 ? 0 : 1;
 		foreach ( $this->units as $key => $unit ) {
@@ -245,8 +247,9 @@ final class PlannerContext {
 				continue;
 			}
 			foreach ( $unit['candidates'] as $person ) {
-				$person = (int) $person;
-				if ( \Rondo\Fields\Fields::get_for_post( $person, 'planner_excluded' ) ) {
+				$person                    = (int) $person;
+				$this->excluded[ $person ] = $this->excluded[ $person ] ?? (bool) \Rondo\Fields\Fields::get_for_post( $person, 'planner_excluded' );
+				if ( $this->excluded[ $person ] ) {
 					$reason                   = 'Op de uitsluitlijst voor automatische indeling';
 					$this->reasons[ $reason ] = ( $this->reasons[ $reason ] ?? 0 ) + 1;
 					continue;
@@ -260,7 +263,7 @@ final class PlannerContext {
 				if ( $unit['kind'] === 'gezin' && $own && $this->units[ $own ]['remaining'] > 0 ) {
 					continue;
 				}
-				if ( in_array( $person, ShiftAssignments::person_ids( $shift ), true ) || get_post_meta( $shift, '_shift_declined_' . $person, true ) ) {
+				if ( in_array( $person, $assigned, true ) || get_post_meta( $shift, '_shift_declined_' . $person, true ) ) {
 					continue;
 				}
 				$this->blocks[ $person ] = $this->blocks[ $person ] ?? ShiftSignupEligibility::signup_blocks( $person );
