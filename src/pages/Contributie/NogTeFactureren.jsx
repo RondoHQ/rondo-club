@@ -81,9 +81,6 @@ export function NogTeFactureren() {
     [noNikkiMembers, statusSortOrder],
   );
 
-  const allEligibleSelected = eligibleMemberIds.size > 0 && selectedMemberIds.size === eligibleMemberIds.size;
-  const isSelectionIndeterminate = selectedMemberIds.size > 0 && selectedMemberIds.size < eligibleMemberIds.size;
-
   // Keep selection valid after data refresh/filter changes
   useEffect(() => {
     setSelectedMemberIds((prev) => {
@@ -158,12 +155,12 @@ export function NogTeFactureren() {
     const baseColumns = [
       ...(isAdmin ? [createColumn({
         id: 'select',
-        header: () => (
+        header: ({ selectedIds }) => (
           <input
             type="checkbox"
-            checked={allEligibleSelected}
+            checked={eligibleMemberIds.size > 0 && selectedIds.size === eligibleMemberIds.size}
             ref={(el) => {
-              if (el) el.indeterminate = isSelectionIndeterminate;
+              if (el) el.indeterminate = selectedIds.size > 0 && selectedIds.size < eligibleMemberIds.size;
             }}
             onChange={handleToggleAll}
             disabled={eligibleMemberIds.size === 0}
@@ -172,13 +169,13 @@ export function NogTeFactureren() {
           />
         ),
         accessorFn: () => null,
-        cell: ({ row }) => {
+        cell: ({ row, isSelected }) => {
           const member = row.original;
           const isEligible = eligibleMemberIds.has(member.id);
           return (
             <input
               type="checkbox"
-              checked={selectedMemberIds.has(member.id)}
+              checked={isSelected}
               onChange={() => handleToggleMember(member.id)}
               disabled={!isEligible || bulkCreating}
               className="w-4 h-4 text-electric-cyan border-gray-300 rounded focus:ring-electric-cyan disabled:opacity-40 cursor-pointer"
@@ -400,11 +397,8 @@ export function NogTeFactureren() {
   }, [
     isAdmin,
     data?.categories,
-    allEligibleSelected,
-    isSelectionIndeterminate,
     handleToggleAll,
     eligibleMemberIds,
-    selectedMemberIds,
     handleToggleMember,
     bulkCreating,
     singleCreatingId,
@@ -474,6 +468,7 @@ export function NogTeFactureren() {
             storageKey="nog-te-factureren"
             data={sortedNoNikkiMembers}
             columns={columns}
+            selectedIds={selectedMemberIds}
             isLoading={isLoading}
             toolbarEnd={
               isAdmin && selectedCount > 0 ? (

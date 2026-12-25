@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Long tables, such as Nog te factureren, Contributie and Facturen, respond much faster to ticking, sorting and filtering. They draw the first 100 rows and add the rest while you scroll. Totals, exports, bulk actions and printing still cover every row.
+
+### Fixed
+
+- Keep keyboard focus on a checkbox after ticking a row in Nog te factureren or Facturen.
+
 ## [35.194.4] - 2026-12-24
 
 ### Changed
