@@ -29,7 +29,7 @@
     "@tiptap/extension-placeholder": "^3.35.3",
     "@tiptap/react": "^3.35.3",
     "@tiptap/starter-kit": "^3.35.3",
-    "@uiw/react-color-sketch": "^2.10.3",
+    "@uiw/react-color-sketch": "^2.10.11",
     "axios": "^1.6.0",
     "date-fns": "^3.2.0",
     "jsqr": "^1.4.0",
